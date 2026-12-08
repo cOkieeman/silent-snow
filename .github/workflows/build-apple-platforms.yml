@@ -2,6 +2,16 @@ name: Build Apple Platforms (macOS DMG & iOS IPA)
 
 on:
   workflow_dispatch:
+    inputs:
+      runner:
+        description: 'macOS GitHub-hosted runner label'
+        type: choice
+        default: 'macos-15-intel'
+        options:
+          - 'macos-15-intel'
+          - 'macos-14'
+          - 'macos-15'
+          - 'macos-latest'
   push:
     branches:
       - feat/mac-ios
@@ -11,7 +21,7 @@ on:
 
 jobs:
   macos-dmg:
-    runs-on: macos-latest
+    runs-on: ${{ inputs.runner || 'macos-15-intel' }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -46,7 +56,7 @@ jobs:
             frontend/release/*macOS*.zip
 
   ios-ipa:
-    runs-on: macos-latest
+    runs-on: ${{ inputs.runner || 'macos-15-intel' }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -57,7 +67,7 @@ jobs:
           node-version: 22
 
       - name: Setup Python Pillow for branded iOS Splash
-        run: python3 -m pip install pillow || true
+        run: python3 -m pip install --break-system-packages pillow || python3 -m pip install pillow || true
 
       - name: Install root & frontend dependencies
         run: |
