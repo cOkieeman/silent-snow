@@ -1,3 +1,4 @@
+import { Capacitor } from '@capacitor/core';
 import type {
   ActiveStageState,
   ArchiveOptions,
@@ -32,12 +33,12 @@ import type {
   VisibilityMode
 } from '../contracts/public';
 import {
-  activateAndroidBuiltinModel,
-  getAndroidBuiltinModelStatus,
-  getOrCreateAndroidEngineRuntime,
-  isAndroidNativeHostReady,
-  listAvailableModelsOnAndroid
-} from '../platform/androidNativeHost';
+  activateMobileBuiltinModel,
+  getMobileBuiltinModelStatus,
+  getOrCreateMobileEngineRuntime,
+  isCapacitorNativeHostReady,
+  listAvailableModelsOnMobile
+} from '../platform/capacitorNativeHost';
 import { getDesktopBridge } from '../platform/desktopWindow';
 import { SPECIALTY_LABEL_MAP } from './mockFixtures';
 
@@ -94,6 +95,7 @@ interface CodexPlayerSnapshot {
   specialty: SpecialtyKey | null;
   pending_decision: CodexPendingDecision | null;
   pending_fate?: PendingFate;
+  suggested_actions?: string[];
   ending?: EndingState;
   allowed_commands: PlayerSnapshot['allowed_commands'];
   latest_blocks: StoryBlock[];
@@ -195,6 +197,15 @@ function mapDecision(d: CodexPendingDecision | null): PendingDecision | null {
   };
 }
 
+function mapStoryBlock(block: StoryBlock): StoryBlock {
+  if (!block.decision_snapshot) return block;
+  const raw = block.decision_snapshot as unknown as CodexPendingDecision;
+  return {
+    ...block,
+    decision_snapshot: mapDecision(raw) ?? undefined
+  };
+}
+
 function deriveAcousticHint(vis: VisibilityMode): string | null {
   if (vis === 'behind_wall') return '隔门闻声 · 门扉紧闭';
   if (vis === 'unknown_voice') return '门内传出未辨身份之声';
@@ -271,14 +282,8 @@ function mapSnapshot(
         : null,
     visibility_mode: snap.stage.visibility_mode,
     acoustic_hint: deriveAcousticHint(snap.stage.visibility_mode),
-    bgm_asset_id:
-      snap.stage.background_asset_id === 'bg_courtyard_interior_quiet'
-        ? 'bgm_courtyard_still'
-        : 'bgm_gate_snow',
-    bgm_title:
-      snap.stage.background_asset_id === 'bg_courtyard_interior_quiet'
-        ? '雪落无声 · 静院'
-        : '永定门外 · 早春'
+    bgm_asset_id: 'bgm_default',
+    bgm_title: null
   };
 
   const pendingAsker =
@@ -329,6 +334,7 @@ function mapSnapshot(
     seen_cg_asset_ids: snap.seen_cg_asset_ids,
     allowed_commands: snap.allowed_commands,
     latest_candidates: candidates,
+    ...(Array.isArray(snap.suggested_actions) ? { suggested_actions: snap.suggested_actions } : {}),
     approved_cues: snap.cues,
     ...(snap.reading_cursor
       ? {
@@ -346,8 +352,24 @@ function mapSnapshot(
   };
 }
 
-function mapCandidates(turnId: string, rows: CodexTurnDetail['candidates']): CandidateSummary[] {
-  return rows.map((row, idx) => ({
+function mapCandidates(
+  turnId: string,
+  rows: CodexTurnDetail['candidates'],
+  hasResolvedDecision = false
+): CandidateSummary[] {
+  const isDiceTurn =
+    hasResolvedDecision || rows.some((r) => r.blocks.some((b) => b.kind === 'decision_result'));
+  // Exclude un-adoptable pre-roll `decision_preview` rows (engine forbids adopting non-result candidates)
+  const adoptable = rows.filter((row) => {
+    if (row.adopted) return true;
+    const hasResult = row.blocks.some((b) => b.kind === 'decision_result');
+    const hasProposal = row.blocks.some((b) => b.kind === 'decision_proposal');
+    if (isDiceTurn) return hasResult;
+    if (hasProposal && !hasResult) return false;
+    return true;
+  });
+
+  return adoptable.map((row, idx) => ({
     candidate_id: row.candidate_id,
     turn_id: turnId,
     label: row.adopted ? `候选 ${idx + 1}（当前采用）` : `候选 ${idx + 1}`,
@@ -447,9 +469,9 @@ export class LocalEngineBridgeRuntime implements GameRuntimePort {
   public readonly isRealEngine = true;
 
   private async rpc<T>(method: string, args: unknown[] = []): Promise<T> {
-    if (isAndroidNativeHostReady()) {
+    if (isCapacitorNativeHostReady()) {
       try {
-        const rt = await getOrCreateAndroidEngineRuntime();
+        const rt = await getOrCreateMobileEngineRuntime();
         const fn = rt[method];
         if (typeof fn !== 'function') {
           throw Object.assign(new Error(`当前引擎尚未支持方法：${method}`), {
@@ -469,7 +491,7 @@ export class LocalEngineBridgeRuntime implements GameRuntimePort {
             ? mapError((err as { detail: CodexRuntimeError }).detail)
             : {
                 error_code: 'STORAGE_ERROR' as const,
-                message: err instanceof Error ? err.message : 'Android 本地引擎调用失败',
+                message: err instanceof Error ? err.message : '移动端本地引擎调用失败',
                 retryable: true,
                 recovery_action: 'sync_player_state' as const
               };
@@ -514,7 +536,11 @@ export class LocalEngineBridgeRuntime implements GameRuntimePort {
     if (raw.turn_id) {
       try {
         const turn = await this.rpc<CodexTurnDetail>('getTurn', [raw.campaign_id, raw.turn_id]);
-        candidates = mapCandidates(raw.turn_id, turn.candidates);
+        candidates = mapCandidates(
+          raw.turn_id,
+          turn.candidates,
+          Boolean(turn.decision && turn.decision.raw_roll !== null)
+        );
       } catch {
         // ignore if turn has no candidates yet
       }
@@ -563,6 +589,18 @@ export class LocalEngineBridgeRuntime implements GameRuntimePort {
     }
     if (req.dev_checkpoint_id === 'S03_UNKNOWN_VOICE') {
       const snap = await this.rpc<CodexPlayerSnapshot>('createCheckpointCampaign', ['S03']);
+      return this.hydrateSnapshot(snap);
+    }
+    if (req.writer_checkpoint_id) {
+      const snap = await this.rpc<CodexPlayerSnapshot>('createCheckpointCampaign', [
+        req.writer_checkpoint_id
+      ]);
+      return this.hydrateSnapshot(snap);
+    }
+    if (req.custom_sandbox) {
+      const snap = await this.rpc<CodexPlayerSnapshot>('createCustomCheckpointCampaign', [
+        req.custom_sandbox
+      ]);
       return this.hydrateSnapshot(snap);
     }
 
@@ -627,7 +665,7 @@ export class LocalEngineBridgeRuntime implements GameRuntimePort {
         'getHistory',
         cursor ? [campaignId, branchId, cursor, 100] : [campaignId, branchId]
       );
-      allBlocks.push(...page.blocks);
+      allBlocks.push(...page.blocks.map(mapStoryBlock));
       if (!page.next_cursor) break;
       cursor = page.next_cursor;
     }
@@ -649,9 +687,13 @@ export class LocalEngineBridgeRuntime implements GameRuntimePort {
       turn_id: detail.turn_id,
       turn_phase: detail.phase,
       job_status: detail.job_status ?? 'succeeded',
-      blocks: adopted?.blocks ?? [],
+      blocks: (adopted?.blocks ?? []).map(mapStoryBlock),
       cues: [],
-      candidates: mapCandidates(detail.turn_id, detail.candidates),
+      candidates: mapCandidates(
+        detail.turn_id,
+        detail.candidates,
+        Boolean(detail.decision && detail.decision.raw_roll !== null)
+      ),
       error: detail.error ? mapError(detail.error) : null
     };
   }
@@ -771,10 +813,10 @@ export class LocalEngineBridgeRuntime implements GameRuntimePort {
       });
     };
 
-    if (isAndroidNativeHostReady()) {
+    if (isCapacitorNativeHostReady()) {
       let unsub: (() => void) | null = null;
       let disposed = false;
-      void getOrCreateAndroidEngineRuntime()
+      void getOrCreateMobileEngineRuntime()
         .then((rt) => {
           if (disposed || typeof rt.subscribeEvents !== 'function') return;
           unsub = (
@@ -888,6 +930,9 @@ export class LocalEngineBridgeRuntime implements GameRuntimePort {
       base_url: string;
       model: string;
       extractor_model?: string;
+      extractor_provider?: PublicModelConfig['provider'];
+      extractor_base_url?: string;
+      has_extractor_api_key?: boolean;
       has_api_key: boolean;
       timeout_seconds?: number;
     }>('getModelConfig');
@@ -896,33 +941,55 @@ export class LocalEngineBridgeRuntime implements GameRuntimePort {
       base_url: cfg.base_url,
       model_id: cfg.model,
       extractor_model_id: cfg.extractor_model,
+      extractor_provider: cfg.extractor_provider,
+      extractor_base_url: cfg.extractor_base_url,
+      has_extractor_api_key: cfg.has_extractor_api_key,
       has_api_key: cfg.has_api_key,
       masked_key_hint: cfg.has_api_key ? '已加密存放在本地安全存储' : '未配置密钥',
       temperature: 0.7,
-      max_tokens: 4096,
-      timeout_seconds: cfg.timeout_seconds ?? 45,
+      max_tokens: 8192,
+      timeout_seconds: cfg.timeout_seconds ?? 90,
       runtime_mode: 'local_direct_api'
     };
   }
 
   async saveModelConfig(input: SaveModelConfigInput): Promise<PublicModelConfig> {
-    const safeTimeout = Math.max(15, Math.min(180, Math.round(Number(input.timeout_seconds) || 45)));
+    const safeTimeout = Math.max(15, Math.min(180, Math.round(Number(input.timeout_seconds) || 90)));
     const rawExtractor =
       input.extractor_model_id === undefined
         ? undefined
         : input.extractor_model_id === null || !input.extractor_model_id.trim()
           ? null
           : input.extractor_model_id.trim();
+    const rawExtBaseUrl =
+      input.extractor_base_url === undefined
+        ? undefined
+        : input.extractor_base_url === null || !input.extractor_base_url.trim()
+          ? null
+          : input.extractor_base_url.trim();
+    const rawExtProvider =
+      rawExtBaseUrl === null
+        ? null
+        : input.extractor_provider === undefined
+          ? undefined
+          : input.extractor_provider;
     const wire = {
       provider: input.provider,
       base_url: input.base_url.trim(),
       model: input.model_id.trim(),
       ...(rawExtractor !== undefined ? { extractor_model: rawExtractor } : {}),
+      ...(rawExtBaseUrl !== undefined ? { extractor_base_url: rawExtBaseUrl } : {}),
+      ...(rawExtProvider !== undefined ? { extractor_provider: rawExtProvider } : {}),
       timeout_seconds: safeTimeout,
       ...(input.clear_api_key
         ? { api_key: null }
         : input.api_key && input.api_key.trim().length > 0
           ? { api_key: input.api_key.trim() }
+          : {}),
+      ...(input.clear_extractor_api_key || rawExtBaseUrl === null
+        ? { extractor_api_key: null }
+        : input.extractor_api_key && input.extractor_api_key.trim().length > 0
+          ? { extractor_api_key: input.extractor_api_key.trim() }
           : {})
     };
     const saved = await this.rpc<{
@@ -930,6 +997,9 @@ export class LocalEngineBridgeRuntime implements GameRuntimePort {
       base_url: string;
       model: string;
       extractor_model?: string;
+      extractor_provider?: PublicModelConfig['provider'];
+      extractor_base_url?: string;
+      has_extractor_api_key?: boolean;
       has_api_key: boolean;
       timeout_seconds?: number;
     }>('saveModelConfig', [wire]);
@@ -938,6 +1008,9 @@ export class LocalEngineBridgeRuntime implements GameRuntimePort {
       base_url: saved.base_url,
       model_id: saved.model,
       extractor_model_id: saved.extractor_model,
+      extractor_provider: saved.extractor_provider,
+      extractor_base_url: saved.extractor_base_url,
+      has_extractor_api_key: saved.has_extractor_api_key,
       has_api_key: saved.has_api_key,
       masked_key_hint: saved.has_api_key ? '已加密存放在本地安全存储' : '未配置密钥',
       temperature: input.temperature,
@@ -954,12 +1027,24 @@ export class LocalEngineBridgeRuntime implements GameRuntimePort {
           provider: override.provider,
           base_url: override.base_url.trim(),
           model: override.model_id.trim(),
+          ...(override.extractor_model_id && override.extractor_model_id.trim()
+            ? { extractor_model: override.extractor_model_id.trim() }
+            : {}),
+          ...(override.extractor_base_url && override.extractor_base_url.trim()
+            ? {
+                extractor_base_url: override.extractor_base_url.trim(),
+                ...(override.extractor_provider ? { extractor_provider: override.extractor_provider } : {})
+              }
+            : {}),
           timeout_seconds: Math.max(
             15,
-            Math.min(180, Math.round(Number(override.timeout_seconds) || 45))
+            Math.min(180, Math.round(Number(override.timeout_seconds) || 90))
           ),
           ...(override.api_key && override.api_key.trim().length > 0
             ? { api_key: override.api_key.trim() }
+            : {}),
+          ...(override.extractor_api_key && override.extractor_api_key.trim().length > 0
+            ? { extractor_api_key: override.extractor_api_key.trim() }
             : {})
         }
       : undefined;
@@ -988,8 +1073,8 @@ export class LocalEngineBridgeRuntime implements GameRuntimePort {
       base_url: input.base_url.trim(),
       ...(input.api_key && input.api_key.trim() ? { api_key: input.api_key.trim() } : {})
     };
-    if (isAndroidNativeHostReady()) {
-      return listAvailableModelsOnAndroid(payload);
+    if (isCapacitorNativeHostReady()) {
+      return listAvailableModelsOnMobile(payload);
     }
     const desktop = getDesktopBridge();
     if (desktop) {
@@ -1022,8 +1107,8 @@ export class LocalEngineBridgeRuntime implements GameRuntimePort {
       profiles: []
     };
     try {
-      if (isAndroidNativeHostReady()) {
-        return getAndroidBuiltinModelStatus();
+      if (isCapacitorNativeHostReady()) {
+        return getMobileBuiltinModelStatus();
       }
       const desktop = getDesktopBridge();
       if (desktop?.getBuiltinModelStatus) {
@@ -1042,8 +1127,8 @@ export class LocalEngineBridgeRuntime implements GameRuntimePort {
   }
 
   async activateBuiltinModel(profileId?: string): Promise<PublicModelConfig> {
-    if (isAndroidNativeHostReady()) {
-      const saved = await activateAndroidBuiltinModel(profileId);
+    if (isCapacitorNativeHostReady()) {
+      const saved = await activateMobileBuiltinModel(profileId);
       return {
         provider: saved.provider,
         base_url: saved.base_url,
@@ -1053,7 +1138,7 @@ export class LocalEngineBridgeRuntime implements GameRuntimePort {
         masked_key_hint: '内置体验模型',
         temperature: 0.7,
         max_tokens: 4096,
-        timeout_seconds: saved.timeout_seconds ?? 45,
+        timeout_seconds: saved.timeout_seconds ?? 90,
         runtime_mode: 'local_direct_api'
       };
     }
@@ -1089,7 +1174,7 @@ export class LocalEngineBridgeRuntime implements GameRuntimePort {
       masked_key_hint: '内置体验模型',
       temperature: 0.7,
       max_tokens: 4096,
-      timeout_seconds: json.data.timeout_seconds ?? 45,
+      timeout_seconds: json.data.timeout_seconds ?? 90,
       runtime_mode: 'local_direct_api'
     };
   }
@@ -1101,12 +1186,13 @@ export async function probeLocalEngineHost(): Promise<{
   sqliteFile?: string;
 }> {
   try {
-    if (isAndroidNativeHostReady()) {
-      await getOrCreateAndroidEngineRuntime();
+    if (isCapacitorNativeHostReady()) {
+      await getOrCreateMobileEngineRuntime();
+      const isIos = Capacitor.getPlatform() === 'ios';
       return {
         available: true,
-        engine: '@xueluo/engine@0.2.0 (Android WebView)',
-        sqliteFile: 'Android 本地 SQLite (xueluo_local)'
+        engine: isIos ? '@xueluo/engine@0.2.0 (iOS WKWebView)' : '@xueluo/engine@0.2.0 (Android WebView)',
+        sqliteFile: isIos ? 'iOS 本地 SQLite (xueluo_local)' : 'Android 本地 SQLite (xueluo_local)'
       };
     }
     const desktop = getDesktopBridge();

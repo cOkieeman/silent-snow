@@ -8,17 +8,18 @@
  * SECURITY: Never collects or outputs API keys, credentials, or secrets.
  */
 
+import { Capacitor } from '@capacitor/core';
 import type {
   PlayerSnapshot,
   PublicModelConfig,
   StoryBlock
 } from '../contracts/public';
 import {
-  getAndroidSqliteDriver,
-  getOrCreateAndroidEngineRuntime,
-  isAndroidNativeHostReady,
-  type AndroidSqliteDriver
-} from './androidNativeHost';
+  getMobileSqliteDriver,
+  getOrCreateMobileEngineRuntime,
+  isCapacitorNativeHostReady,
+  type MobileSqliteDriver
+} from './capacitorNativeHost';
 import { getDesktopBridge } from './desktopWindow';
 
 export interface DiagnosticTraceEntry {
@@ -295,7 +296,7 @@ export function buildFullDiagnosticReport(opts: {
     exported_at: new Date().toISOString(),
     environment: {
       app_version: appVersion,
-      story_version: snapshot?.story_version ?? sqliteDiagnostics?.campaign.story_version ?? 'v20.0',
+      story_version: snapshot?.story_version ?? sqliteDiagnostics?.campaign.story_version ?? 'v22.8',
       platform: platformLabel,
       engine_kind: engineKind,
       user_agent: typeof navigator !== 'undefined' ? navigator.userAgent : 'unknown',
@@ -578,8 +579,8 @@ function safeParseJson<T = Record<string, unknown>>(raw: unknown): T | null {
   }
 }
 
-async function collectDiagnosticsFromAndroidSqlite(
-  sqlite: AndroidSqliteDriver,
+async function collectDiagnosticsFromMobileSqlite(
+  sqlite: MobileSqliteDriver,
   campaignId: string
 ): Promise<SqliteDiagnosticBundle | null> {
   const safeId = campaignId.trim();
@@ -832,12 +833,12 @@ async function collectDiagnosticsFromAndroidSqlite(
     });
 
   return {
-    source: 'android_sqlite_readonly',
+    source: Capacitor.getPlatform() === 'ios' ? 'ios_sqlite_readonly' : 'android_sqlite_readonly',
     collected_at: new Date().toISOString(),
     campaign: sanitizeDiagnosticObject({
       campaign_id: String(campaign.campaign_id ?? safeId),
       title: String(campaign.title ?? ''),
-      story_version: String(campaign.story_version ?? 'v20.0'),
+      story_version: String(campaign.story_version ?? 'v22.8'),
       active_branch_id: String(campaign.active_branch_id ?? ''),
       session_revision: Number(campaign.session_revision ?? 0),
       updated_at: typeof campaign.updated_at === 'string' ? campaign.updated_at : null
@@ -860,12 +861,12 @@ export async function fetchHostSqliteDiagnostics(
 ): Promise<SqliteDiagnosticBundle | null> {
   if (!campaignId || campaignId.startsWith('cmp_')) return null;
 
-  if (isAndroidNativeHostReady()) {
+  if (isCapacitorNativeHostReady()) {
     try {
-      await getOrCreateAndroidEngineRuntime();
-      const sqlite = getAndroidSqliteDriver();
+      await getOrCreateMobileEngineRuntime();
+      const sqlite = getMobileSqliteDriver();
       if (!sqlite) return null;
-      return await collectDiagnosticsFromAndroidSqlite(sqlite, campaignId);
+      return await collectDiagnosticsFromMobileSqlite(sqlite, campaignId);
     } catch {
       return null;
     }

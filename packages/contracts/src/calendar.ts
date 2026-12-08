@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { VisibilitySchema } from "./public.js";
+import { SceneMetaSchema, VisibilitySchema } from "./public.js";
 
 // Qing civil calendar for 順治六年. Use recorded month starts, not the host ICU calendar.
 // https://ytliu0.github.io/ChineseCalendar/QingSouthernMingZheng_calendars_chinese.html
@@ -82,6 +82,7 @@ const StoryTimeAdvancedSchema = z.strictObject({
 });
 const SceneMovedSchema = z.strictObject({
   type: z.literal("scene_moved"), location: LocationSchema, method: SceneMethodSchema,
+  location_label: SceneMetaSchema.shape.location_label.optional(),
 });
 const SceneContactSchema = z.strictObject({
   type: z.literal("scene_contact"), mode: VisibilitySchema, identified: z.boolean().optional(),

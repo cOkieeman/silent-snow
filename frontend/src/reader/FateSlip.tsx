@@ -17,6 +17,8 @@ interface FateSlipProps {
  * Fate Dice Slip ("这一下，看运气。").
  * Strictly hides DC, bonus, and stakes (fate rolls are un-modified d20 and cannot be cancelled).
  */
+const FATE_PREVIEW_STEPS = [7, 15, 4, 18, 11, 2, 16, 9, 13, 6];
+
 export function FateSlip({
   fate,
   disabled,
@@ -26,12 +28,13 @@ export function FateSlip({
 }: FateSlipProps) {
   const [selfRollText, setSelfRollText] = useState('11');
   const [rollError, setRollError] = useState<string | null>(null);
+  const [submitting, setSubmitting] = useState(false);
   const [rollingPreview, setRollingPreview] = useState<number | null>(null);
   const awaitingSelfRoll = fate.status === 'awaiting_player_roll';
   const locked = fate.status === 'locked';
 
   useEffect(() => {
-    if (!locked) {
+    if (!locked && !submitting) {
       setRollingPreview(null);
       return;
     }
@@ -43,17 +46,19 @@ export function FateSlip({
     let ticks = 0;
     const interval = window.setInterval(() => {
       ticks += 1;
-      setRollingPreview(1 + Math.floor(Math.random() * 20));
-      if (ticks >= 10) {
+      setRollingPreview(FATE_PREVIEW_STEPS[ticks % FATE_PREVIEW_STEPS.length]);
+      if (locked && ticks >= 10) {
         window.clearInterval(interval);
         setRollingPreview(null);
+        setSubmitting(false);
       }
-    }, 65);
+    }, 70);
     return () => window.clearInterval(interval);
-  }, [locked]);
+  }, [locked, submitting]);
 
   const handleGmRoll = () => {
     setRollError(null);
+    setSubmitting(true);
     audioEngine.playUiSfx('dice');
     triggerHaptic('medium');
     onConfirmGmRoll?.();
@@ -66,48 +71,56 @@ export function FateSlip({
       return;
     }
     setRollError(null);
+    setSubmitting(true);
     audioEngine.playUiSfx('dice');
     triggerHaptic('medium');
     onSubmitPlayerRoll(num);
   };
 
+  const isRolling = rollingPreview !== null || (submitting && !locked);
+
   return (
     <div className={`check-slip ${locked ? 'is-resolved' : ''}`}>
       <div className="check-slip-header">
         <div className="check-slip-title">
-          <IconDice size={17} />
+          <IconDice size={16} />
           <span>{fate.prompt}</span>
         </div>
-        <span className="check-dc-pill tabular">命运骰 · d20</span>
+        <span className="check-dc-label tabular">命运骰 · d20</span>
       </div>
 
-      {locked && (
-        <div className="check-result-banner">
-          <div className="check-result-left">
-            <span
-              className={`check-die-medallion tabular ${rollingPreview !== null ? 'is-rolling' : 'is-pass'}`}
-              aria-hidden="true"
-            >
-              {rollingPreview !== null ? rollingPreview : '命'}
+      <div className={`check-result-banner ${isRolling ? 'is-rolling' : ''}`}>
+        <div className="check-result-left">
+          <span
+            className={`check-die-medallion tabular ${isRolling ? 'is-rolling' : locked ? 'is-pass' : ''}`}
+            aria-hidden="true"
+          >
+            {isRolling ? (rollingPreview ?? '？') : locked ? '命' : '？'}
+          </span>
+          <div className="check-result-detail">
+            <span className="check-result-math tabular">
+              {isRolling ? '命运筹签落定中…' : locked ? '命运骰已落定' : '等待掷骰'}
             </span>
-            <div className="check-result-detail">
-              <span className="check-result-math tabular">
-                {rollingPreview !== null ? '命运筹签落定中…' : '命运骰已落定'}
-              </span>
-              <span className="check-result-sub">正在续写后文…</span>
-            </div>
+            <span className="check-result-sub">
+              {locked ? '正在续写后文…' : '命运骰不计专长加值，由天意落定。'}
+            </span>
           </div>
-          <span className="check-result-verdict is-stamped is-pass">已掷</span>
         </div>
-      )}
+        <span
+          className={`check-result-verdict ${locked && !isRolling ? 'is-stamped is-crit' : 'is-pending'}`}
+          aria-hidden={!locked || isRolling}
+        >
+          {locked && !isRolling ? '已掷' : '待定'}
+        </span>
+      </div>
 
       {!locked && (
         <div className="check-actions">
           {!awaitingSelfRoll && onConfirmGmRoll && (
             <button
               type="button"
-              className="btn btn-primary"
-              disabled={disabled}
+              className="btn btn-cinnabar check-roll-primary"
+              disabled={disabled || submitting}
               onClick={handleGmRoll}
             >
               主持代掷
@@ -117,8 +130,8 @@ export function FateSlip({
           {!awaitingSelfRoll && onChooseSelfRoll && (
             <button
               type="button"
-              className="btn btn-ghost"
-              disabled={disabled}
+              className="btn btn-ghost check-roll-quiet"
+              disabled={disabled || submitting}
               onClick={onChooseSelfRoll}
             >
               自行掷骰
@@ -151,9 +164,9 @@ export function FateSlip({
               />
               <button
                 type="button"
-                className={awaitingSelfRoll ? 'btn btn-primary' : 'btn btn-ghost'}
-                style={{ minHeight: '30px', padding: '0 10px' }}
-                disabled={disabled}
+                className={awaitingSelfRoll ? 'btn btn-cinnabar check-roll-primary' : 'btn btn-ghost check-roll-quiet'}
+                style={{ minHeight: '30px', padding: '0 11px' }}
+                disabled={disabled || submitting}
                 onClick={handleSelfRoll}
               >
                 确认

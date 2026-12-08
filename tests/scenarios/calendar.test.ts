@@ -170,10 +170,6 @@ describe("R25 persisted calendar and reachable locations", () => {
       event: { type: "calendar_milestone", milestone: "pianpian_illness_reported" },
     },
     {
-      label: "private residence entry using ordinary travel", input: "我试着去府上。", text: "砖瓦间透进一丝光。",
-      event: { type: "scene_moved", location: "prince_residence", method: "travel" },
-    },
-    {
       label: "courtyard admission with no established approach", input: "我去问能否进府。", text: "门房朝墙那头看去。",
       event: { type: "scene_moved", location: "courtyard", method: "courtyard_authorized" },
     },

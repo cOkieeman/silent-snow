@@ -220,6 +220,11 @@ describe("S04 runtime faults against real SQLite", () => {
     await new Promise<void>((resolve) => setImmediate(resolve));
     const stopped = await waitTurn(runtime, cid, turnId, ({ phase }) => phase === "stopped");
     expect(stopped.decision).toMatchObject({ decision_id, raw_roll: lockedD20 });
+    const recovery = await runtime.getPlayerState(cid);
+    expect(recovery.allowed_commands).toContain("regenerate_latest");
+    for (const unavailable of ["player_action", "stop_generation", "submit_player_roll", "cancel_decision"]) {
+      expect(recovery.allowed_commands).not.toContain(unavailable);
+    }
     expect((await runtime.getHistory(cid, locked.branch_id)).blocks.some((block) => block.turn_id === turnId)).toBe(false);
   });
 

@@ -1,0 +1,19 @@
+《哀鸿·雪落无声》v0.7.1 音频素材署名与来源说明
+================================================
+
+1. 背景音乐（BGM）
+- bgm_winter_snow.ogg（早春静雪）：PeriTune - Sakuya 2（CC BY 4.0，https://peritune.com）
+- bgm_courtyard_whisper.ogg（偏院低语）：PeriTune - Hanagoyomi 2（CC BY 4.0，https://peritune.com）
+- bgm_spring_thaw.ogg（融冰南归）：PeriTune - Minamo（CC BY 4.0，https://peritune.com）
+- bgm_elopement_promise.ogg（前世）：用户本地自备非盈利同人二创配乐（仅限个人/非盈利使用，请勿作为开源资产二次分发）
+
+2. 环境底噪（Ambience）
+- amb_winter_wind.ogg（寒风轻雪）：IgnasD - Wind（CC0 1.0 Public Domain，OpenGameArt.org）
+- amb_indoor_hearth.ogg（炭炉静夜）：AntumDeluge - Fire Crackling（CC0 1.0 Public Domain，OpenGameArt.org）
+
+3. 交互音效（SFX）
+- sfx_dice_roll.ogg（骨筹掷骰）：Kenney - Casino Audio / dice-shake-1（CC0 1.0 Public Domain，kenney.nl）
+- sfx_check_pass.ogg（玉磬清鸣）：Wikimedia Commons - Meditation Gong（CC0 1.0 Public Domain，精剪淡出）
+- sfx_check_fail.ogg（木铎轻叩）：Kenney - RPG Audio / bookPlace1（CC0 1.0 Public Domain，kenney.nl）
+- sfx_cg_unveil.ogg（展卷清音）：Kenney - RPG Audio / bookOpen（CC0 1.0 Public Domain，kenney.nl）
+- sfx_scene_shift.ogg（翻卷移景）：Kenney - RPG Audio / bookFlip1（CC0 1.0 Public Domain，kenney.nl）

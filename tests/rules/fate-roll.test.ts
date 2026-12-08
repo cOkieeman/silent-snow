@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import { fateRollEligible, resolveFateRoll } from "../../packages/engine/src/domain/rules.js";
 
-describe("R26 v20.0 fate die eligibility and bands", () => {
+describe("R26 fate die eligibility and bands", () => {
   const unresolved = {
     symptomsEstablished: true,
     actuallyDeparted: true,

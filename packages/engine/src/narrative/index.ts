@@ -1,3 +1,4 @@
+import type { DevelopmentCheckpointId, TurnPromptUsage, TurnRepairAttempt, TurnSourceTrace } from "../runtime/development-checkpoints.js";
 import {
   NarrativeProposalSchema, StoryContextSchema, WorldEventSchema,
   type NarrativeProposal, type Narrator, type StoryContext,
@@ -5,21 +6,20 @@ import {
 import { ResponsePointSchema } from "@xueluo/contracts";
 import { ZodError, type ZodIssue } from "zod";
 import { ModelError, type ModelService, type ModelSettings } from "../providers/index.js";
-import { charactersPath, manualPath, type StoryIndex } from "../retrieval/index.js";
-import { illustrationsForRequest, sceneChapters } from "../retrieval/scene-chapters.js";
-import { loadStandingGuidance, loadStoryGuidance } from "../retrieval/story-guidance.js";
+import { bookChapterRefs, charactersPath, manualPath, supplementRulesPath, type StoryIndex } from "../retrieval/index.js";
+import { illustrationsForRequest } from "../retrieval/scene-chapters.js";
 import { illustrations } from "../domain/scene-illustrations.js";
-import { calendarNarrativeContext } from "../domain/calendar.js";
-import { fastForwardBudget, maxPlayerActionMinutes } from "../domain/fast-forward.js";
+import { calendarNarrativeContext, compareStoryDates, getStoryMoment } from "../domain/calendar.js";
+import { fastForwardBudget, maxPlayerActionMinutes, minutesUntilDawn, playerSleepAuthorization } from "../domain/fast-forward.js";
 import { fastForwardQuestion, narratedMinutes, rememberWait } from "../domain/fast-forward-boundary.js";
 import { endingFor } from "../domain/ending.js";
-import { InvalidProposal, pianpianName } from "../domain/narrative.js";
+import { canRecordNpcKnowledge, InvalidProposal, pianpianName, trackedKnowledgeNpcs, UnavailableNpcKnowledge } from "../domain/narrative.js";
 import { sourceFingerprint, summarizeZodIssues } from "./diagnostics.js";
 import { buildTurnPreset } from "./turn-preset.js";
 import { decodeModelOutput, discardUnavailablePresentation, ModelOutputSyntaxError } from "./model-output.js";
 import { DepartureEvidenceReferenceError, resolveDepartureEvidenceReferences } from "./departure-evidence.js";
 import { buildExtractorInstructions, departureEvidenceInstructions } from "./prompt-instructions.js";
-import { buildWriterPrompt, parseWriterDraft, trimWriterSignoff, storyHistoryCharacters, WriterOutputError } from "./writer.js";
+import { buildWriterPrompt, estimatePromptTokens, parseWriterDraft, trimWriterSignoff, storyHistoryCharacters, writerLatinWords, WriterOutputError } from "./writer.js";
 import { missingGateRiskDecision, missingTeachingDecision } from "./extraction-check.js";
 import { buildEventChoices, EventChoiceError, resolveEventChoices, type EventChoice } from "./event-choices.js";
 
@@ -33,11 +33,76 @@ export interface NarrativeTrace {
 
 const sourceErrorCodes = new Set(["STORY_SECTION_NOT_FOUND", "STORY_SOURCE_UNAVAILABLE", "INVALID_STORY_SOURCE",
   "INVALID_STORY_ENTRY", "INVALID_STORY_QUERY", "STORY_BYTES_UNAVAILABLE"]);
-const maxNarrativePromptCharacters = 96_000;
+const maxNarrativePromptCharacters = 180_000;
+const maxSupplementCharacters = 16_000;
 
 type Excerpt = { ref: string; text: string; truncated: boolean };
 
-export async function buildStoryContext(index: StoryIndex, input: StoryContext) {
+type WriterStage = Extract<DevelopmentCheckpointId, `W${string}`>;
+
+// Free scenes keep the actual place in the label and may reuse a nearby background.
+const writerStageLocations = [
+  ["outside_beijing", /渡口|城外|官道|江南/u],
+  ["huode_temple", /火德观/u],
+  ["city_street", /衣饰铺|戏院|(?:京城|城内)街面|木料行/u],
+  ["prince_residence_grooming", /梳妆|夜宴/u],
+  ["courtyard_outer_wall", /外墙|墙缝/u],
+  // The observation ward's official label also contains both 痘神庙 and 偏院.
+  ["observation_ward", /永定门|观察院|收容处/u],
+  ["pox_temple", /痘神庙/u],
+  ["courtyard", /偏院|王府|里屋/u],
+] as const;
+
+function currentWriterStage(state: StoryContext["state"]): WriterStage {
+  const { visibility, ending } = state;
+  const location = writerStageLocations.find(([, label]) => label.test(state.scene.location_label))?.[0] ?? state.location;
+  const { date } = getStoryMoment(state);
+  const { month, day } = date;
+  if (ending?.phase === "reconciliation" || ending?.phase === "afterword") return "W11_RECONCILIATION";
+  if (ending?.left_estate || ending?.departed_via || location === "road" || location === "outside_beijing") {
+    return "W10_DEPARTURE_FERRY_FATE";
+  }
+  if (location === "huode_temple") return "W04_HUODE_OLD_LIN";
+  if (["clothing_shop", "theater", "city_street", "lumberyard"].includes(location)) return "W05_CITY_SHOP_INVESTIGATION";
+  if (location === "prince_residence_grooming" || (month === 2 && day === 15)) return "W06_DAY15_BANQUET";
+  const milestones = state.calendar?.milestones;
+  const atEstate = location.startsWith("prince_residence") || location === "courtyard" || location === "courtyard_outer_wall";
+  if (atEstate && milestones && (milestones.inquiry_order_received || milestones.courtyard_notified ||
+      milestones.courtyard_rules_enforced || milestones.courtyard_guard_tightened || milestones.courtyard_crack_blocked ||
+      (milestones.doduo_onset && compareStoryDates(date, milestones.doduo_onset.date) >= 8))) {
+    return "W09_INQUIRY_TIGHTENED";
+  }
+  if (location === "courtyard_outer_wall" || visibility === "behind_wall" || visibility === "unknown_voice") {
+    return "W08_COURTYARD_WALL_SACHET";
+  }
+  if (["yongding_gate", "observation_ward", "reception_shelter"].includes(location)) return "W01_FIRST_NIGHT";
+  if (location === "pox_temple" || location === "pox_temple_laundry") {
+    return month === 2 && day === 11 ? "W02_POX_TEMPLE_DAY11" : "W03_POX_TEMPLE_DAY12_TALK";
+  }
+  return "W07_COURTYARD_DAILY";
+}
+
+function scopedSupplement(raw: string | null, state: StoryContext["state"]) {
+  if (raw === null) return null;
+  const headings = [...raw.matchAll(/^##[ \t]+\[(global|stage:[A-Z0-9_]+)\][^\r\n]*/gmu)];
+  if (!headings.length) return { text: raw, label: supplementRulesPath + "（全局）" };
+
+  const stage = currentWriterStage(state);
+  const sections = new Map<string, string>();
+  for (const [i, heading] of headings.entries()) {
+    const key = heading[1]!;
+    if (key !== "global" && key !== "stage:" + stage) continue;
+    const body = raw.slice(heading.index! + heading[0].length, headings[i + 1]?.index).trim();
+    if (body) sections.set(key, body);
+  }
+  const global = sections.get("global");
+  const local = sections.get("stage:" + stage);
+  if (!global && !local) return null;
+  const scope = [global && "全局", local && stage.slice(0, 3)].filter(Boolean).join(" + ");
+  return { text: [global, local].filter(Boolean).join("\n\n"), label: `${supplementRulesPath}（${scope}）` };
+}
+
+export async function buildStoryContext(index: StoryIndex, input: StoryContext, exposed: ReadonlySet<string> = new Set()) {
   const ctx = StoryContextSchema.parse(input);
   const standing: Excerpt[] = [];
   const excerpts: Excerpt[] = [];
@@ -53,7 +118,6 @@ export async function buildStoryContext(index: StoryIndex, input: StoryContext) 
     };
   }
   const chapter = addChapter(excerpts);
-  const turnChapter = addChapter(turnExcerpts);
   const ooc = ctx.command.command_type === "ooc_question";
   const playerText = "text" in ctx.command.payload ? ctx.command.payload.text : "";
   if (ooc) {
@@ -65,31 +129,44 @@ export async function buildStoryContext(index: StoryIndex, input: StoryContext) 
       await chapter(manualPath, "4.1 方知宥", 250);
     }
   } else {
-    await loadStandingGuidance(addChapter(standing));
-    await loadStoryGuidance(ctx, playerText, chapter, turnChapter);
-    for (const title of sceneChapters(ctx, playerText)) await chapter(manualPath, title, 3200);
+    const [manual, characters] = await Promise.all([index.fullBook(manualPath), index.fullBook(charactersPath)]);
+    standing.push({ ref: manualPath, text: manual, truncated: false },
+      { ref: charactersPath, text: characters, truncated: false });
   }
-  const cgOptions = [...illustrationsForRequest(ctx, playerText)].map(kind => ({ kind, observed: illustrations[kind].observed }));
-  if (cgOptions.length) {
-    const source = await index.section(manualPath, "cg");
-    const rows = source.text.split(/\r?\n/);
-    for (const { kind } of cgOptions) {
-      const row = rows.find(line => line.includes("`CG/" + kind.slice(2) + ".png`"));
-      if (!row) throw new Error("INVALID_STORY_SOURCE");
-      excerpts.push({ ref: manualPath + "#" + kind, text: row, truncated: false });
+  const supplement = ooc ? null : scopedSupplement(await index.supplementRules(), ctx.state);
+  const cgOptions = illustrationsForRequest(ctx, exposed).map(kind => ({
+    kind, observed: illustrations[kind].observed, view: illustrations[kind].view,
+  }));
+  const worldbookSources: { first: number; last: number }[] = [];
+  if (!ooc) {
+    const lastDialogue = ctx.history.filter(block => block.kind === "dialogue").at(-1)?.text ?? "";
+    let remainingWorldbook = 2400;
+    for (const entry of await index.worldbook()) {
+      if (!entry.enabled || !entry.keywords.some(word => word && (playerText.includes(word) || lastDialogue.includes(word)))) continue;
+      const ref = "世界书 · " + entry.title;
+      if (loadedRefs.has(ref)) continue;
+      const text = entry.content.slice(0, remainingWorldbook);
+      turnExcerpts.push({ ref, text, truncated: text.length < entry.content.length });
+      loadedRefs.add(ref);
+      const source = /^02#(\d+)(?:-(\d+))?$/u.exec(entry.source_ref ?? "");
+      if (source) worldbookSources.push({ first: Number(source[1]), last: Number(source[2] ?? source[1]) });
+      remainingWorldbook -= text.length;
+      if (turnExcerpts.length === 3 || remainingWorldbook === 0) break;
     }
   }
-  if ((ooc ? /原作|条目/u : /原作|条目|台词/u).test(playerText)) {
-    if (!ooc) await turnChapter(manualPath, "按需查阅原作", 900);
+  if (/原作|原著|考据|条目/u.test(playerText)) {
     const number = /(?:条目[号 #【\[]*|原作[ #【\[]*)(\d{1,6})(?!\d)/.exec(playerText);
     let id = number ? Number(number[1]) : undefined;
     if (!id) {
       const phrase = /[「“《"‘]([^」”》"’]{2,64})[」”》"’]/.exec(playerText)?.[1]
-        ?? /团扇|香囊|泠音阁|苏怜烟|雁儿姐|老林头|林翩翩|方知宥/.exec(playerText)?.[0];
+        ?? /团扇|香囊|泠音阁|苏怜烟|雁儿姐|老林头|林翩翩|方知宥|扬州/.exec(playerText)?.[0];
       if (phrase) id = (await index.searchOriginal(phrase, 1))[0]?.id;
     }
     if (id && id <= 117621) for (const entry of await index.originalEntry(id)) {
-      (ooc ? excerpts : turnExcerpts).push({ ref: "02#" + entry.id, text: entry.text.slice(0, 650), truncated: entry.text.length > 650 });
+      const text = entry.text.slice(0, 650);
+      if (worldbookSources.some(({ first, last }) => entry.id >= first && entry.id <= last) ||
+          turnExcerpts.some(excerpt => excerpt.text.trim() === text.trim())) continue;
+      turnExcerpts.push({ ref: "02#" + entry.id, text, truncated: entry.text.length > 650 });
     }
   }
   // Keep canonical facts in the engine. Older lines can be read back from SQLite on subsequent turns.
@@ -97,16 +174,57 @@ export async function buildStoryContext(index: StoryIndex, input: StoryContext) 
   const history: { kind: string; text: string; speaker?: string }[] = [];
   for (let i = ctx.history.length - 1; i >= 0 && remaining > 0; i--) {
     const item = ctx.history[i]!;
-    const text = item.text.slice(-remaining);
-    history.unshift({ kind: item.kind, text, speaker: item.speaker?.display_name });
-    remaining -= text.length;
+    if (item.text.length > remaining) break;
+    history.unshift({ kind: item.kind, text: item.text, speaker: item.speaker?.display_name });
+    remaining -= item.text.length;
   }
-  const trace: NarrativeTrace = {
-    generation_attempt_id: ctx.generation_attempt_id, state_version: ctx.state_version,
-    session_revision: ctx.session_revision,
-    sources: [...standing, ...excerpts, ...turnExcerpts].map(s => ({ ref: s.ref, characters: s.text.length, truncated: s.truncated })),
-    history_omitted: ctx.history.length - history.length,
+  const writerPrompt = (corrections: readonly string[] = []) => {
+    const lore = [...turnExcerpts];
+    const oocSources = [...excerpts];
+    const build = (first: number) => buildWriterPrompt(ctx, { history: history.slice(first), standing,
+      excerpts: oocSources, turnExcerpts: lore, supplement, corrections });
+    const size = (writer: ReturnType<typeof buildWriterPrompt>) => writer.system.length + writer.user.length;
+    let first = 0;
+    let writer = build(first);
+    if (size(writer) > maxNarrativePromptCharacters) {
+      // Find the largest recent suffix that fits before reducing optional sources.
+      let lo = 1;
+      let hi = history.length;
+      while (lo < hi) {
+        const mid = Math.floor((lo + hi) / 2);
+        if (size(build(mid)) > maxNarrativePromptCharacters) lo = mid + 1;
+        else hi = mid;
+      }
+      first = Math.min(lo, history.length);
+      writer = build(first);
+      while (size(writer) > maxNarrativePromptCharacters && (lore.length || (ooc && oocSources.length))) {
+        if (lore.length) lore.pop();
+        else oocSources.pop();
+        writer = build(first);
+      }
+    }
+    const sources: Excerpt[] = [...standing, ...oocSources, ...lore,
+      ...(supplement === null ? [] : [{ ref: supplementRulesPath, text: supplement.text, truncated: false }])];
+    const repair_attempts: TurnRepairAttempt[] = [];
+    if (size(writer) > maxNarrativePromptCharacters) repair_attempts.push({
+      attempt: 0, stage: "writing", reason: "必载内容已超过 180,000 字符，已保留全文及玩家输入。",
+    });
+    if (supplement !== null && supplement.text.length > maxSupplementCharacters) repair_attempts.push({
+      attempt: 0, stage: "writing", reason: "编剧补充规则超过 16,000 字符，已保留全文。",
+    });
+    const trace: NarrativeTrace = {
+      generation_attempt_id: ctx.generation_attempt_id, state_version: ctx.state_version,
+      session_revision: ctx.session_revision,
+      sources: [...sources.map(s => ({ ref: s.ref, characters: s.text.length, truncated: s.truncated })),
+        ...cgOptions.map(({ kind }) => ({ ref: manualPath + "#" + kind, characters: 0, truncated: false }))],
+      history_omitted: ctx.history.length - history.length + first,
+    };
+    return { writer, trace, repair_attempts };
   };
+  const chapterRefs = standing.flatMap(({ ref, text }) =>
+    bookChapterRefs(ref === manualPath ? manualPath : charactersPath, text));
+  const initial = writerPrompt();
+  const { writer, trace } = initial;
   const state = ctx.state;
   const ending = endingFor(state);
   const preset = buildTurnPreset(ctx);
@@ -116,8 +234,7 @@ export async function buildStoryContext(index: StoryIndex, input: StoryContext) 
     Object.keys(calendar.established).length === 0 && !state.ending;
   const localCalendar = openingGate ? {
     clock: calendar.clock,
-    scene_locations: Object.fromEntries([state.location, ...preset.scene_moves.map(event => event.location)]
-      .map(location => [location, calendar.scene_locations[location]])),
+    scene_locations: calendar.scene_locations,
   } : { ...calendar, inquiry: calendar.inquiry?.basis.kind ?? null };
   const extractContext = {
     location: state.location, visibility: state.visibility,
@@ -133,18 +250,15 @@ export async function buildStoryContext(index: StoryIndex, input: StoryContext) 
     ...(ctx.command.command_type === "fast_forward" ? { fast_forward_limit_minutes: fastForwardBudget(state, ctx.command.payload.minutes) } : {}),
     ...(ctx.command.command_type === "player_action" ? {
       action_time_limit_minutes: maxPlayerActionMinutes,
-      ...(/睡|安歇|过夜/u.test(ctx.command.payload.text) ? {
-        minutes_until_next_dawn: 1440 - calendar.clock.minute_of_day + 360,
+      ...(playerSleepAuthorization(ctx.command.payload.text, calendar.clock.minute_of_day) === "overnight" ? {
+        minutes_until_next_dawn: minutesUntilDawn(calendar.clock.minute_of_day),
       } : {}),
     } : {}),
     decision: ctx.decision, calendar: localCalendar, turn_preset: preset,
     command: { type: ctx.command.command_type, payload: ctx.command.payload },
   };
-  const writer = buildWriterPrompt(ctx, { history, standing, excerpts, turnExcerpts });
-  if (writer.system.length + writer.user.length > maxNarrativePromptCharacters) {
-    throw new ModelError("GENERATION_FAILED", "narrative request exceeds context size limit");
-  }
-  return { writer, extractor: { system: buildExtractorInstructions(ctx, preset, cgOptions.length > 0), context: extractContext }, trace };
+  return { writer, writerPrompt, trace, chapterRefs, repair_attempts: initial.repair_attempts,
+    extractor: { system: buildExtractorInstructions(ctx, preset, cgOptions.length > 0), context: extractContext } };
 }
 
 // Reject malformed envelopes and narrative attempts to write engine-owned state. Runtime checks again before commit.
@@ -171,10 +285,10 @@ function formatCorrection(issues: readonly ZodIssue[], details: string): string 
     switch (issue.path.at(-1)) {
       case "location":
       case "method":
-        hints.add("实际到达才写 scene_moved。直接复制 turn_preset.scene_moves 里这次实际发生的对象，location 和 method 都是英文枚举。");
+        hints.add("实际抵达才写 scene_moved。自由地点用 travel、最近的背景编号 location 和实际地点名 location_label。");
         break;
       case "mode":
-        hints.add("若与翩翩的感知方式确实发生变化，按 turn_preset.scene_contacts 的写法选一个 mode；其他人物交谈只写 blocks。");
+        hints.add("若与翩翩的感知方式确实发生变化，按本轮实际视野填写 scene_contact.mode；其他人物交谈只写 blocks。");
         break;
       case "presentation":
         hints.add("presentation 必须是数组；没有符合条件的演出就省略它。");
@@ -185,13 +299,13 @@ function formatCorrection(issues: readonly ZodIssue[], details: string): string 
       case "fact":
       case "npc":
       case "source":
-        hints.add('修正事实对象。只用 {"type":"player_observed","fact":"已见闻的事实"} 或 {"type":"npc_learned","npc":"guard","fact":"先前听见的答复","source":"heard_from_player"}。翩翩本人用 npc:"pianpian"。');
+        hints.add('修正事实对象。已公开的线索用 {"type":"player_observed","fact":"已见闻的事实"}。只对 npc_knowledge_options 中合法在场的角色记录 npc_learned；其他人物的交谈只保留正文。');
         break;
       case "minutes":
         hints.add('时钟对象只可写 {"type":"story_time_advanced","minutes":60}，按实际已过去的分钟填整数，不附其他键。');
         break;
       case "speaker":
-        hints.add("speaker 只可填 pianpian、guard 或真正未辨的 unknown。看院人、车夫等在前一条旁白点明，后续 dialogue 省略 speaker 字段。");
+        hints.add("speaker 可填 pianpian、guard、真正未辨的 unknown，或老林头、看院人等已公开称谓。不确定时在旁白交代，对白省略 speaker。");
         break;
       case "response_point":
       case "question":
@@ -224,7 +338,7 @@ export function validateProposal(input: unknown, ctx: StoryContext): NarrativePr
     if (block.kind === "player_action") reject("proposal blocks[" + i + "].kind is engine-owned player input", "玩家输入由引擎显示，请删除 player_action 块。");
   }
   for (const [i, event] of p.events.entries()) {
-    if (["intro_entered", "specialty_selected", "tutorial_used", "response_point_set"].includes(event.type)) {
+    if (["intro_entered", "specialty_selected", "tutorial_used", "response_point_set", "stage_expression_set"].includes(event.type)) {
       reject("proposal events[" + i + "].type is engine-owned: " + event.type, "从 events 中删除引擎专属事件 " + event.type + "，回应点通过 response_point 表达。");
     }
     if (event.type === "npc_learned" && event.publicly_known) {
@@ -254,20 +368,21 @@ export function validateProposal(input: unknown, ctx: StoryContext): NarrativePr
   return p;
 }
 
-// Aliases can only name a single excerpt actually loaded for this turn.
-async function canonicalSource(value: string, sources: NarrativeTrace["sources"], index: number): Promise<string> {
+// Aliases must identify text in a loaded full book or a selected excerpt.
+async function canonicalSource(value: string, refs: readonly string[], index: number): Promise<string> {
   const name = value.trim();
-  if (sources.some(source => source.ref === name)) return name;
-  const matches = sources.filter(({ ref }) => {
+  if (refs.includes(name)) return name;
+  const matches = refs.filter(ref => {
     const [path, title] = ref.split("#");
     if (!path || !title) return false;
     const book = path.slice(0, 2);
     const aliases = [title, book + "§" + title, book + "#" + title];
     const section = /^(\d+\.\d+[a-z]?)\s/.exec(title)?.[1];
     if (section) aliases.push(section, book + "§" + section);
-    const reflection = /^(?:[四五六七八] (R[1-6])|(R4\.[1-4]))[\s\u3000]/.exec(title);
+    const reflection = /^(?:[四五六七八] (R[1-6])|(R0|R7|R4\.[1-4]))[\s\u3000]/.exec(title);
     const refTag = reflection?.[1] ?? reflection?.[2];
     if (refTag) aliases.push(refTag, book + "§" + refTag);
+    if (refTag === "R0" || refTag === "R7") aliases.push("ref-" + refTag.toLowerCase());
     if (title.startsWith("七 R4 与 R5 合并")) aliases.push("R5", book + "§R5");
     if (book === "02") aliases.push("[" + title + "]", "条目" + title);
     if (/^第[二三]段 /.test(title) && path === manualPath) aliases.push("00§5.1", "00§5.1 " + title.split(" ")[0]);
@@ -277,11 +392,11 @@ async function canonicalSource(value: string, sources: NarrativeTrace["sources"]
   if (matches.length !== 1) {
     const issue = matches.length ? "ambiguous" : "unknown or unloaded";
     throw new ProposalRejection("proposal sources[" + index + "] " + issue +
-      " matches=" + matches.length + " loaded=" + sources.length + " " + await sourceFingerprint(name),
+      " matches=" + matches.length + " loaded=" + refs.length + " " + await sourceFingerprint(name),
       "sources[" + index + "] " + (matches.length ? "同时匹配多个章节" : "没有匹配本轮提供的资料") +
       "。从本轮 sources 里逐字选取实际用到的完整 ref；未引用资料可省略。");
   }
-  return matches[0]!.ref;
+  return matches[0]!;
 }
 
 function dialogueReference(blocks: NarrativeProposal["blocks"], fastForward: boolean): string | undefined {
@@ -348,8 +463,35 @@ function groundInterruptedWait(proposal: NarrativeProposal, limit: number): Narr
     index === firstElapsed && elapsed > 0 ? [{ type: "story_time_advanced", minutes: elapsed }] : []) };
 }
 
-async function extractProposal(text: string, blocks: NarrativeProposal["blocks"], ctx: StoryContext, trace: NarrativeTrace,
-  choices: readonly EventChoice[], hasIllustrationOptions: boolean, dialogue: string | undefined, waitedMinutes?: number) {
+const languageRepairInstruction = '若请求列出 latin_words，顺手填 language_repairs 对象，将各词原样作为键，值写成贴合该句的自然清初汉语，只用一至十个汉字。只替换这些词，保留原意、说话人、时长、行动与已锁定结果。照替换后的语义记账。不确定的词省略。如果要报告 writer_issue，仍只返回该字段。';
+
+function repairDraftLanguage(blocks: NarrativeProposal["blocks"], terms: readonly string[], replacements: unknown,
+  ctx: StoryContext, waitedMinutes: number | undefined) {
+  const fixed = new Map<string, string>();
+  if (replacements && typeof replacements === "object" && !Array.isArray(replacements)) {
+    for (const word of terms) {
+      if (!Object.hasOwn(replacements, word)) continue;
+      const value = (replacements as Record<string, unknown>)[word];
+      if (typeof value === "string" && /^[\p{Script=Han}]{1,10}$/u.test(value)) fixed.set(word, value);
+    }
+  }
+  const rewrite = (text: string) => text.replace(/[ \t]*([A-Za-z]+)[ \t]*/g, (match, word: string) => fixed.get(word) ?? match);
+  const revised = blocks.map(block => block.text === ctx.fact_edit?.replacement ? block : { ...block, text: rewrite(block.text) });
+  if (fixed.size) {
+    try {
+      parseWriterDraft(JSON.stringify({ blocks: revised, waited_minutes: waitedMinutes }),
+        ctx.command.command_type === "fast_forward" ? "wait" : "story");
+      return { blocks: revised, rewrite };
+    } catch (error) {
+      if (!(error instanceof WriterOutputError)) throw error;
+    }
+  }
+  return { blocks, rewrite: (text: string) => text };
+}
+
+async function extractProposal(text: string, blocks: NarrativeProposal["blocks"], ctx: StoryContext, refs: readonly string[],
+  choices: readonly EventChoice[], allowsOffstageIllustration: boolean, languageWords: readonly string[],
+  waitedMinutes: number | undefined, warn: (reason: string) => void) {
   let input: unknown;
   try { input = decodeModelOutput(text); }
   catch (error) {
@@ -368,9 +510,33 @@ async function extractProposal(text: string, blocks: NarrativeProposal["blocks"]
   if (Object.hasOwn(input, "blocks")) {
     throw new ProposalRejection("proposal extraction attempts to replace blocks", "正文 blocks 已固定。从回复删除 blocks，只提取事件、回应点及可选字段。");
   }
-  const fields = { ...input, blocks } as Record<string, unknown>;
+  const { language_repairs, ...metadata } = input as Record<string, unknown>;
+  const remaining = languageWords.length ? repairDraftLanguage(blocks, languageWords, language_repairs, ctx, waitedMinutes) : undefined;
+  blocks = remaining?.blocks ?? blocks;
+  if (remaining && blocks.some(block => /[A-Za-z]/u.test(block.text))) {
+    warn("正戏仍有英文词未能可靠改写，保留原句并继续审核。");
+  }
+  const fields = { ...metadata, blocks } as Record<string, unknown>;
+  const dialogue = dialogueReference(blocks, ctx.command.command_type === "fast_forward");
+  if (remaining && fields.response_point && typeof fields.response_point === "object" &&
+      "question" in fields.response_point && typeof fields.response_point.question === "string") {
+    fields.response_point = { ...fields.response_point, question: remaining.rewrite(fields.response_point.question) };
+  }
   // A copy of the actual response carries no world event. Other invalid entries stay visible to Zod.
   discardRedundantResponseEvents(fields, dialogue);
+  if (ctx.command.command_type === "player_action" && Array.isArray(fields.events) && !fields.decision) {
+    fields.events = fields.events.filter((event: unknown) => {
+      if (!event || typeof event !== "object" || Array.isArray(event)) return true;
+      const entry = event as Record<string, unknown>;
+      if (entry.type !== "npc_learned" || typeof entry.npc !== "string" ||
+          trackedKnowledgeNpcs.some(npc => npc === entry.npc) ||
+          typeof entry.fact !== "string" || !entry.fact.trim() ||
+          (entry.source !== "heard_from_player" && entry.source !== "observed_in_scene") ||
+          Object.keys(entry).some(key => !["type", "npc", "fact", "source"].includes(key))) return true;
+      warn("省略非记忆追踪角色的知悉事件，保留正文。");
+      return false;
+    });
+  }
   try {
     resolveEventChoices(fields, choices);
     resolveDepartureEvidenceReferences(fields);
@@ -386,7 +552,7 @@ async function extractProposal(text: string, blocks: NarrativeProposal["blocks"]
   const proposesFaceToFace = Array.isArray(fields.events) && fields.events.some(event =>
     event?.type === "scene_contact" && event.mode === "face_to_face");
   discardUnavailablePresentation(fields, {
-    hasIllustrationOptions, visibility: proposesFaceToFace ? "face_to_face" : ctx.state.visibility,
+    allowsOffstageIllustration, visibility: proposesFaceToFace ? "face_to_face" : ctx.state.visibility,
   });
   {
     const point = fields.response_point;
@@ -425,7 +591,7 @@ async function extractProposal(text: string, blocks: NarrativeProposal["blocks"]
     if (!Object.hasOwn(fields, "sources")) fields.sources = [];
     if (Array.isArray(fields.sources) && fields.sources.every(ref => typeof ref === "string")) {
       const canonical: string[] = [];
-      for (const [i, ref] of fields.sources.entries()) canonical.push(await canonicalSource(ref, trace.sources, i));
+      for (const [i, ref] of fields.sources.entries()) canonical.push(await canonicalSource(ref, refs, i));
       fields.sources = canonical;
     }
   }
@@ -474,12 +640,13 @@ const domainCorrections: [string[], string][] = [
   [["Historical correction changed the speaker", "The historical correction was not applied"], "按 fact_edit 使用完整 replacement，保留原先的块类型与说话人身份，并沿用已锁判定。"],
   [["The blocked courtyard crack cannot pass the sachet"], "墙缝已经封住，从这处缝无法递物。删除这次隔缝交接，只写实际可发生的声音或等候。"],
   [["Shelter transfer is before the scheduled morning"], "本轮还没到正式转收容的时间。删去 shelter_transfer，留在观察院写当前发生的事。"],
-  [["Knowledge lacks a source", "Observation not earned"], "只记录本轮实际听见或看见的事实；判定失败时不得自行补发线索。"],
+  [["Knowledge lacks a source"], "删除不满足当前在场、地点或信息来源的 npc_learned 事件，正文保持原样。只在本轮已经公开重要线索时另用 player_observed。"],
+  [["Observation not earned"], "只记录本轮实际听见或看见的事实；判定失败时不得自行补发线索。"],
   [["Fast forward has no authorization", "Waiting does not authorize another action", "Time elapsed outside the authorized interval",
     "No elapsed time or actual interruption was established"], "核对玩家授权的时间和行动。等待只计算实际等候的分钟数，遇到问题或相遇就停下，不替玩家赶路、入睡或选择；continue_narration 不额外推进时间。"],
   [["Epilogue cannot rewrite the established outcome", "Unestablished story outcome", "Fate is still unresolved"], "沿用已成立的结局和骰值；命运仍未裁定时，不写生死结果，只写当场能确认的事实。"],
   [["Unexpected decision", "Regeneration cannot reopen a committed decision"], "如本轮玩家行动需要提议 decision，events 必须为空数组 []。已锁定的判定不得提议新的 decision，请按既定成败和后果接写。"],
-  [["Narrated time advance needs a matching event", "Elapsed time overshoots the narrated period"], "按 calendar.clock 计算正文实际抵达的日期和时段。睡到次日清晨参照 minutes_until_next_dawn（即 06:00），别把清晨记成午后。使用 story_time_advanced，先记耗时再记发生于新时点的事件。"],
+  [["Narrated time advance needs a matching event", "Elapsed time overshoots the narrated period"], "按 calendar.clock 计算正文实际抵达的日期和时段。获准夜宿且写到次日清晨，补齐 story_time_advanced，未说明精确时刻时用 minutes_until_next_dawn（清晨 06:00）。按正文实际入睡时点记录首睡里程碑，发生在清晨的后续事件放在耗时之后；仅写安排住宿不记入睡。"],
   [["Temple recognition needs contact"], '正文已在痘神庙当面认出翩翩。实际抵达事件之后补 {"type":"scene_contact","mode":"face_to_face","identified":true}。'],
   [["Targeted wait time does not match the narration", "Wait time does not match writer evidence"], "时间事件按 waited_minutes 的原值记，等候为零时省略。如果未提供此字段，则按正文明确写出的实际分钟数记。目标出现时就停，不能用授权上限代替实际耗时。"],
   [["Roll cannot affect the outcome"], "当前骰值范围无法改变结果。省略无实际成败差异的 decision，按已成立事实叙述。"],
@@ -505,8 +672,9 @@ function retryableRejection(error: unknown, ctx: StoryContext): { reason: string
       ? '只返回 {"blocks":[{"kind":"ooc_answer","text":"答复"}]}。'
       : ctx.command.command_type === "fast_forward"
         ? "只输出 blocks 和顶层 waited_minutes。整数分钟须在获准上限内，不写进正文。各块只用 kind、text 和对白的可选 speaker。"
-        : '旁白只写 {"kind":"narration","text":"正文"}；对白只写 kind、text 与可选 speaker。删掉块内外其余属性，不填说话者名字、语气、分析或任何事件数据。';
-    return { reason: error.message, correction };
+        : '旁白只写 {"kind":"narration","text":"正文"}；对白只写 kind、text 与可选 speaker。删掉块内外其余属性，不填语气、分析或任何事件数据。';
+    const syntax = error.syntaxKind ? "只返回一个完整闭合的 JSON 对象。正文引语请用「……」，检查括号和末尾逗号，去掉代码围栏、前言和尾注。" : "";
+    return { reason: error.message, correction: correction + syntax };
   }
   if (error instanceof ProposalRejection) return { reason: error.internalReason!, correction: error.correction };
   if (error instanceof ModelError && error.code === "INVALID_PROPOSAL") {
@@ -562,6 +730,7 @@ const writerCorrections = new Map([
   ["Private reflection in player prose", "私下想法不能写成知宥可直接读到的事实，只写当面可见的外在表现。"],
   ["Absent character speech", "林翩翩此刻没有可见可闻的接触。不要替她说话，也不要假定已经相见。"],
   ["Narration goes backward in story time", "正文写回了早于当前场景的日期或时段。从当前时刻接续，旧事只作为回忆，不把它接成眼下发生。"],
+  ["Sleeping was not authorized", "玩家还没有授权入睡或跨过这一夜。停在住宿安排、眼前的行动或下一个需要玩家决定的时点。不要写他睡去或醒在次日。"],
   ["Temple first sight disclosed identity", "未恢复旧日记忆，玩家也尚未认出眼前女子。不要照用原稿的相认示例；请把本轮写成匿名初见。"],
   ["Historical correction changed the speaker", "保留该处原来的说话人。"],
   ["The historical correction was not applied", "把要求替换的文字全文用于同类型正文块，保留原来的人物身份。"],
@@ -586,20 +755,44 @@ const stageLimits = { writer: 3, extractor: 3 };
 
 export function createModelNarrator(
   models: ModelService, index: StoryIndex, getSettings: () => Promise<ModelSettings | null>,
-  onRequest?: (trace: NarrativeTrace) => void,
+  onRequest?: (trace: NarrativeTrace, context: StoryContext) => void,
   onRejectedProposal?: (ctx: StoryContext, reason: string) => Promise<boolean | void>,
+  onTrace?: (ctx: StoryContext, trace: TurnSourceTrace) => Promise<void>,
+  readExposedCg?: (campaignId: string) => Promise<readonly string[]>,
 ): Narrator {
   return {
     async propose(ctx, signal, validate, onStage) {
-      const prompt = await buildStoryContext(index, ctx).catch((error: unknown) => {
+      const exposed = new Set(await readExposedCg?.(ctx.campaign_id));
+      const prompt = await buildStoryContext(index, ctx, exposed).catch((error: unknown) => {
         if (error instanceof ZodError) throw new ModelError("GENERATION_FAILED", "story context schema: " + summarizeZodIssues(error.issues));
         if (error instanceof Error && sourceErrorCodes.has(error.message)) {
           throw new ModelError("GENERATION_FAILED", "story context source: " + error.message);
         }
         throw error;
       });
-      onRequest?.(prompt.trace);
+      if (!signal?.aborted) onRequest?.(prompt.trace, ctx);
       const settings = await getSettings();
+      const redact = onTrace ? await models.diagnosticRedactor(settings) : undefined;
+      const cg: NonNullable<TurnSourceTrace["cg"]> = { candidates: [], selected: [], approved: null, blocked: [] };
+      const viewport: TurnSourceTrace = {
+        turn_id: ctx.turn_id, branch_id: ctx.branch_id, status: "generating",
+        ...(ctx.command.command_type !== "ooc_question" ? { context_mode: "full_document" } : {}),
+        model_label: settings?.model, sources: prompt.trace.sources, history_omitted: prompt.trace.history_omitted,
+        usage: null, writer_raw_output: null, extractor_raw_output: null, assistant_blocks: [],
+        repair_attempts: [...prompt.repair_attempts], error_message: null, cg,
+      };
+      const flush = async () => {
+        if (!redact || !onTrace || signal?.aborted) return;
+        await onTrace(ctx, JSON.parse(JSON.stringify(viewport, (_key, value: unknown) =>
+          typeof value === "string" ? redact(value) : value)) as TurnSourceTrace);
+      };
+      function addUsage(usage: TurnPromptUsage | null) {
+        if (!usage) return;
+        viewport.usage ??= {};
+        for (const field of ["input_tokens", "cached_input_tokens", "output_tokens"] as const) {
+          if (usage[field] !== undefined) viewport.usage[field] = (viewport.usage[field] ?? 0) + usage[field];
+        }
+      }
       const command = ctx.command;
       const mode = command.command_type === "ooc_question" ? "ooc" : command.command_type === "fast_forward" ? "wait" : "story";
       const waitLimit = command.command_type === "fast_forward" ? fastForwardBudget(ctx.state, command.payload.minutes) : 0;
@@ -607,6 +800,7 @@ export function createModelNarrator(
       const corrections = { writer: new Set<string>(), extractor: new Set<string>() };
       let blocks: NarrativeProposal["blocks"] | undefined;
       let waitedMinutes: number | undefined;
+      let languageWords: string[] = [];
       const checkCancelled = () => {
         if (signal?.aborted) throw new ModelError("GENERATION_FAILED", "narrator request cancelled");
       };
@@ -614,28 +808,80 @@ export function createModelNarrator(
         checkCancelled();
         const stage = blocks ? "extractor" : "writer";
         const dialogue = blocks ? dialogueReference(blocks, ctx.command.command_type === "fast_forward") : undefined;
-        const system = blocks ? prompt.extractor.system : prompt.writer.system;
         const stageCorrections = corrections[stage];
         const notes = prompt.extractor.context;
+        if (stage === "extractor") cg.candidates = notes.illustration_options.map(({ kind }) => kind);
         const choices = blocks ? buildEventChoices(notes.turn_preset, notes.calendar.scene_locations) : [];
-        const userContext = blocks ? JSON.stringify({ ...notes, blocks,
+        const draftPrompt = blocks ? undefined : stageCorrections.size ? prompt.writerPrompt([...stageCorrections]) : prompt;
+        const system = draftPrompt?.writer.system ?? (languageWords.length
+          ? prompt.extractor.system + "\n" + languageRepairInstruction : prompt.extractor.system);
+        const user = draftPrompt?.writer.user ?? JSON.stringify({ ...notes, source_refs: viewport.sources.map(source => source.ref), blocks,
           ...(ctx.command.command_type === "fast_forward" ? {
-            fast_forward_question_option: dialogue ? { block: blocks.length, question: dialogue } : null,
+            fast_forward_question_option: dialogue ? { block: blocks?.length, question: dialogue } : null,
             ...(waitedMinutes === undefined ? {} : { waited_minutes: waitedMinutes }),
           } : {}),
-          event_choices: choices.map(({ choice, meaning }) => ({ choice, meaning })) }) : prompt.writer.user;
-        const user = stageCorrections.size
-          ? JSON.stringify({ ...JSON.parse(userContext), 上一份回复未通过校验: [...stageCorrections] })
-          : userContext;
-        if (system.length + user.length > maxNarrativePromptCharacters) {
-          throw new ModelError("GENERATION_FAILED", "narrative request exceeds context size limit");
+          event_choices: choices.map(({ choice, meaning }) => ({ choice, meaning })),
+          npc_knowledge_options: trackedKnowledgeNpcs.filter(npc => canRecordNpcKnowledge(ctx.state, npc) ||
+            npc === "pianpian" && blocks?.some(block => block.speaker === "pianpian")),
+          ...(languageWords.length ? { latin_words: languageWords } : {}),
+          ...(stageCorrections.size ? { 上一份回复未通过校验: [...stageCorrections] } : {}) });
+        if (draftPrompt) {
+          const chars = system.length + user.length;
+          Object.assign(viewport, {
+            raw_system: system, raw_user: user, segments: draftPrompt.writer.segments,
+            total_characters: chars, est_total_tokens: estimatePromptTokens(system + user),
+            sources: draftPrompt.trace.sources, history_omitted: draftPrompt.trace.history_omitted,
+          });
+          for (const warning of draftPrompt.repair_attempts) {
+            if (!viewport.repair_attempts!.some(entry => entry.reason === warning.reason)) viewport.repair_attempts!.push(warning);
+          }
         }
         attempts[stage]++;
+        await flush();
+        checkCancelled();
+        let rawOutput: string | undefined;
+        let validating = false;
         let proposal: NarrativeProposal | undefined;
         try {
           onStage?.(stageCorrections.size > 0 ? "repairing" : stage === "writer" ? "writing" : "extracting");
-          const text = await models.generate(settings, system, user, signal, "json", stage);
+          const captureAnswer = (text: string) => {
+            rawOutput = text;
+            if (stage === "writer") viewport.writer_raw_output = text;
+            else viewport.extractor_raw_output = text;
+          };
+          const text = await models.generate(settings, system, user, signal, "json", stage,
+            onTrace ? { usage: addUsage, answer: captureAnswer } : undefined);
+          if (rawOutput === undefined) captureAnswer(text);
           checkCancelled();
+          const warn = (reason: string) => {
+            const step = validating ? "validating" : "extracting";
+            const entry = { attempt: attempts[stage], stage: step, reason } as const;
+            if (!viewport.repair_attempts!.some(item =>
+              item.attempt === entry.attempt && item.stage === entry.stage && item.reason === reason)) {
+              viewport.repair_attempts!.push(entry);
+            }
+          };
+          const approve = (candidate: NarrativeProposal) => {
+            validating = true;
+            validate?.(candidate, warn);
+            if (mode !== "ooc") {
+              const missing = missingTeachingDecision(candidate, ctx, notes.turn_preset) ?? missingGateRiskDecision(candidate, notes.turn_preset);
+              if (missing) throw new ProposalRejection(missing.reason, missing.correction);
+            }
+          };
+          const approveExtracted = (candidate: NarrativeProposal) => {
+            for (;;) {
+              try {
+                approve(candidate);
+                return candidate;
+              } catch (error) {
+                if (ctx.command.command_type !== "player_action" || !(error instanceof UnavailableNpcKnowledge) ||
+                    candidate.events[error.eventIndex]?.type !== "npc_learned") throw error;
+                candidate = { ...candidate, events: candidate.events.filter((_, index) => index !== error.eventIndex) };
+                warn("省略在场或地点条件未成立的知悉事件，保留正文。");
+              }
+            }
+          };
           if (stage === "writer") {
             const draft = parseWriterDraft(text, mode);
             waitedMinutes = draft.waited_minutes;
@@ -644,25 +890,61 @@ export function createModelNarrator(
             }
             blocks = draft.blocks;
             if (!ctx.fact_edit) trimWriterSignoff(blocks);
+            if (draft.latin_words?.length) {
+              languageWords = writerLatinWords(blocks, ctx.fact_edit?.replacement);
+              viewport.repair_attempts!.push({ attempt: attempts.writer, stage: "writing",
+                reason: languageWords.length ? "正戏发现英文串词，交本轮提取器改写。" : "保留玩家指定改写原句中的英文。",
+                ...(languageWords.length ? { correction: "按原意把英文词改成自然清初汉语。" } : {}),
+              });
+            }
+            viewport.assistant_blocks = blocks;
+            await flush();
             if (mode !== "ooc") continue;
             proposal = validateProposal({ blocks, events: [], response_point: { type: "free_action" }, sources: [] }, ctx);
+            checkCancelled();
+            approve(proposal);
           } else {
-            proposal = await extractProposal(text, blocks!, ctx, prompt.trace, choices, notes.illustration_options.length > 0, dialogue,
-              waitedMinutes);
+            const refs = [...viewport.sources.map(source => source.ref), ...prompt.chapterRefs];
+            const extract = (words: readonly string[]) => extractProposal(text, blocks!, ctx, refs,
+              choices, notes.illustration_options.some(({ kind }) => kind === "cg07"), words, waitedMinutes, warn);
+            try {
+              proposal = await extract(languageWords);
+              cg.selected = (proposal.presentation ?? []).flatMap(({ kind }) => kind === "pianpian_expression" ? [] : [kind]);
+              checkCancelled();
+              proposal = approveExtracted(proposal);
+            } catch (error) {
+              checkCancelled();
+              if (!languageWords.length || error instanceof WriterReviewRejection ||
+                  !retryableRejection(error, ctx) || (proposal && proposal.blocks.every((b, i) => b.text === blocks![i]?.text))) throw error;
+              // A doubtful translation cannot force a retry. The untranslated draft still needs full approval.
+              try {
+                const original = await extract([]);
+                checkCancelled();
+                proposal = approveExtracted(original);
+                warn("译词未通过正文复核，使用仍合规的原句。");
+              } catch {
+                throw error;
+              }
+            }
+            viewport.assistant_blocks = proposal.blocks;
           }
-          checkCancelled();
-          validate?.(proposal);
-          if (mode !== "ooc") {
-            const missing = missingTeachingDecision(proposal, ctx, notes.turn_preset) ?? missingGateRiskDecision(proposal, notes.turn_preset);
-            if (missing) throw new ProposalRejection(missing.reason, missing.correction);
-          }
+          await flush();
           return proposal;
         } catch (error) {
           checkCancelled();
           const rejected = retryableRejection(error, ctx);
-          if (!rejected) throw error;
+          if (!rejected) {
+            await flush();
+            throw error;
+          }
           const rewrite = writerCorrection(error, proposal, ctx);
           const next = stage === "writer" || rewrite ? "writer" : "extractor";
+          const correction = rewrite ?? rejected.correction;
+          viewport.repair_attempts!.push({
+            attempt: attempts[stage], stage: validating ? "validating" : stage === "writer" ? "writing" : "extracting",
+            reason: rejected.reason, correction, ...(rawOutput === undefined ? {} : { raw_output: rawOutput }),
+          });
+          await flush();
           if (attempts[next] >= stageLimits[next]) {
             throw new ModelError("INVALID_PROPOSAL", "proposal retries exhausted: " + rejected.reason);
           }
@@ -674,6 +956,7 @@ export function createModelNarrator(
           if (next === "writer") {
             blocks = undefined;
             waitedMinutes = undefined;
+            languageWords = [];
             // Both stages are capped; a replacement draft gets its own extraction budget.
             attempts.extractor = 0;
             corrections.extractor.clear();

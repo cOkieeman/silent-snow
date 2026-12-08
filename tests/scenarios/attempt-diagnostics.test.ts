@@ -61,7 +61,7 @@ async function run(replies: Reply[]) {
   expect(visible).not.toContain("internal_reason");
   for (const line of diagnostic.split("\n").filter(Boolean)) expect(visible).not.toContain(line);
   for (const transcript of [diagnostic,logs.join("\n")]) {
-    for (const privateText of [apiKey,rawMarker,input,"门洞口支着一张查验桌"]) {
+    for (const privateText of [apiKey,rawMarker,input,"门洞里支着一张桌子"]) {
       expect(transcript.includes(privateText)).toBe(false);
     }
   }
@@ -117,10 +117,11 @@ it("retains all three format diagnoses in occurrence order on the same attempt",
   for (const line of lines) expect(logs.some(record => record.includes(attemptId) && record.includes(line))).toBe(true);
 });
 
-it("records the provider's length stop without exposing the incomplete response or retrying malformed JSON", async () => {
-  const {turn,diagnostic,attemptId,request} = await run([{content:rawMarker,finish_reason:"length"}]);
+it("records the provider's length stop after one retry with a larger budget, without exposing the incomplete response", async () => {
+  const truncated = {content:rawMarker,finish_reason:"length"};
+  const {turn,diagnostic,attemptId,request} = await run([truncated, truncated]);
   expect(turn.error?.code).toBe("GENERATION_FAILED");
-  expect(request).toHaveBeenCalledTimes(1);
+  expect(request.mock.calls.map(([req]) => JSON.parse(req.body!).max_tokens)).toEqual([8192, 16_384]);
   expect(diagnostic).toMatch(/finish[_ ]?reason|stop reason|截断/i);
   expect(diagnostic).toContain("length");
   expect(logs.some(record => record.includes(attemptId) && record.includes("length"))).toBe(true);
@@ -128,9 +129,10 @@ it("records the provider's length stop without exposing the incomplete response 
 
 it("records an HTTP failure by status even when the upstream error body echoes private request data", async () => {
   const body = JSON.stringify({error:{message:rawMarker + " " + input + " " + apiKey}});
-  const {turn,diagnostic,request} = await run([{status:503,content:body}]);
+  const failure = {status:503,content:body};
+  const {turn,diagnostic,request} = await run([failure, failure, failure]);
   expect(turn.error?.code).toBe("GENERATION_FAILED");
-  expect(request).toHaveBeenCalledTimes(1);
+  expect(request).toHaveBeenCalledTimes(3);
   expect(diagnostic).toMatch(/HTTP.*503/i);
   expect(logs.some(line => /HTTP.*503/i.test(line))).toBe(true);
 });

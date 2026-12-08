@@ -98,7 +98,9 @@ it("T1/T3 carries an agreed meeting, public knowledge and private reflection pas
     if (i === 9) expect(run.prompts.at(-2)!.user).toContain("她把门合上，脚步声渐远。");
     // Remove the approval metadata to exercise an older save whose provenance is only in the adopted events.
     if (i === 33) await run.sqlite.run("UPDATE xl_branches SET payload=json_remove(payload,'$.state.shared_knowledge') WHERE campaign_id=?", [run.cid]);
-    expect((await run.act("继续听。", [narration(i === 34 ? "她接着说起" + oldTalk + "。你不用担心。" : "她添了一点灯油。")])).phase).toBe("committed");
+    const passage = i === 34 ? "她接着说起" + oldTalk + "。你不用担心。"
+      : i >= 9 ? "她添了一点灯油。" + "灯火照在窗纸上。".repeat(420) : "她添了一点灯油。";
+    expect((await run.act("继续听。", [narration(passage)])).phase).toBe("committed");
   }
   const { 近期经过, 前情纪要, 幕后人物记忆 } = JSON.parse(run.prompts.at(-2)!.user);
   expect(JSON.stringify(近期经过)).not.toContain("她把门合上，脚步声渐远。");
@@ -136,43 +138,37 @@ it.each(["yongding_gate", "observation_ward", "pox_temple", "courtyard"] as cons
   expect(run.prompts[0]!.system).toContain("2.3 难度怎么定，什么时候才掷");
   expect(run.prompts[0]!.system).toContain("自然汉语");
   if (location === "yongding_gate") {
-    for (const heading of ["3.3 城中的规则与生活", "4.1 方知宥"]) {
-      expect(run.prompts[0]!.user).toContain(heading);
+    const system = run.prompts[0]!.system;
+    for (const heading of ["3.3 城中的规则与生活", "4.1 方知宥", "4.1f 知宥的病相和行动", "第二段 前面两人说话"]) {
+      expect(system.includes(heading)).toBe(true);
     }
-    const excerpts = writer.相关原稿 as { 篇目: string; 摘录: string }[];
-    expect(excerpts.find(entry => entry.篇目.endsWith("#4.1 方知宥"))?.摘录).toContain("4.1f 知宥的病相和行动");
-    expect(excerpts.filter(entry => entry.摘录.includes("4.1f 知宥的病相和行动"))).toHaveLength(1);
-    expect(JSON.stringify(writer.这一幕的注意处)).not.toContain("脸红");
-    expect(JSON.stringify(writer.这一幕的注意处)).toContain("高个抱怨、矮个压低声音");
-    expect(JSON.stringify(writer.这一幕的注意处)).toContain("让高个实际说出一句抱怨，让矮个接话压低声音");
-    expect(excerpts.some(entry => entry.篇目.endsWith("#第二段 前面两人说话"))).toBe(true);
-    expect(excerpts.some(entry => entry.篇目.endsWith("#第三段 偷听教学"))).toBe(false);
+    expect(system.match(/4\.1f 知宥的病相和行动/gu)).toHaveLength(1);
+    expect(writer.这一幕的注意处).toContain("未经玩家同意不擅自转送，实际放行或完成交接才记作抵达。");
+    expect(JSON.stringify(writer.这一幕的注意处)).not.toMatch(/脸红|高个|矮个/u);
     expect(run.prompts[0]!.user).not.toContain("旗人十个里头要死八九个");
   }
 });
 
-it("T2 retrieves the disease and movement subsection on demand outside the gate", async () => {
+it("T2 includes the complete disease and movement subsection outside the gate", async () => {
   const run = await open(at("observation_ward", 11, 10));
   expect((await run.act("我看看有没有红点。", [narration("你掀开衣领看了看。")])).phase).toBe("committed");
-  const excerpts = JSON.parse(run.prompts[0]!.user).本轮参考 as { 篇目: string }[];
-  expect(excerpts.some(entry => entry.篇目.endsWith("#4.1f 知宥的病相和行动"))).toBe(true);
-  expect(excerpts.some(entry => entry.篇目.endsWith("#4.1 方知宥"))).toBe(false);
+  expect(run.prompts[0]!.system.includes("4.1f 知宥的病相和行动")).toBe(true);
+  expect(JSON.parse(run.prompts[0]!.user)).not.toHaveProperty("本轮参考");
 });
 
 it("T2 keeps R3, R4.1 and R6 together while she is considering the invitation", async () => {
   const run = await open(at("courtyard", 11, 16, internalFixtures.S02.initial_state));
-  const found = (prompt: string) => {
-    const refs = JSON.parse(prompt).相关原稿.map((entry: { 篇目: string }) => entry.篇目);
+  const found = (system: string) => {
     for (const title of ["六 R3 ", "七 R4 ", "R4.1", "八 R6", "五、林翩翩", "4.2 林翩翩"]) {
-      expect(refs.some((ref: string) => ref.includes("#" + title))).toBe(true);
+      expect(system.includes(title)).toBe(true);
     }
   };
   expect((await run.act("我带你走。", [{ kind: "dialogue", speaker: "pianpian", text: "你让我想一想。" }], [
     { type: "help_offered" }, { type: "help_considered" },
   ])).phase).toBe("committed");
   expect((await run.act("你慢慢说。", [narration("她把手从门框上收回来。")])).phase).toBe("committed");
-  found(run.prompts[0]!.user);
-  found(run.prompts[2]!.user);
+  found(run.prompts[0]!.system);
+  expect(run.prompts[2]!.system === run.prompts[0]!.system).toBe(true);
 });
 
 it("T2/T4 records first sleep before the old 20:00 cutoff and repairs a missing next-morning clock event", async () => {
@@ -194,8 +190,8 @@ it("T2/T4 records first sleep before the old 20:00 cutoff and repairs a missing 
   expect((await run.act("我在庙里的晾衣处顺声望过去。", [narration("你朝前望过去，认出那是林翩翩。")], [
     { type: "scene_moved", location: "pox_temple_laundry", method: "travel" }, { type: "scene_contact", mode: "face_to_face" },
   ])).phase).toBe("committed");
-  expect(run.prompts.at(-2)!.user).toContain("当面看清她时便认出她");
-  expect(run.prompts.at(-2)!.user).toContain("5.3a 二月十一 那一眼");
+  expect(JSON.parse(run.prompts.at(-2)!.user).前情纪要).toContain("知宥已通过初夜梦境恢复扬州旧忆，本局尚未相认。");
+  expect(run.prompts.at(-2)!.system.includes("5.3a 二月十一 那一眼")).toBe(true);
 });
 
 it("T4 rewrites an earlier present-tense date but leaves historical dialogue alone", async () => {
@@ -579,7 +575,8 @@ it("L3 rewrites prematurely recognized temple prose even when the extractor omit
     { blocks: [narration("你走近看清了她的脸。\n\n是翩翩。")] },
     { events: [], response_point: free },
     { blocks: [narration("神像前，她还在跪拜。你只望见她的背影。")] },
-    { events: [{ type: "scene_contact", mode: "face_to_face", identified: false }], response_point: free },
+    { events: [{ type: "scene_contact", mode: "face_to_face", identified: false }], response_point: free,
+      presentation: [{ kind: "cg02", evidence: "从殿边远望跪拜女子的背影。" }] },
   );
   const turn = await run.command({ command_type: "player_action", payload: { text: "我在殿边留意正在礼拜的人。" } });
   expect(turn.phase).toBe("committed");
@@ -596,9 +593,86 @@ it("L4 retains the departure chapters for two follow-ups when the invitation lac
     expect((await run.act(player, [...reply])).phase).toBe("committed");
   }
   for (const index of [0, 2, 4]) {
-    const excerpts = JSON.parse(run.prompts[index]!.user).相关原稿 as { 篇目: string }[];
+    const system = run.prompts[index]!.system;
     for (const title of ["六 R3 ", "R4.1", "八 R6"]) {
-      expect(excerpts.some(entry => entry.篇目.includes(title))).toBe(true);
+      expect(system.includes(title)).toBe(true);
     }
   }
+});
+
+it.each([
+  ["city_street", "guard", "回头问守卫，我有些发烧能不能进城。", "守卫朝门洞摆了摆手。"],
+  ["prince_residence_doorway", "laolintou", "我在门边与老林头相认。", "老林头回头应了你一声。"],
+  ["prince_residence_doorway", "老林头", "我在门边与老林头相认。", "老林头回头应了你一声。"],
+] as const)("keeps the draft while dropping untracked knowledge for %s / %s", async (location, npc, input, prose) => {
+  const run = await open(at(location, 11, 18));
+  run.replies.push({ blocks: [narration(prose)] }, {
+    events: [
+      { type: "npc_learned", npc, fact: "知宥刚才说的话", source: "heard_from_player" },
+      { type: "player_observed", fact: prose },
+    ],
+    response_point: free,
+  });
+  const turn = await run.command({ command_type: "player_action", payload: { text: input } });
+  expect(turn.phase).toBe("committed");
+  expect(run.prompts).toHaveLength(2);
+  expect(JSON.parse(run.prompts[1]!.user).npc_knowledge_options).toEqual([]);
+  expect(run.state().latest_blocks.at(-1)?.text).toBe(prose);
+  const rows = await run.sqlite.query<{ event: string }>(
+    "SELECT json_extract(payload,'$.event') event FROM xl_events WHERE campaign_id=? ORDER BY rowid", [run.cid]);
+  expect(rows.map(({ event }) => JSON.parse(event))).toEqual([
+    { type: "player_observed", fact: prose },
+    { type: "response_point_set", response_point: free },
+  ]);
+});
+
+it.each(["就近寻客店落脚睡下", "找个店住下吧。", "投店歇下", "找家客栈住下休息"])(
+  "shares the %s overnight authorization and repairs a missed time event without rewriting the draft",
+  async input => {
+    const run = await open(at("city_street", 10, 18));
+    const prose = "客店收了房钱。你和衣睡去。不知道睡了多久，你是被窗纸透进来的灰白天光照醒的。";
+    const sleep = { type: "calendar_milestone", milestone: "player_first_sleep" };
+    run.replies.push({ blocks: [narration(prose)] }, { events: [], response_point: free }, {
+      events: [sleep, { type: "story_time_advanced", minutes: 720 }], response_point: free,
+    });
+    const turn = await run.command({ command_type: "player_action", payload: { text: input } });
+    expect(turn.phase).toBe("committed");
+    expect(run.prompts).toHaveLength(3);
+    expect(run.prompts[0]!.user).toContain("获准睡到次日清晨");
+    expect(JSON.parse(run.prompts[1]!.user)).toMatchObject({
+      minutes_until_next_dawn: 720, turn_preset: { calendar_events: expect.arrayContaining([sleep]) },
+    });
+    expect(JSON.parse(run.prompts[2]!.user).上一份回复未通过校验).toEqual([
+      expect.stringContaining("按正文实际入睡时点记录首睡里程碑"),
+    ]);
+    expect(await run.diagnostic(turn.turn_id)).toBe("Narrated time advance needs a matching event");
+    expect(run.state().scene_meta).toMatchObject({ lunar_date: "顺治六年二月十一", time_of_day: "清晨" });
+    expect(run.state().latest_blocks.at(-1)?.text).toBe(prose);
+    expect(await run.sqlite.query<{ moment: number }>(
+      "SELECT json_extract(payload,'$.state.calendar.milestones.player_first_sleep.minute_of_day') moment FROM xl_branches WHERE campaign_id=?",
+      [run.cid])).toEqual([{ moment: 1080 }]);
+  },
+);
+
+it.each([
+  ["问掌柜哪里可以落脚。", 18],
+  ["找个店住下吧。", 12],
+  ["找家客店住下，先不睡。", 18],
+] as const)("rewrites sleep outside the authorization of %s", async (input, hour) => {
+  const run = await open(at("city_street", 10, hour));
+  const prose = "掌柜从柜里拿出房牌，搁在你眼前。";
+  run.replies.push({ blocks: [narration("你和衣睡去。一夜过去，街上有人扫雪。")] },
+    { events: [{ type: "story_time_advanced", minutes: (30 - hour) * 60 }], response_point: free },
+    { blocks: [narration(prose)] }, { events: [], response_point: free });
+  const turn = await run.command({ command_type: "player_action", payload: { text: input } });
+  expect(turn.phase).toBe("committed");
+  expect(await run.diagnostic(turn.turn_id)).toBe("Sleeping was not authorized");
+  expect(run.prompts).toHaveLength(4);
+  expect(JSON.parse(run.prompts[1]!.user)).not.toHaveProperty("minutes_until_next_dawn");
+  expect(JSON.parse(run.prompts[1]!.user).turn_preset.calendar_events ?? []).not.toEqual(
+    expect.arrayContaining([expect.objectContaining({ milestone: "player_first_sleep" })]),
+  );
+  expect(run.prompts[2]!.user).toContain("还没有授权入睡");
+  expect(run.state().scene_meta).toMatchObject(describeStoryMoment(storyMoment(2, 10, hour)));
+  expect(run.state().latest_blocks.at(-1)?.text).toBe(prose);
 });

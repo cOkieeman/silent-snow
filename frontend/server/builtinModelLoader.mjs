@@ -56,6 +56,11 @@ function normalizeEntry(raw, fallbackIndex = 1) {
     .replace(/[^a-zA-Z0-9._-]/g, '_');
   const id = rawId || `builtin_${fallbackIndex}`;
   const extractor_model = String(raw.extractor_model || '').trim() || undefined;
+  const rawExtProvider = String(raw.extractor_provider || '').trim();
+  const extractor_provider = VALID_PROVIDERS.has(rawExtProvider) ? rawExtProvider : undefined;
+  const extractor_base_url = String(raw.extractor_base_url || '').trim().replace(/\/+$/, '') || undefined;
+  const extractor_api_key = String(raw.extractor_api_key || '').trim() || undefined;
+  const extractor_from = String(raw.extractor_from || '').trim() || undefined;
   const timeout_seconds = normalizeTimeoutSeconds(raw.timeout_seconds);
   const is_default = Boolean(raw.is_default);
 
@@ -67,6 +72,10 @@ function normalizeEntry(raw, fallbackIndex = 1) {
     model,
     api_key,
     ...(extractor_model ? { extractor_model } : {}),
+    ...(extractor_provider ? { extractor_provider } : {}),
+    ...(extractor_base_url ? { extractor_base_url } : {}),
+    ...(extractor_api_key ? { extractor_api_key } : {}),
+    ...(extractor_from ? { extractor_from } : {}),
     ...(timeout_seconds !== undefined ? { timeout_seconds } : {}),
     ...(is_default ? { is_default: true } : {})
   };
@@ -145,6 +154,10 @@ function extractSlotFromEnv(env, prefix, fallbackIndex) {
       model: env[`${prefix}MODEL`] || '',
       api_key: env[`${prefix}API_KEY`] || '',
       extractor_model: env[`${prefix}EXTRACTOR_MODEL`] || '',
+      extractor_provider: env[`${prefix}EXTRACTOR_PROVIDER`] || '',
+      extractor_base_url: env[`${prefix}EXTRACTOR_BASE_URL`] || '',
+      extractor_api_key: env[`${prefix}EXTRACTOR_API_KEY`] || '',
+      extractor_from: env[`${prefix}EXTRACTOR_FROM`] || '',
       timeout_seconds: env[`${prefix}TIMEOUT_SECONDS`]
     },
     fallbackIndex
@@ -179,6 +192,25 @@ export function loadBuiltinProfilesFromEnvFile(envFilePath) {
     // Additional slots: `XUELUO_BUILTIN_2_*` through `XUELUO_BUILTIN_9_*`
     for (let idx = 2; idx <= 9; idx += 1) {
       pushUnique(extractSlotFromEnv(env, `XUELUO_BUILTIN_${idx}_`, idx));
+    }
+
+    // Resolve `extractor_from` shorthand (e.g. `1` or `builtin_1`) so a slot can borrow
+    // another built-in slot's endpoint & key (such as built-in GLM-5.3) without duplicating secrets.
+    for (let i = 0; i < profiles.length; i += 1) {
+      const p = profiles[i];
+      if (!p.extractor_from) continue;
+      const hint = p.extractor_from;
+      const asNum = Number(hint);
+      const src =
+        profiles.find((x) => x.id === hint) ||
+        (Number.isInteger(asNum) && asNum >= 1 && asNum <= profiles.length ? profiles[asNum - 1] : null);
+      delete p.extractor_from;
+      if (src && src.id !== p.id) {
+        p.extractor_provider = p.extractor_provider || src.provider;
+        p.extractor_base_url = p.extractor_base_url || src.base_url;
+        p.extractor_model = p.extractor_model || src.model;
+        p.extractor_api_key = p.extractor_api_key || src.api_key;
+      }
     }
 
     // Optional default selector: `XUELUO_BUILTIN_DEFAULT=2` or profile id
@@ -236,12 +268,16 @@ export function loadBuiltinModelConfig(frontendRoot, profileId) {
 }
 
 export function toSaveModelConfigInput(profile) {
+  const hasSeparateExtractor = Boolean(profile.extractor_base_url);
   return {
     provider: profile.provider,
     base_url: profile.base_url,
     model: profile.model,
     api_key: profile.api_key,
     extractor_model: profile.extractor_model ?? null,
+    extractor_provider: hasSeparateExtractor ? (profile.extractor_provider ?? profile.provider) : null,
+    extractor_base_url: hasSeparateExtractor ? profile.extractor_base_url : null,
+    extractor_api_key: hasSeparateExtractor ? (profile.extractor_api_key ?? null) : null,
     ...(profile.timeout_seconds !== undefined ? { timeout_seconds: profile.timeout_seconds } : {})
   };
 }

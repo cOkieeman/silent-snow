@@ -7,29 +7,41 @@ WORKSPACE = Path(__file__).resolve().parents[2]
 FRONTEND = WORKSPACE / "frontend"
 APP_VERSION = json.loads((FRONTEND / "package.json").read_text(encoding="utf-8")).get("version", "0.6.0")
 OUT_ZIP = WORKSPACE / f"雪落无声_v{APP_VERSION}_完整发布与源码包.zip"
+PURE_SOURCE_ZIP = WORKSPACE / f"雪落无声_v{APP_VERSION}_纯源码包.zip"
+
+PURE_SOURCE_README = f"""《哀鸿 · 雪落无声》v{APP_VERSION} 纯源码包（零密钥 · 不含 exe / apk）
+==================================================
+
+本压缩包仅包含干净的完整项目源码、自动化测试、构建脚本、设计文档与只读原稿（默认故事基线 v22.8），
+不含任何 Windows .exe、Android .apk 构建产物，也不含任何个人存档、API Key 或签名私钥库，可放心归档或分享。
+
+已自动排除：
+- node_modules/、frontend/release/、frontend/dist/、frontend/dist-android/、frontend/dist-electron/
+- frontend/android/、frontend/.local-data/、frontend/.android-release/
+- .env.builtin.local、builtin-model.local.json、keystore.properties、*.jks、*.keystore、*.exe、*.apk、*.zip、*.sqlite、*.db
+"""
 
 README_TEXT = f"""《哀鸿 · 雪落无声》v{APP_VERSION} 完整发布与源码包
 ==================================================
 
-本压缩包包含 v{APP_VERSION} 的 Windows 与 Android 产物及项目源码。第 20 轮实跑修复、五处文风微调、Prompt 前缀缓存、新冬装差分与诊断日志导出见 CHANGELOG.md。
+本压缩包包含 v{APP_VERSION} 的 Windows 与 Android 产物及完整项目源码（当前默认故事基线 v22.8）。
 
 目录结构说明
 --------------------------------------------------
 1. 01_PC桌面版_双击即玩/
    - 雪落无声_{APP_VERSION}_绿色便携版.exe（单文件独立运行，无需安装 Node/Python）
-   - 内含 v20.0 本地引擎、15 张林翩翩冬日盛装差分、11 张背景、10 轨 OGG。四条内置体验线路为 GLM-4.7、MiniMax-M4、Claude Opus 5 和 Gemini 3.1 Pro。
+   - 内含 v22.8 本地引擎、全套立绘差分、背景、CG 与配乐。
    - 注意：本 exe 内含个人内置模型配置，仅限自用或发给信任的朋友，请勿公开上传网盘。
 
 2. 02_安卓端_直接安装APK/
-   - 雪落无声_{APP_VERSION}_Android_release.apk（永久正式 Release 签名 `CN=XueLuoWuSheng`，推荐新装及从 v0.5.0 Release 直接覆盖升级！）
+   - 雪落无声_{APP_VERSION}_Android_release.apk（永久正式 Release 签名 `CN=XueLuoWuSheng`，推荐新装及从 Release 版直接覆盖升级！）
    - 雪落无声_{APP_VERSION}_Android_debug.apk（Debug 签名，用于老 Debug 玩家无缝覆盖升级并保留本地存档！）
-   - 支持原生 SAF 系统文件保存与分享（存档、小说、画卷与诊断日志），可切换与 Windows 版相同的四条体验线路。
    - 另附 android-engine.mjs 与安卓构建文档供日后二次编译使用。
    - 注意：两份 apk 同样含个人内置模型配置，仅限自用或发给信任的朋友，请勿公开上传网盘。
 
 3. 03_完整项目源码与原稿/
    - 100% 干净零密钥的完整项目仓库（含 packages/、frontend/、tests/、scripts/、docs/、
-     哀鸿·雪落无声_v20.0/、PRODUCT.md、DESIGN.md、AGENTS.md、README.md、CHANGELOG.md 等）。
+     哀鸿·雪落无声_v22.8/、哀鸿·雪落无声_v22.0/、哀鸿·雪落无声_v20.0/、PRODUCT.md、DESIGN.md、AGENTS.md、README.md、CHANGELOG.md 等）。
    - 已自动排除：node_modules/、frontend/release/、frontend/.local-data/（个人测试存档）、
      frontend/.android-release/（正式签名私钥库）、frontend/.env.builtin.local（明文密钥）、
      builtin-model.local.json、.github/、.codex-attachments/ 和构建副产物。
@@ -54,6 +66,8 @@ SOURCE_TOP_DIRS = [
     "packages",
     "scripts",
     "tests",
+    "哀鸿·雪落无声_v22.8",
+    "哀鸿·雪落无声_v22.0",
     "哀鸿·雪落无声_v20.0",
     "frontend",
 ]
@@ -64,6 +78,7 @@ FRONTEND_EXCLUDED_DIRS = {
     ".local-data",
     ".android-release",
     "android",
+    "ios",
     "dist",
     "dist-android",
     "dist-electron",
@@ -79,7 +94,10 @@ SOURCE_EXCLUDED_FILES = {
 
 
 def is_excluded_file(fname: str) -> bool:
-    return fname.lower() in SOURCE_EXCLUDED_FILES or fname.lower().endswith((".jks", ".keystore", ".exe", ".apk", ".zip"))
+    low = fname.lower()
+    return low in SOURCE_EXCLUDED_FILES or low.endswith(
+        (".jks", ".keystore", ".exe", ".apk", ".ipa", ".dmg", ".zip", ".sqlite", ".db")
+    )
 
 
 def add_file(zf: zipfile.ZipFile, src: Path, arcname: str, compress_type=zipfile.ZIP_DEFLATED):
@@ -112,6 +130,8 @@ def add_dir_filtered(zf: zipfile.ZipFile, src_dir: Path, arc_prefix: str, is_fro
 def main():
     if OUT_ZIP.exists():
         OUT_ZIP.unlink()
+    if PURE_SOURCE_ZIP.exists():
+        PURE_SOURCE_ZIP.unlink()
 
     portable_exe = FRONTEND / "release" / f"雪落无声_{APP_VERSION}_绿色便携版.exe"
     android_release_apk = FRONTEND / "release" / f"雪落无声_{APP_VERSION}_Android_release.apk"
@@ -185,6 +205,43 @@ def main():
     print(f"SIZE: {size_mb:.2f} MB ({OUT_ZIP.stat().st_size} bytes)")
     print(f"ENTRIES: total={len(names)} (pc={stats['pc']}, android={stats['android']}, source={stats['source']})")
     print("INTEGRITY_TESTZIP: OK (0 corrupt files, 0 leaks in 03_完整项目源码与原稿/)")
+
+    # 4. Pure clean source-only ZIP (ZERO binaries .exe/.apk, ZERO keys/keystores/personal saves)
+    pure_count = 0
+    with zipfile.ZipFile(PURE_SOURCE_ZIP, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=6) as pzf:
+        pzf.writestr("README_纯源码包说明.txt", PURE_SOURCE_README.encode("utf-8"))
+        for fname in SOURCE_TOP_FILES:
+            fp = WORKSPACE / fname
+            if fp.exists():
+                add_file(pzf, fp, fname)
+                pure_count += 1
+        for dname in SOURCE_TOP_DIRS:
+            dp = WORKSPACE / dname
+            if dp.exists():
+                pure_count += add_dir_filtered(
+                    pzf, dp, dname, is_frontend=(dname == "frontend")
+                )
+
+    with zipfile.ZipFile(PURE_SOURCE_ZIP, "r") as pzf:
+        bad_pure = pzf.testzip()
+        assert bad_pure is None, f"Corrupt entry in pure source zip: {bad_pure}"
+        pure_names = pzf.namelist()
+        pure_leaks = []
+        for name in pure_names:
+            parts = name.lower().split("/")
+            if (
+                SOURCE_EXCLUDED_DIRS.intersection(parts[:-1])
+                or is_excluded_file(parts[-1])
+                or (parts[0] == "frontend" and FRONTEND_EXCLUDED_DIRS.intersection(parts[1:-1]))
+            ):
+                pure_leaks.append(name)
+        assert not pure_leaks, f"Hygiene leak in pure source zip: {pure_leaks}"
+
+    pure_mb = PURE_SOURCE_ZIP.stat().st_size / (1024 * 1024)
+    print(f"CREATED_PURE_SOURCE: {PURE_SOURCE_ZIP}")
+    print(f"PURE_SOURCE_SIZE: {pure_mb:.2f} MB ({PURE_SOURCE_ZIP.stat().st_size} bytes)")
+    print(f"PURE_SOURCE_ENTRIES: total={len(pure_names)} (files={pure_count})")
+    print("PURE_SOURCE_INTEGRITY: OK (0 corrupt files, 0 binaries, 0 leaks)")
 
 
 if __name__ == "__main__":

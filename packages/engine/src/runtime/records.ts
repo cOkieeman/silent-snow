@@ -23,6 +23,7 @@ export interface DecisionRow extends PendingDecision {
 export interface CandidateRow {
   campaign_id: string; branch_id: string; turn_id: string; candidate_id: string;
   blocks: StoryBlock[]; cues: PresentationCue[]; events: WorldEvent[]; result_state: WorldState | null;
+  suggested_actions?: string[];
   kind: "decision_preview" | "result"; ever_adopted: boolean;
 }
 export interface JobRow {
@@ -34,6 +35,7 @@ export interface AttemptRow {
   campaign_id: string; job_id: string; turn_id: string; generation_attempt_id: string;
   status: "running" | "superseded" | "succeeded" | "cancelled" | "failed";
   internal_reason?: string;
+  prompt_trace?: import("./development-checkpoints.js").TurnSourceTrace;
 }
 export interface OperationRow {
   campaign_id: string; operation_id: string; fingerprint: string; result: CommandResult;

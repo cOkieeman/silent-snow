@@ -44,6 +44,7 @@ it("orders actual writes and preserves both story versions across a rename", asy
     await sqlite.exec("DROP TRIGGER xl_fate_one_insert");
     await sqlite.exec("DROP TRIGGER xl_fate_one_update");
     await sqlite.run("DELETE FROM xl_migrations WHERE version>=3");
+    await sqlite.run("DELETE FROM xl_story_releases WHERE story_version<>'v19.0'");
     await repo.initialize();
     expect((await game.listCampaigns()).at(-1)).toMatchObject({campaign_id:first.campaign_id,updated_at:"1970-01-01T00:00:00.000Z"});
   } finally { await sandbox.dispose(); }

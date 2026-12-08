@@ -30,6 +30,23 @@ describe("real-model JSON formatting", () => {
     expect(decodeModelOutput(JSON.stringify(multiline))).toEqual(multiline);
   });
 
+  it.each([
+    '守卫说："慢些"，又翻了一页。',
+    '门外有人喊："借个火。"',
+    '门环上写着"空"，旁边刻着逗号 ,}。',
+  ])("repairs paired prose quotes and genuine trailing commas without changing text", text => {
+    const draft = '以下是本轮正文：\n```json\n{"blocks":[{"kind":"narration","text":"' + text + '",},],}\n```\n以上是本轮正文。';
+    expect(decodeModelOutput(draft)).toEqual({ blocks: [{ kind: "narration", text }] });
+  });
+
+  it("does not erase unknown keys or infer missing values while repairing punctuation", () => {
+    const draft = '{"blocks":[{"kind":"narration","text":"只说了一句"慢些"。",}],"private_note":null,}';
+    expect(decodeModelOutput(draft)).toEqual({ blocks: [{ kind: "narration", text: '只说了一句"慢些"。' }], private_note: null });
+    for (const malformed of ['{"blocks":[,]}', '{,}', '{"blocks":[{"kind":"narration","text":"灯亮。"},,]}']) {
+      expect(() => decodeModelOutput(malformed)).toThrow(ModelOutputSyntaxError);
+    }
+  });
+
   it("treats optional null fields as absent while preserving supported empty arrays and non-null fields", () => {
     const first = { ...proposal, decision: null, presentation: [], blocks: [{ ...proposal.blocks[0], speaker: null }] };
     const second = { ...proposal, presentation: null, blocks: [{ kind: "dialogue", text: "你从哪里来？", speaker: "guard" }] };
@@ -64,18 +81,59 @@ describe("real-model JSON formatting", () => {
   });
 
   it("does not quote model output in syntax diagnostics", () => {
-    expect(() => decodeModelOutput('合成敏感值-DO-NOT-LOG{"events":}')).toThrow(/proposal JSON\.parse: syntax error length=\d+/u);
+    expect(() => decodeModelOutput('合成敏感值-DO-NOT-LOG{"events":}')).toThrow(/proposal JSON\.parse: syntax error length=\d+ kind=non_json_prose/u);
     try {
       decodeModelOutput('合成敏感值-DO-NOT-LOG{"events":}');
     } catch (error) {
       expect(String(error)).not.toContain("DO-NOT-LOG");
     }
   });
+
+  it.each([
+    ['{"text":"灯"灭了。"}', "unescaped_quote"],
+    ['{"events":[1,],"blocks":foo}', "trailing_comma"],
+    [document.slice(0, -1), "truncated"],
+    [document + "\n" + document, "trailing_content"],
+  ])("reports the sanitized syntax class for %s", (text, kind) => {
+    expect(() => decodeModelOutput(text)).toThrow(expect.objectContaining({ kind }));
+  });
+});
+
+describe("extractor presentation normalization", () => {
+  const expression = { kind: "pianpian_expression", expression: 3 };
+  const cg = { kind: "cg03", evidence: "近看祈拜的侧影。" };
+
+  it.each([
+    ["a single expression", expression, [expression]],
+    ["a single CG", cg, [cg]],
+    ["a named expression and CG", { cg, expression }, [expression, cg]],
+    ["a wrapper with an optional null", { expression: null, cg }, [cg]],
+  ])("flattens %s before strict validation", (_label, presentation, expected) => {
+    const decoded = decodeModelOutput(JSON.stringify({ ...proposal, presentation }));
+    expect(NarrativeProposalSchema.parse(decoded)).toEqual({ ...proposal, presentation: expected });
+  });
+
+  it.each([
+    { cg, state_version: 7 },
+    { cg: { ...cg, asset_id: "cg_03" } },
+    { expression: { ...expression, expression: 100 }, cg },
+    { expression: {}, cg },
+    { ...cg, unknown: true },
+  ])("does not accept an invalid or unsupported object %#", presentation => {
+    expect(NarrativeProposalSchema.safeParse(decodeModelOutput(JSON.stringify({ ...proposal, presentation }))).success).toBe(false);
+  });
+
+  it("leaves an unsupported wrapper untouched and applies this compatibility only to Extractor output", () => {
+    const unsupported = { ...proposal, presentation: { cg, state_version: 7 } };
+    expect(decodeModelOutput(JSON.stringify(unsupported))).toEqual(unsupported);
+    const wrapped = { ...proposal, presentation: { expression, cg } };
+    expect(decodeModelOutput(JSON.stringify(wrapped), false)).toEqual(wrapped);
+  });
 });
 
 describe("extractor presentation without available illustrations", () => {
   const malformed = { ...proposal, presentation: { summary: "守卫翻开查验簿。" } };
-  const unavailable = { hasIllustrationOptions: false, visibility: "behind_wall" } as const;
+  const unavailable = { allowsOffstageIllustration: false, visibility: "behind_wall" } as const;
 
   it("discards the malformed presentation only when explicitly handling an unavailable illustration", () => {
     const decoded = decodeModelOutput(JSON.stringify(malformed));
@@ -87,7 +145,7 @@ describe("extractor presentation without available illustrations", () => {
   });
 
   it.each([
-    { ...unavailable, hasIllustrationOptions: true },
+    { ...unavailable, allowsOffstageIllustration: true },
     { ...unavailable, visibility: "face_to_face" as const },
   ])("preserves malformed presentation when the context could use it", context => {
     const fields = { ...malformed };
@@ -96,13 +154,13 @@ describe("extractor presentation without available illustrations", () => {
     expect(NarrativeProposalSchema.safeParse(fields).success).toBe(false);
   });
 
-  it("clears unrelated array presentation only when the context has no performance", () => {
+  it("retains typed CG requests for private approval when there is no performance", () => {
     const presentation = [{ kind: "cg06", evidence: "守卫翻开查验簿。" }];
     const fields = { ...proposal, presentation };
     discardUnavailablePresentation(fields, unavailable);
-    expect(NarrativeProposalSchema.parse(fields).presentation).toBeUndefined();
+    expect(NarrativeProposalSchema.parse(fields).presentation).toEqual(presentation);
     const usable = { ...proposal, presentation };
-    discardUnavailablePresentation(usable, { ...unavailable, hasIllustrationOptions: true });
+    discardUnavailablePresentation(usable, { ...unavailable, allowsOffstageIllustration: true });
     expect(NarrativeProposalSchema.parse(usable).presentation).toEqual(presentation);
 
     const withUnknownField = { ...malformed, world_state: { location: "courtyard_interior" } };

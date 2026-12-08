@@ -1,3 +1,5 @@
+import * as Dialog from '@radix-ui/react-dialog';
+import { AnimatePresence, motion } from 'motion/react';
 import { useEffect, useRef, useState } from 'react';
 import {
   IconArchive,
@@ -14,6 +16,7 @@ import {
   IconSun,
   IconUserNote
 } from '../design/icons';
+import { backdropVariants, drawerRightVariants, useRestoreFocus } from '../design/motion';
 import { HistoryArchiveView } from '../history/HistoryArchiveView';
 import {
   dismissKeyboard,
@@ -24,6 +27,7 @@ import {
 } from '../platform/bridge';
 import { MobilePlayBar } from '../play/MobilePlayBar';
 import { StatusDrawer } from '../play/StatusDrawer';
+import { WriterPlayBar } from '../play/WriterPlayBar';
 import { AudioBar } from '../presentation/AudioBar';
 import { CharacterStage } from '../presentation/CharacterStage';
 import { NovelReader } from '../reader/NovelReader';
@@ -50,7 +54,9 @@ export function MobileShell({ session }: MobileShellProps) {
   const [hideUi, setHideUi] = useState(false);
   const [historyExpanded, setHistoryExpanded] = useState(false);
   const [drawerOpen, setDrawerOpen] = useState(false);
+  const { handleCloseAutoFocus: handleDrawerCloseFocus } = useRestoreFocus(drawerOpen);
   const [statusOpen, setStatusOpen] = useState(false);
+  const [writerMenuOpen, setWriterMenuOpen] = useState(false);
   const [keyboardOpen, setKeyboardOpen] = useState(false);
   const lastKbClosedAtRef = useRef(0);
   const lastBackExitRef = useRef(0);
@@ -82,6 +88,10 @@ export function MobileShell({ session }: MobileShellProps) {
   // Android hardware back button hierarchy: Status -> Drawer -> CG -> Clean Gaze -> History Sheet -> Title
   useEffect(() => {
     return subscribeAndroidBackButton(() => {
+      if (writerMenuOpen) {
+        setWriterMenuOpen(false);
+        return true;
+      }
       if (statusOpen) {
         setStatusOpen(false);
         return true;
@@ -91,7 +101,7 @@ export function MobileShell({ session }: MobileShellProps) {
         return true;
       }
       if (session.activeCgCue) {
-        session.setActiveCgCue(null);
+        session.dismissActiveCg();
         return true;
       }
       if (session.galleryCgAssetId) {
@@ -119,7 +129,7 @@ export function MobileShell({ session }: MobileShellProps) {
       }
       return false;
     });
-  }, [statusOpen, drawerOpen, hideUi, historyExpanded, section, session, setSection]);
+  }, [writerMenuOpen, statusOpen, drawerOpen, hideUi, historyExpanded, section, session, setSection]);
 
   const isPlay = section === 'play' && Boolean(snapshot);
   const isTitle = section === 'title';
@@ -132,7 +142,7 @@ export function MobileShell({ session }: MobileShellProps) {
   };
 
   return (
-    <div className={`mobile-shell ${isTitle ? 'is-title-mode' : ''}`}>
+    <div className={`mobile-shell xueluo-paper-grain ${isTitle ? 'is-title-mode' : ''}`}>
       {/* Top HUD:
           - On Title: discreet floating top-right Audio + Theme toggle over the full-bleed cover
           - On Play: transparent gradient HUD with scene title + Eye + Audio + Menu
@@ -143,6 +153,7 @@ export function MobileShell({ session }: MobileShellProps) {
             <AudioBar
               manifest={manifest}
               cues={session.cues}
+              storyBlocks={session.blocks}
               trackId={snapshot?.active_stage.bgm_asset_id ?? 'bgm_default'}
               trackTitle={snapshot?.active_stage.bgm_title ?? null}
               sceneLocation={snapshot?.scene.location_label ?? null}
@@ -150,6 +161,9 @@ export function MobileShell({ session }: MobileShellProps) {
               playing={session.audioPlaying}
               muted={prefs.audioMuted}
               volume={prefs.audioVolume}
+              bgmVolume={prefs.audioBgmVolume}
+              ambienceVolume={prefs.audioAmbienceVolume}
+              sfxVolume={prefs.audioSfxVolume}
               onTogglePlay={(tid, url) => void session.toggleAudioPlayback(tid, url)}
               variant="dark"
               compact={true}
@@ -177,8 +191,8 @@ export function MobileShell({ session }: MobileShellProps) {
               {isPlay && snapshot
                 ? snapshot.scene.location_label
                 : section === 'archive'
-                  ? '旧卷 · 画卷与支线'
-                  : '小笺 · 偏好与模型'}
+                  ? '回顾 · 画廊与行迹'
+                  : '设置 · 画面与声音'}
             </span>
             <span className="mobile-scene-sub tabular">
               {isPlay && snapshot
@@ -188,6 +202,19 @@ export function MobileShell({ session }: MobileShellProps) {
           </div>
 
           <div className="mobile-topbar-actions">
+            {isPlay && prefs.developerMode && (
+              <button
+                type="button"
+                className="mobile-writer-hud-btn"
+                onClick={() => {
+                  triggerHaptic('light');
+                  setWriterMenuOpen(true);
+                }}
+                aria-label="打开编剧快捷工具"
+              >
+                编剧
+              </button>
+            )}
             {isPlay && !historyExpanded && (
               <button
                 type="button"
@@ -206,6 +233,7 @@ export function MobileShell({ session }: MobileShellProps) {
             <AudioBar
               manifest={manifest}
               cues={session.cues}
+              storyBlocks={session.blocks}
               trackId={snapshot?.active_stage.bgm_asset_id ?? 'bgm_default'}
               trackTitle={snapshot?.active_stage.bgm_title ?? null}
               sceneLocation={snapshot?.scene.location_label ?? null}
@@ -213,6 +241,9 @@ export function MobileShell({ session }: MobileShellProps) {
               playing={session.audioPlaying}
               muted={prefs.audioMuted}
               volume={prefs.audioVolume}
+              bgmVolume={prefs.audioBgmVolume}
+              ambienceVolume={prefs.audioAmbienceVolume}
+              sfxVolume={prefs.audioSfxVolume}
               onTogglePlay={(tid, url) => void session.toggleAudioPlayback(tid, url)}
               variant={isPlay && !historyExpanded ? 'dark' : 'default'}
               compact={true}
@@ -239,15 +270,16 @@ export function MobileShell({ session }: MobileShellProps) {
           className={isPlay ? 'mobile-play-root' : 'is-hidden-pane'}
           style={{ pointerEvents: isPlay ? 'auto' : 'none' }}
         >
-          {/* Full-bleed permanent theatrical stage — tap upper character space to toggle clean art view */}
-          <div className="mobile-stage-backdrop">
+          {/* Full-bleed permanent theatrical stage — half-body bust in play, pulls back to full gown in Pure Gaze */}
+          <div className={`mobile-stage-backdrop ${keyboardOpen ? 'is-kbd-yielding' : ''}`}>
             <CharacterStage
               manifest={manifest}
               stage={snapshot.active_stage}
               scene={snapshot.scene}
               routeKey={routeKey}
               mode="mobile-immersive"
-              reducedMotion={prefs.reducedMotion || !isPlay}
+              mobileGaze={hideUi}
+              reducedMotion={session.effectiveReducedMotion || !isPlay}
               onStageClick={() => {
                 // Tapping upper portrait while typing dismisses the soft keyboard first,
                 // instead of accidentally hiding the UI into Clean Gaze.
@@ -313,6 +345,14 @@ export function MobileShell({ session }: MobileShellProps) {
             )}
 
             <div className="mobile-reader-slot">
+              {prefs.developerMode && (
+                <WriterPlayBar
+                  session={session}
+                  mode="mobile"
+                  mobileMenuOpen={writerMenuOpen}
+                  onMobileMenuOpenChange={setWriterMenuOpen}
+                />
+              )}
               <NovelReader
                 snapshot={snapshot}
                 blocks={blocks}
@@ -320,16 +360,18 @@ export function MobileShell({ session }: MobileShellProps) {
                 isVisible={isPlay && !hideUi}
                 isGenerating={session.isGenerating}
                 generationStage={session.generationStage}
-                typewriterReveal={prefs.typewriterReveal && !prefs.reducedMotion}
+                typewriterReveal={prefs.typewriterReveal && !session.effectiveReducedMotion}
+                fontSizePx={prefs.fontSizePx}
+                lineHeight={prefs.lineHeight}
                 needsModelConfig={
                   session.engineKind === 'real_local_engine' &&
                   !session.builtinModel.available &&
                   !session.modelConfig?.has_api_key
                 }
+                turnError={session.errorBanner}
                 onOpenModelSettings={() => navigate('settings')}
                 pendingUserInput={session.pendingUserInput}
                 onConfirmIntro={() => void session.dispatchCommand('confirm_intro')}
-                onSkipIntro={() => void session.dispatchCommand('skip_intro')}
                 onSelectSpecialty={(key) => void session.selectSpecialty(key)}
                 onConfirmGmRoll={() => void session.dispatchCommand('confirm_decision_gm_roll')}
                 onChooseSelfRoll={() => void session.dispatchCommand('choose_player_self_roll')}
@@ -344,14 +386,11 @@ export function MobileShell({ session }: MobileShellProps) {
                 onRetryTurn={() => void session.dispatchCommand('regenerate_latest')}
                 onRestoreInput={() => session.restoreLastInputToDraft()}
                 onCopyText={() => session.showToast('已复制该段文字')}
-                onBacktrackTurn={(tid) =>
-                  void session.dispatchCommand('backtrack_to_turn', { turn_id: tid }).then((ok) => {
-                    if (ok) session.showToast('已从该节点另起支线');
-                  })
-                }
-                onReviseTurn={(tid, text) => session.reviseExpression(tid, text)}
-                onEditFactTurn={(tid, text) => session.editFact(tid, text)}
+                onRewriteLatest={() => void session.dispatchCommand('regenerate_latest')}
+                onContinueNarration={() => void session.dispatchCommand('continue_narration')}
+                onBacktrackTurn={(tid, seedText) => void session.backtrackFromTurn(tid, seedText)}
                 onReadingBlockChange={(bid) => session.saveReadingPosition(bid)}
+                onReadingSignal={session.handleReadingSignal}
               />
             </div>
 
@@ -369,7 +408,6 @@ export function MobileShell({ session }: MobileShellProps) {
               onQuickAction={(text) => void session.sendQuickAction(text)}
               onContinue={() => void session.dispatchCommand('continue_narration')}
               onFastForward={(minutes, until) => void session.fastForward(minutes, until)}
-              onRegenerate={() => void session.dispatchCommand('regenerate_latest')}
               onStop={() => void session.dispatchCommand('stop_generation')}
               onOpenStatus={() => setStatusOpen(true)}
               onSyncConflict={() => void session.syncAfterConflict()}
@@ -407,7 +445,7 @@ export function MobileShell({ session }: MobileShellProps) {
             aria-current={section === 'title' ? 'page' : undefined}
           >
             <IconScroll size={16} />
-            <span>卷首</span>
+            <span>首页</span>
           </button>
           <button
             type="button"
@@ -416,7 +454,7 @@ export function MobileShell({ session }: MobileShellProps) {
             onClick={() => navigate('play')}
           >
             <IconBookOpen size={16} />
-            <span>行记</span>
+            <span>游玩</span>
           </button>
           <button
             type="button"
@@ -425,7 +463,7 @@ export function MobileShell({ session }: MobileShellProps) {
             aria-current={section === 'archive' ? 'page' : undefined}
           >
             <IconArchive size={16} />
-            <span>旧卷</span>
+            <span>回顾</span>
           </button>
           <button
             type="button"
@@ -434,106 +472,135 @@ export function MobileShell({ session }: MobileShellProps) {
             aria-current={section === 'settings' ? 'page' : undefined}
           >
             <IconSliders size={16} />
-            <span>小笺</span>
+            <span>设置</span>
           </button>
         </nav>
       )}
 
-      {/* Slide-over Mobile Drawer */}
-      {drawerOpen && (
-        <div
-          className="mobile-drawer-backdrop"
-          onClick={() => setDrawerOpen(false)}
-          role="dialog"
-          aria-modal="true"
-          aria-label="导航菜单"
-        >
-          <div className="mobile-drawer" onClick={(e) => e.stopPropagation()}>
-            <div className="mobile-drawer-head">
-              <span
-                style={{
-                  fontFamily: 'var(--font-serif)',
-                  fontSize: 17,
-                  fontWeight: 600,
-                  letterSpacing: '0.08em'
-                }}
+      {/* Slide-over Mobile Drawer (Radix Dialog + Motion) */}
+      <Dialog.Root open={drawerOpen} onOpenChange={setDrawerOpen}>
+        <AnimatePresence>
+          {drawerOpen && (
+            <Dialog.Portal forceMount>
+              <Dialog.Overlay asChild forceMount>
+                <motion.div
+                  className="mobile-drawer-backdrop"
+                  variants={backdropVariants}
+                  initial="hidden"
+                  animate="visible"
+                  exit="exit"
+                />
+              </Dialog.Overlay>
+              <Dialog.Content
+                asChild
+                forceMount
+                aria-describedby={undefined}
+                onCloseAutoFocus={handleDrawerCloseFocus}
               >
-                哀鸿 · 雪落无声
-              </span>
-              <button
-                type="button"
-                className="icon-btn"
-                onClick={() => setDrawerOpen(false)}
-                aria-label="关闭菜单"
-              >
-                <IconClose size={18} />
-              </button>
-            </div>
-
-            <nav className="desktop-nav-list">
-              <button
-                type="button"
-                className={`desktop-nav-item ${section === 'title' ? 'is-active' : ''}`}
-                onClick={() => navigate('title')}
-              >
-                <IconScroll size={18} />
-                <span>卷首</span>
-              </button>
-              <button
-                type="button"
-                className={`desktop-nav-item ${section === 'play' ? 'is-active' : ''}`}
-                disabled={!snapshot}
-                onClick={() => navigate('play')}
-              >
-                <IconBookOpen size={18} />
-                <span>行记</span>
-              </button>
-              <button
-                type="button"
-                className={`desktop-nav-item ${section === 'archive' ? 'is-active' : ''}`}
-                onClick={() => navigate('archive')}
-              >
-                <IconArchive size={18} />
-                <span>旧卷</span>
-              </button>
-              <button
-                type="button"
-                className={`desktop-nav-item ${section === 'settings' ? 'is-active' : ''}`}
-                onClick={() => navigate('settings')}
-              >
-                <IconSliders size={18} />
-                <span>小笺</span>
-              </button>
-            </nav>
-
-            <div style={{ marginTop: 'auto', display: 'flex', flexDirection: 'column', gap: 10 }}>
-              {snapshot && (
-                <button
-                  type="button"
-                  className="btn btn-ghost"
-                  style={{ minHeight: 44 }}
-                  onClick={() => {
-                    setDrawerOpen(false);
-                    setStatusOpen(true);
+                <motion.div
+                  className="mobile-drawer"
+                  style={{
+                    position: 'fixed',
+                    top: 0,
+                    right: 0,
+                    bottom: 0,
+                    zIndex: 'calc(var(--z-drawer, 60) + 1)'
                   }}
+                  variants={drawerRightVariants}
+                  initial="hidden"
+                  animate="visible"
+                  exit="exit"
                 >
-                  <IconUserNote size={16} />
-                  <span>方知宥近况</span>
-                </button>
-              )}
-              <button
-                type="button"
-                className="btn btn-ghost"
-                style={{ minHeight: 44 }}
-                onClick={() => updatePrefs({ theme: prefs.theme === 'paper' ? 'ink' : 'paper' })}
-              >
-                {prefs.theme === 'paper' ? <IconMoon size={16} /> : <IconSun size={16} />}
-                <span>{prefs.theme === 'paper' ? '切至寒夜墨卷' : '切至宣纸日卷'}</span>
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+                  <div className="mobile-drawer-head">
+                    <Dialog.Title
+                      style={{
+                        margin: 0,
+                        fontFamily: 'var(--font-serif)',
+                        fontSize: 17,
+                        fontWeight: 600,
+                        letterSpacing: '0.08em'
+                      }}
+                    >
+                      哀鸿 · 雪落无声
+                    </Dialog.Title>
+                    <Dialog.Close asChild>
+                      <button
+                        type="button"
+                        className="icon-btn"
+                        aria-label="关闭菜单"
+                      >
+                        <IconClose size={18} />
+                      </button>
+                    </Dialog.Close>
+                  </div>
+
+                  <nav className="desktop-nav-list">
+                    <button
+                      type="button"
+                      className={`desktop-nav-item ${section === 'title' ? 'is-active' : ''}`}
+                      onClick={() => navigate('title')}
+                    >
+                      <IconScroll size={18} />
+                      <span>首页</span>
+                    </button>
+                    <button
+                      type="button"
+                      className={`desktop-nav-item ${section === 'play' ? 'is-active' : ''}`}
+                      disabled={!snapshot}
+                      onClick={() => navigate('play')}
+                    >
+                      <IconBookOpen size={18} />
+                      <span>游玩</span>
+                    </button>
+                    <button
+                      type="button"
+                      className={`desktop-nav-item ${section === 'archive' ? 'is-active' : ''}`}
+                      onClick={() => navigate('archive')}
+                    >
+                      <IconArchive size={18} />
+                      <span>回顾</span>
+                    </button>
+                    <button
+                      type="button"
+                      className={`desktop-nav-item ${section === 'settings' ? 'is-active' : ''}`}
+                      onClick={() => navigate('settings')}
+                    >
+                      <IconSliders size={18} />
+                      <span>设置</span>
+                    </button>
+                  </nav>
+
+                  <div style={{ marginTop: 'auto', display: 'flex', flexDirection: 'column', gap: 10 }}>
+                    {snapshot && (
+                      <button
+                        type="button"
+                        className="btn btn-ghost"
+                        style={{ minHeight: 44 }}
+                        onClick={() => {
+                          setDrawerOpen(false);
+                          setStatusOpen(true);
+                        }}
+                      >
+                        <IconUserNote size={16} />
+                        <span>方知宥近况</span>
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      className="btn btn-ghost"
+                      style={{ minHeight: 44 }}
+                      onClick={() => updatePrefs({ theme: prefs.theme === 'paper' ? 'ink' : 'paper' })}
+                    >
+                      {prefs.theme === 'paper' ? <IconMoon size={16} /> : <IconSun size={16} />}
+                      <span>{prefs.theme === 'paper' ? '切至寒夜墨卷' : '切至宣纸日卷'}</span>
+                    </button>
+                  </div>
+                </motion.div>
+              </Dialog.Content>
+            </Dialog.Portal>
+          )}
+        </AnimatePresence>
+      </Dialog.Root>
 
       <StatusDrawer
         open={statusOpen}

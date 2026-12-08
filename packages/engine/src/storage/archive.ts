@@ -2,7 +2,7 @@ import { DecisionProposalSchema, FactEditSchema, FateRecordSchema, WorldEventSch
 import {
   CampaignSummarySchema, CgAssetIdSchema, CommandResultSchema, JobStatusSchema, PendingDecisionSchema, PlayerCommandSchema,
   PresentationCueSchema, ReadingCursorSchema, ResponsePointSchema, RuntimeErrorSchema, StoryBlockSchema,
-  StreamEventSchema, TurnPhaseSchema, type StoryBlock, type StreamEvent,
+  StreamEventSchema, SuggestedActionsSchema, TurnPhaseSchema, type PendingDecision, type StoryBlock, type StreamEvent,
 } from "@xueluo/contracts/public";
 import { storageTables, type StorageTable } from "../../migrations/001-story-storage";
 import { unknownActivityTime } from "../../migrations/003-campaign-activity";
@@ -24,9 +24,9 @@ export interface ArchiveData {
   exposures: Exposure[];
 }
 
-function exact(value: unknown, keys: readonly string[]): RecordValue {
+function exact(value: unknown, keys: readonly string[], optional: readonly string[] = []): RecordValue {
   const obj = object(value);
-  if (Object.keys(obj).length !== keys.length || keys.some(key => !Object.hasOwn(obj,key))) {
+  if (keys.some(key => !Object.hasOwn(obj, key)) || Object.keys(obj).some(key => !keys.includes(key) && !optional.includes(key))) {
     throw new Error("Unexpected save format");
   }
   return obj;
@@ -94,6 +94,7 @@ function validateTurns(data: Tables, cid: string, ids: IdSets) {
   const parents = new Map<string, WorldState>();
   const fates = new Map<string, FateRecord>();
   const branchesByFateTurn = new Map<string, string>();
+  const decisionsByTurn = new Map<string, PendingDecision>();
   let locked: FateRecord | undefined;
   const forks = new Map(data.branches.map(({id, value}) => [id, object(value).fork_turn_id]));
   const candidates = new Map(data.candidates.map(({id, value}) => [id, object(value)]));
@@ -154,24 +155,31 @@ function validateTurns(data: Tables, cid: string, ids: IdSets) {
   for (const { value } of data.decisions) {
     const { campaign_id, branch_id, proposal, ...decision } = object(value);
     DecisionProposalSchema.parse(proposal);
-    PendingDecisionSchema.parse(decision);
+    const view = PendingDecisionSchema.parse(decision);
+    if (view.status === "resolved") decisionsByTurn.set(view.turn_id, view);
   }
-  return { parents, fates };
+  return { parents, fates, decisionsByTurn };
 }
 
-function validateCandidates(data: Tables, cid: string, parents: Map<string, WorldState>, fates: Map<string, FateRecord>) {
+function validateCandidates(data: Tables, cid: string, parents: Map<string, WorldState>, fates: Map<string, FateRecord>,
+  decisionsByTurn: Map<string, PendingDecision>) {
   const committed = new Map<string, AdoptedCandidate>();
   const blocksById = new Map<string, StoryBlock>();
   for (const { value } of data.candidates) {
-    const row = exact(value, ["campaign_id","branch_id","turn_id","candidate_id","blocks","cues","events","result_state","kind","ever_adopted"]);
+    const row = exact(value, ["campaign_id","branch_id","turn_id","candidate_id","blocks","cues","events","result_state","kind","ever_adopted"], ["suggested_actions"]);
     if ((row.kind !== "decision_preview" && row.kind !== "result") || typeof row.ever_adopted !== "boolean") {
       throw new Error("Unexpected candidate kind");
     }
+    SuggestedActionsSchema.optional().parse(row.suggested_actions);
     const blocks = new Set<string>();
     for (const raw of array(row.blocks)) {
       const block = StoryBlockSchema.parse(raw);
       if (block.candidate_id !== row.candidate_id || block.turn_id !== row.turn_id || blocksById.has(block.block_id)) {
         throw new Error("Inconsistent candidate block");
+      }
+      if (block.decision_snapshot && (row.kind !== "result" || block.kind !== "decision_result" ||
+          !sameJson(block.decision_snapshot, decisionsByTurn.get(block.turn_id)))) {
+        throw new Error("Saved result block differs from the locked die");
       }
       blocks.add(block.block_id);
       blocksById.set(block.block_id, block);
@@ -200,7 +208,7 @@ function validateCandidates(data: Tables, cid: string, parents: Map<string, Worl
   return { committed, blocksById };
 }
 
-function validateJobsAndOperations(data: Tables, cid: string): void {
+function validateJobsAndOperations(data: Tables, cid: string, blocksById: Map<string, StoryBlock>): void {
   for (const { value } of data.jobs) {
     const job = exact(value, ["campaign_id","branch_id","turn_id","job_id","status","token","attempt_id","anchor_state","anchor_session","mode"]);
     JobStatusSchema.parse(job.status);
@@ -222,6 +230,10 @@ function validateJobsAndOperations(data: Tables, cid: string): void {
     if (typeof op.fingerprint !== "string" || !op.fingerprint ||
         (result.ok && (result.operation_id !== op.operation_id || result.snapshot.campaign_id !== cid))) {
       throw new Error("Invalid saved operation");
+    }
+    if (result.ok && result.snapshot.latest_blocks.some(block => block.decision_snapshot &&
+        !sameJson(block.decision_snapshot, blocksById.get(block.block_id)?.decision_snapshot))) {
+      throw new Error("Saved operation differs from the locked die");
     }
   }
 }
@@ -365,8 +377,8 @@ export function parseArchive(raw: unknown): ArchiveData {
     });
   }
   validateBranches(tables.branches, ids.candidates);
-  const { parents, fates } = validateTurns(tables, cid, ids);
-  const { committed, blocksById } = validateCandidates(tables, cid, parents, fates);
+  const { parents, fates, decisionsByTurn } = validateTurns(tables, cid, ids);
+  const { committed, blocksById } = validateCandidates(tables, cid, parents, fates, decisionsByTurn);
   validateSnapshots(tables, committed);
   const revisions = validateExpressionRevisions(tables, blocksById, committed, natural(campaign.session_revision));
   validateReading(tables, blocksById, revisions);
@@ -384,7 +396,7 @@ export function parseArchive(raw: unknown): ArchiveData {
     return { asset_id: CgAssetIdSchema.parse(row.asset_id), cue_id: identifier(row.cue_id) };
   });
   tables.operations = updateOperationDisplays(tables.operations, tables, exposures, outbox);
-  validateJobsAndOperations(tables, cid);
+  validateJobsAndOperations(tables, cid, blocksById);
   // Scan all nested objects before importing even a single row.
   encode(envelope);
   return { schema_version: 1, content_hash: envelope.content_hash, campaign, tables, outbox, exposures };

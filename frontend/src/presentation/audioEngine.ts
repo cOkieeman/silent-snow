@@ -2,21 +2,41 @@
  * Three-channel local audio engine (`bgm`, `ambience`, `sfx`) + understated
  * procedural antique foley for 《哀鸿 · 雪落无声》.
  *
- * - Plays real local audio files resolved from PublicAssetManifest when present.
- * - Crossfades BGM & ambience smoothly (~1.2s) and NEVER restarts when trackId stays unchanged (R16).
- * - When no BGM/ambience files are registered yet, synthesizes a whisper-quiet winter pentatonic pad
- *   + gentle filtered snow-wind bed (distinct outdoor vs indoor warmth).
- * - Provides subtle antique foley SFX (`dice`, `pass`, `fail`, `cg`, `scene`) via Web Audio API.
- * - Suspends automatically when the app or window enters background.
+ * v0.7.0 Lifecycle Hardening:
+ * - Every active or fading-out HTMLAudioElement owns an independent TrackHandle
+ *   and fadeTimer (never shares a single channel timer — fixes overlapping BGM leak).
+ * - Monotonic per-channel `requestSeq` cancels stale `play()` Promises on rapid switches.
+ * - Unified `activeHandles` + `activeSfx` tracking ensures mute, volume changes,
+ *   background suspend, and disposal clean up EVERY playing/fading element.
+ * - Supports per-channel volume weights (bgm / ambience / sfx) alongside master volume.
+ * - Preserves R16: NEVER restarts an unchanged active track across turns.
  */
 
-export type UiSfxKind = 'dice' | 'pass' | 'fail' | 'cg' | 'scene';
+export type UiSfxKind = 'dice' | 'pass' | 'fail' | 'cg' | 'scene' | 'paper' | 'click';
+
+export interface ChannelVolumes {
+  bgm: number;
+  ambience: number;
+  sfx: number;
+}
+
+interface TrackHandle {
+  channel: 'bgm' | 'ambience';
+  trackId: string | null;
+  url: string;
+  el: HTMLAudioElement;
+  baseWeight: number;
+  fadeTimer: number | null;
+  fadingOut: boolean;
+  disposed: boolean;
+}
 
 interface LoopingChannelState {
+  kind: 'bgm' | 'ambience';
   trackId: string | null;
   url: string | null;
-  audioEl: HTMLAudioElement | null;
-  fadeTimer: number | null;
+  current: TrackHandle | null;
+  requestSeq: number;
 }
 
 class ThreeChannelAudioEngine {
@@ -24,10 +44,27 @@ class ThreeChannelAudioEngine {
   private enabled = false;
   private muted = false;
   private masterVolume = 0.55;
+  private channelVolumes: ChannelVolumes = { bgm: 1, ambience: 0.8, sfx: 0.9 };
   private isOutdoorScene = true;
+  private inBackground = false;
 
-  private bgm: LoopingChannelState = { trackId: null, url: null, audioEl: null, fadeTimer: null };
-  private ambience: LoopingChannelState = { trackId: null, url: null, audioEl: null, fadeTimer: null };
+  private bgm: LoopingChannelState = {
+    kind: 'bgm',
+    trackId: null,
+    url: null,
+    current: null,
+    requestSeq: 0
+  };
+  private ambience: LoopingChannelState = {
+    kind: 'ambience',
+    trackId: null,
+    url: null,
+    current: null,
+    requestSeq: 0
+  };
+
+  private activeHandles = new Set<TrackHandle>();
+  private activeSfx = new Set<HTMLAudioElement>();
 
   private synthCtx: AudioContext | null = null;
   private padGain: GainNode | null = null;
@@ -39,7 +76,8 @@ class ThreeChannelAudioEngine {
 
   private playedSfxCueIds = new Set<string>();
   private visibilityBound = false;
-  private sfxFileUrls: Record<UiSfxKind, string> = {
+  private oggSupported: boolean | null = null;
+  private sfxFileUrls: Partial<Record<UiSfxKind, string>> = {
     dice: './media/v0.1/audio/sfx_dice_roll.ogg',
     pass: './media/v0.1/audio/sfx_check_pass.ogg',
     fail: './media/v0.1/audio/sfx_check_fail.ogg',
@@ -47,21 +85,132 @@ class ThreeChannelAudioEngine {
     scene: './media/v0.1/audio/sfx_scene_shift.ogg'
   };
 
+  private canPlayOggVorbis(): boolean {
+    if (this.oggSupported !== null) return this.oggSupported;
+    if (typeof Audio === 'undefined') {
+      this.oggSupported = true;
+      return true;
+    }
+    try {
+      const probe = new Audio();
+      const can = probe.canPlayType('audio/ogg; codecs="vorbis"');
+      this.oggSupported = can === 'probably' || can === 'maybe';
+    } catch {
+      this.oggSupported = false;
+    }
+    return this.oggSupported;
+  }
+
+  private resolveAudioUrl(url: string | null): string | null {
+    if (!url) return null;
+    if (!this.canPlayOggVorbis() && /\.ogg(?:$|\?)/i.test(url)) {
+      return url.replace(/\.ogg(\?.*)?$/i, '.m4a$1');
+    }
+    return url;
+  }
+
+  private toM4aFallbackUrl(url: string): string | null {
+    if (/\.ogg(?:$|\?)/i.test(url)) {
+      return url.replace(/\.ogg(\?.*)?$/i, '.m4a$1');
+    }
+    return null;
+  }
+
   private bindVisibility(): void {
     if (this.visibilityBound || typeof document === 'undefined') return;
     this.visibilityBound = true;
     document.addEventListener('visibilitychange', () => {
       if (document.visibilityState === 'hidden') {
         this.suspendForBackground();
-      } else if (this.enabled && !this.muted) {
-        void this.resumeFromBackground();
+      } else {
+        this.inBackground = false;
+        if (this.enabled && !this.muted) {
+          void this.resumeFromBackground();
+        }
       }
     });
   }
 
-  private getEffectiveVolume(channelWeight: number): number {
-    if (!this.enabled || this.muted) return 0;
-    return Math.max(0, Math.min(1, this.masterVolume * channelWeight));
+  private clamp01(v: number): number {
+    return Number.isFinite(v) ? Math.max(0, Math.min(1, v)) : 0;
+  }
+
+  private getChannelGain(channel: 'bgm' | 'ambience' | 'sfx', baseWeight: number): number {
+    if (this.muted || this.inBackground) return 0;
+    if (channel !== 'sfx' && !this.enabled) return 0;
+    const chMult = this.channelVolumes[channel];
+    return this.clamp01(this.masterVolume * chMult * baseWeight);
+  }
+
+  private clearHandleTimer(handle: TrackHandle): void {
+    if (handle.fadeTimer !== null) {
+      window.clearInterval(handle.fadeTimer);
+      handle.fadeTimer = null;
+    }
+  }
+
+  private disposeHandle(handle: TrackHandle): void {
+    if (handle.disposed) return;
+    handle.disposed = true;
+    this.clearHandleTimer(handle);
+    try {
+      handle.el.pause();
+      handle.el.currentTime = 0;
+      handle.el.removeAttribute('src');
+      handle.el.load();
+    } catch {
+      // ignore teardown errors on detached elements
+    }
+    this.activeHandles.delete(handle);
+    if (this.bgm.current === handle) this.bgm.current = null;
+    if (this.ambience.current === handle) this.ambience.current = null;
+  }
+
+  private fadeHandle(
+    handle: TrackHandle,
+    targetVol: number,
+    durationMs: number,
+    disposeOnZero = false,
+    pauseOnZero = false
+  ): void {
+    if (handle.disposed) return;
+    this.clearHandleTimer(handle);
+    const clampedTarget = this.clamp01(targetVol);
+    const startVol = this.clamp01(handle.el.volume);
+
+    if (durationMs <= 16 || Math.abs(startVol - clampedTarget) < 0.004) {
+      handle.el.volume = clampedTarget;
+      if (clampedTarget <= 0.001) {
+        if (disposeOnZero) {
+          this.disposeHandle(handle);
+        } else if (pauseOnZero) {
+          handle.el.pause();
+        }
+      }
+      return;
+    }
+
+    const steps = Math.max(1, Math.round(durationMs / 40));
+    let currentStep = 0;
+    handle.fadeTimer = window.setInterval(() => {
+      if (handle.disposed) {
+        this.clearHandleTimer(handle);
+        return;
+      }
+      currentStep += 1;
+      const ratio = Math.min(1, currentStep / steps);
+      handle.el.volume = this.clamp01(startVol + (clampedTarget - startVol) * ratio);
+      if (ratio >= 1) {
+        this.clearHandleTimer(handle);
+        if (clampedTarget <= 0.001) {
+          if (disposeOnZero) {
+            this.disposeHandle(handle);
+          } else if (pauseOnZero) {
+            handle.el.pause();
+          }
+        }
+      }
+    }, 40);
   }
 
   private ensureAudioContext(): AudioContext | null {
@@ -73,14 +222,11 @@ class ThreeChannelAudioEngine {
 
     if (!this.synthCtx) {
       const ctx = new AudioCtx();
-
-      // Shared SFX bus (can sound cleanly even before continuous BGM toggle if user interacted!)
       const sfx = ctx.createGain();
-      sfx.gain.value = Math.max(0.0001, this.muted ? 0.0001 : this.masterVolume * 0.45);
+      sfx.gain.value = Math.max(0.0001, this.getChannelGain('sfx', 0.45));
       sfx.connect(ctx.destination);
       this.sfxBus = sfx;
 
-      // Prebuild a 2-second soft pink-tinted noise buffer for wind & paper/dice foley
       const sampleCount = Math.floor(ctx.sampleRate * 2);
       const buf = ctx.createBuffer(1, sampleCount, ctx.sampleRate);
       const ch = buf.getChannelData(0);
@@ -109,7 +255,6 @@ class ThreeChannelAudioEngine {
       pad.gain.value = 0.0001;
       pad.connect(ctx.destination);
 
-      // Gentle winter pentatonic drone (D3 + A3 + E4) filtered softly
       const freqs = [146.83, 220.0, 329.63];
       freqs.forEach((f, idx) => {
         const osc = ctx.createOscillator();
@@ -150,8 +295,8 @@ class ThreeChannelAudioEngine {
       this.windGain = wind;
     }
 
-    if (ctx.state === 'suspended') {
-      await ctx.resume();
+    if (ctx.state === 'suspended' && !this.inBackground) {
+      await ctx.resume().catch(() => undefined);
     }
     this.synthRunning = true;
     this.syncSynthLevels();
@@ -162,102 +307,141 @@ class ThreeChannelAudioEngine {
     const now = this.synthCtx.currentTime;
 
     if (this.sfxBus) {
-      const sfxTarget = this.muted ? 0.0001 : Math.max(0.001, this.masterVolume * 0.48);
+      const sfxTarget = Math.max(0.0001, this.getChannelGain('sfx', 0.48));
       this.sfxBus.gain.setTargetAtTime(sfxTarget, now, 0.08);
     }
 
     if (this.padGain) {
-      const usingRealBgm = Boolean(this.bgm.audioEl && this.bgm.url);
-      const padActive = this.enabled && !this.muted && !usingRealBgm;
-      const target = padActive ? Math.max(0.004, this.masterVolume * 0.19) : 0.0001;
+      const usingRealBgm = Boolean(this.bgm.current && !this.bgm.current.disposed);
+      const target = usingRealBgm
+        ? 0.0001
+        : Math.max(0.0001, this.getChannelGain('bgm', 0.19));
       this.padGain.gain.setTargetAtTime(target, now, 0.35);
     }
 
     if (this.windGain && this.windFilter) {
-      const usingRealAmb = Boolean(this.ambience.audioEl && this.ambience.url);
-      const windActive = this.enabled && !this.muted && !usingRealAmb;
+      const usingRealAmb = Boolean(this.ambience.current && !this.ambience.current.disposed);
       const windWeight = this.isOutdoorScene ? 0.11 : 0.045;
-      const target = windActive ? Math.max(0.002, this.masterVolume * windWeight) : 0.0001;
+      const target = usingRealAmb
+        ? 0.0001
+        : Math.max(0.0001, this.getChannelGain('ambience', windWeight));
       this.windFilter.frequency.setTargetAtTime(this.isOutdoorScene ? 350 : 200, now, 0.5);
       this.windGain.gain.setTargetAtTime(target, now, 0.4);
     }
   }
 
-  private fadeElement(
-    el: HTMLAudioElement,
-    channel: LoopingChannelState,
-    targetVol: number,
-    durationMs: number,
-    pauseOnZero = false
-  ): void {
-    if (channel.fadeTimer !== null) {
-      window.clearInterval(channel.fadeTimer);
-      channel.fadeTimer = null;
-    }
-    const startVol = el.volume;
-    const steps = Math.max(1, Math.round(durationMs / 40));
-    let currentStep = 0;
-    channel.fadeTimer = window.setInterval(() => {
-      currentStep += 1;
-      const ratio = Math.min(1, currentStep / steps);
-      el.volume = Math.max(0, Math.min(1, startVol + (targetVol - startVol) * ratio));
-      if (ratio >= 1) {
-        if (channel.fadeTimer !== null) {
-          window.clearInterval(channel.fadeTimer);
-          channel.fadeTimer = null;
-        }
-        if (pauseOnZero && targetVol <= 0.001) {
-          el.pause();
-        }
-      }
-    }, 40);
-  }
-
   private async setLoopingChannel(
     channel: LoopingChannelState,
     trackId: string | null,
-    url: string | null,
-    channelWeight: number
+    rawUrl: string | null,
+    baseWeight: number
   ): Promise<void> {
+    const url = this.resolveAudioUrl(rawUrl);
     // R16: Never restart an unchanged active track across turns!
     if (channel.trackId === trackId && channel.url === url) {
-      if (channel.audioEl && this.enabled && !this.muted && channel.audioEl.paused) {
-        try {
-          await channel.audioEl.play();
-          this.fadeElement(channel.audioEl, channel, this.getEffectiveVolume(channelWeight), 600);
-        } catch {
-          // wait for user gesture
+      const cur = channel.current;
+      if (cur && !cur.disposed && this.enabled && !this.muted && !this.inBackground) {
+        if (cur.el.paused) {
+          try {
+            await cur.el.play();
+          } catch {
+            // wait for user gesture
+          }
+        }
+        if (!cur.disposed && channel.current === cur) {
+          this.fadeHandle(cur, this.getChannelGain(channel.kind, baseWeight), 500);
         }
       }
       return;
     }
 
-    const oldEl = channel.audioEl;
-    if (oldEl) {
-      this.fadeElement(oldEl, channel, 0, 900, true);
-    }
-
+    const reqSeq = ++channel.requestSeq;
+    const prevHandle = channel.current;
     channel.trackId = trackId;
     channel.url = url;
-    channel.audioEl = null;
+    channel.current = null;
 
-    if (!url || !this.unlocked) return;
-
-    const nextEl = new Audio(url);
-    nextEl.loop = true;
-    nextEl.preload = 'auto';
-    nextEl.volume = 0;
-    channel.audioEl = nextEl;
-
-    if (this.enabled && !this.muted) {
-      try {
-        await nextEl.play();
-        this.fadeElement(nextEl, channel, this.getEffectiveVolume(channelWeight), 1200);
-      } catch {
-        channel.url = null;
-        channel.audioEl = null;
-      }
+    // Fade out & dispose old handle independently (never canceled by incoming handle's fade!)
+    if (prevHandle && !prevHandle.disposed) {
+      prevHandle.fadingOut = true;
+      this.fadeHandle(prevHandle, 0, 850, true, true);
     }
+
+    if (!url || !this.unlocked || typeof Audio === 'undefined') {
+      this.syncSynthLevels();
+      return;
+    }
+
+    const createHandle = (playUrl: string): TrackHandle => {
+      const el = new Audio(playUrl);
+      el.loop = true;
+      el.preload = 'auto';
+      el.volume = 0;
+      el.setAttribute('playsinline', '');
+      return {
+        channel: channel.kind,
+        trackId,
+        url: playUrl,
+        el,
+        baseWeight,
+        fadeTimer: null,
+        fadingOut: false,
+        disposed: false
+      };
+    };
+
+    let handle = createHandle(url);
+    this.activeHandles.add(handle);
+    channel.current = handle;
+
+    if (this.enabled && !this.muted && !this.inBackground) {
+      try {
+        await handle.el.play();
+      } catch (err) {
+        const fallbackUrl = this.toM4aFallbackUrl(url);
+        if (fallbackUrl && reqSeq === channel.requestSeq && channel.current === handle) {
+          this.disposeHandle(handle);
+          handle = createHandle(fallbackUrl);
+          channel.url = fallbackUrl;
+          this.activeHandles.add(handle);
+          channel.current = handle;
+          try {
+            await handle.el.play();
+          } catch (fallbackErr) {
+            console.warn('[xueluo-audio] playback failed:', fallbackUrl, fallbackErr);
+            if (channel.current === handle) {
+              channel.url = null;
+              channel.current = null;
+            }
+            this.disposeHandle(handle);
+            this.syncSynthLevels();
+            return;
+          }
+        } else {
+          // Track unavailable or autoplay rejected -> clean dispose & silent fallback
+          console.warn('[xueluo-audio] playback failed:', url, err);
+          if (channel.current === handle) {
+            channel.url = null;
+            channel.current = null;
+          }
+          this.disposeHandle(handle);
+          this.syncSynthLevels();
+          return;
+        }
+      }
+
+      // If another switch/mute/background happened while play() was pending, clean up immediately!
+      if (reqSeq !== channel.requestSeq || handle.disposed || channel.current !== handle) {
+        this.disposeHandle(handle);
+        return;
+      }
+      if (!this.enabled || this.muted || this.inBackground) {
+        handle.el.pause();
+        return;
+      }
+      this.fadeHandle(handle, this.getChannelGain(channel.kind, baseWeight), 1100);
+    }
+    this.syncSynthLevels();
   }
 
   setSceneOutdoor(outdoor: boolean): void {
@@ -266,51 +450,113 @@ class ThreeChannelAudioEngine {
     this.syncSynthLevels();
   }
 
-  async unlockAndEnable(bgmTrackId: string | null, bgmUrl: string | null): Promise<void> {
+  setChannelVolumes(partial: Partial<ChannelVolumes>): void {
+    this.channelVolumes = {
+      bgm: partial.bgm !== undefined ? this.clamp01(partial.bgm) : this.channelVolumes.bgm,
+      ambience:
+        partial.ambience !== undefined
+          ? this.clamp01(partial.ambience)
+          : this.channelVolumes.ambience,
+      sfx: partial.sfx !== undefined ? this.clamp01(partial.sfx) : this.channelVolumes.sfx
+    };
+    this.reapplyLiveVolumes(200);
+  }
+
+  private reapplyLiveVolumes(durationMs: number): void {
+    const silent = !this.enabled || this.muted || this.inBackground;
+    for (const handle of [...this.activeHandles]) {
+      if (handle.disposed) continue;
+      if (handle.fadingOut) {
+        if (silent) {
+          this.disposeHandle(handle);
+        }
+        continue;
+      }
+      const target = this.getChannelGain(handle.channel, handle.baseWeight);
+      if (!silent && handle.el.paused && target > 0.001) {
+        void handle.el
+          .play()
+          .then(() => {
+            if (!handle.disposed && !handle.fadingOut) {
+              this.fadeHandle(handle, target, durationMs);
+            }
+          })
+          .catch(() => undefined);
+      } else {
+        this.fadeHandle(handle, target, durationMs, false, silent);
+      }
+    }
+    if (silent) {
+      this.stopAllSfx();
+    }
+    this.syncSynthLevels();
+  }
+
+  private stopAllSfx(): void {
+    for (const el of [...this.activeSfx]) {
+      try {
+        el.pause();
+        el.currentTime = 0;
+        el.removeAttribute('src');
+      } catch {
+        // ignore
+      }
+      this.activeSfx.delete(el);
+    }
+  }
+
+  async unlockAndEnable(bgmTrackId: string | null, bgmUrl: string | null): Promise<boolean> {
     this.bindVisibility();
     this.unlocked = true;
     this.enabled = true;
     this.muted = false;
+    this.inBackground = typeof document !== 'undefined' && document.visibilityState === 'hidden';
+
+    // Synchronously resume AudioContext inside the user-gesture call stack (critical for iOS WKWebView)
+    const ctx = this.ensureAudioContext();
+    if (ctx && ctx.state === 'suspended' && !this.inBackground) {
+      void ctx.resume().catch(() => undefined);
+    }
 
     if (bgmUrl) {
       await this.setLoopingChannel(this.bgm, bgmTrackId, bgmUrl, 0.82);
     }
     await this.ensureAmbientBed();
+    this.reapplyLiveVolumes(350);
+    return this.isActuallyPlaying();
+  }
+
+  isActuallyPlaying(): boolean {
+    if (!this.enabled || this.muted) return false;
+    const bgmEl = this.bgm.current?.el;
+    if (bgmEl && !bgmEl.paused) return true;
+    if (this.synthRunning && this.synthCtx?.state === 'running') return true;
+    return false;
   }
 
   pauseAll(): void {
     this.enabled = false;
-    if (this.bgm.audioEl) {
-      this.fadeElement(this.bgm.audioEl, this.bgm, 0, 450, true);
-    }
-    if (this.ambience.audioEl) {
-      this.fadeElement(this.ambience.audioEl, this.ambience, 0, 450, true);
+    this.stopAllSfx();
+    for (const handle of [...this.activeHandles]) {
+      if (handle.disposed) continue;
+      if (handle.fadingOut) {
+        this.disposeHandle(handle);
+      } else {
+        this.fadeHandle(handle, 0, 360, false, true);
+      }
     }
     this.syncSynthLevels();
   }
 
   setVolumeAndMute(volume: number, muted: boolean): void {
-    this.masterVolume = Math.max(0, Math.min(1, volume));
+    this.masterVolume = this.clamp01(volume);
     this.muted = muted;
-
-    if (this.bgm.audioEl) {
-      this.fadeElement(this.bgm.audioEl, this.bgm, this.getEffectiveVolume(0.82), 250, muted);
-    }
-    if (this.ambience.audioEl) {
-      this.fadeElement(
-        this.ambience.audioEl,
-        this.ambience,
-        this.getEffectiveVolume(0.55),
-        250,
-        muted
-      );
-    }
-    this.syncSynthLevels();
+    this.reapplyLiveVolumes(220);
   }
 
   async syncBgm(trackId: string | null, url: string | null): Promise<void> {
     await this.setLoopingChannel(this.bgm, trackId, url, 0.82);
-    if (this.enabled && !this.muted && this.unlocked) {
+    if (this.enabled && !this.muted && this.unlocked && !this.inBackground) {
       await this.ensureAmbientBed();
     } else {
       this.syncSynthLevels();
@@ -322,41 +568,69 @@ class ThreeChannelAudioEngine {
     this.syncSynthLevels();
   }
 
-  playSfxOnce(cueId: string, url: string | null): void {
-    if (!url || !this.unlocked || !this.enabled || this.muted) return;
-    if (this.playedSfxCueIds.has(cueId)) return;
-    this.playedSfxCueIds.add(cueId);
-    const el = new Audio(url);
-    el.volume = this.getEffectiveVolume(0.9);
-    void el.play().catch(() => undefined);
+  resetForRouteChange(): void {
+    this.playedSfxCueIds.clear();
+    this.stopAllSfx();
+    // Dispose any orphaned fade-out tracks immediately on route switch
+    for (const handle of [...this.activeHandles]) {
+      if (handle.fadingOut) {
+        this.disposeHandle(handle);
+      }
+    }
   }
 
-  /**
-   * Understated procedural antique foley for tactile feedback (wooden dice rattle,
-   * jade seal pass chime, muted knock fail, silk-string CG reveal, paper whisper).
-   * Fires only when audio is unmuted and the user has interacted.
-   */
+  playSfxOnce(cueId: string, url: string | null): void {
+    if (!url || !this.unlocked || !this.enabled || this.muted || this.inBackground) return;
+    if (this.playedSfxCueIds.has(cueId)) return;
+    this.playedSfxCueIds.add(cueId);
+    this.playTrackedOneShot(url, this.getChannelGain('sfx', 0.9));
+  }
+
   playUiSfx(kind: UiSfxKind): void {
-    if (this.muted || this.masterVolume <= 0.01) return;
+    if (this.muted || this.inBackground || this.getChannelGain('sfx', 1) <= 0.01) return;
     const fileUrl = this.sfxFileUrls[kind];
     if (fileUrl && typeof Audio !== 'undefined') {
-      try {
-        const el = new Audio(fileUrl);
-        el.volume = Math.max(0.05, Math.min(1, this.masterVolume * 0.68));
-        const playPromise = el.play();
-        if (playPromise && typeof playPromise.catch === 'function') {
-          void playPromise.catch(() => this.playSynthUiSfx(kind));
-        }
-        return;
-      } catch {
-        // fall through to Web Audio synth fallback
-      }
+      const ok = this.playTrackedOneShot(fileUrl, this.getChannelGain('sfx', 0.68), () =>
+        this.playSynthUiSfx(kind)
+      );
+      if (ok) return;
     }
     this.playSynthUiSfx(kind);
   }
 
+  private playTrackedOneShot(rawUrl: string, vol: number, onFail?: () => void): boolean {
+    const url = this.resolveAudioUrl(rawUrl);
+    if (!url || vol <= 0.005 || typeof Audio === 'undefined') return false;
+    try {
+      const el = new Audio(url);
+      el.volume = this.clamp01(vol);
+      el.setAttribute('playsinline', '');
+      this.activeSfx.add(el);
+      const cleanup = () => {
+        this.activeSfx.delete(el);
+      };
+      el.addEventListener('ended', cleanup, { once: true });
+      el.addEventListener('error', cleanup, { once: true });
+      const playPromise = el.play();
+      if (playPromise && typeof playPromise.catch === 'function') {
+        void playPromise.catch(() => {
+          cleanup();
+          const fallbackUrl = this.toM4aFallbackUrl(url);
+          if (fallbackUrl) {
+            this.playTrackedOneShot(fallbackUrl, vol, onFail);
+          } else {
+            onFail?.();
+          }
+        });
+      }
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
   private playSynthUiSfx(kind: UiSfxKind): void {
-    if (this.muted || this.masterVolume <= 0.01) return;
+    if (this.muted || this.inBackground || this.getChannelGain('sfx', 1) <= 0.01) return;
     const ctx = this.ensureAudioContext();
     if (!ctx || !this.sfxBus) return;
     if (ctx.state === 'suspended') {
@@ -365,7 +639,6 @@ class ThreeChannelAudioEngine {
     const now = ctx.currentTime;
 
     if (kind === 'dice') {
-      // Four crisp wooden-bone d20 taps decelerating naturally
       const offsets = [0, 0.065, 0.145, 0.255];
       const freqs = [920, 790, 1040, 680];
       offsets.forEach((dt, i) => {
@@ -386,7 +659,6 @@ class ThreeChannelAudioEngine {
     }
 
     if (kind === 'pass') {
-      // Warm pentatonic jade fifth (D5 -> A5)
       [587.33, 880.0].forEach((freq, idx) => {
         const osc = ctx.createOscillator();
         const g = ctx.createGain();
@@ -405,7 +677,6 @@ class ThreeChannelAudioEngine {
     }
 
     if (kind === 'fail') {
-      // Muted wooden knock
       const osc = ctx.createOscillator();
       const g = ctx.createGain();
       osc.type = 'sine';
@@ -422,7 +693,6 @@ class ThreeChannelAudioEngine {
     }
 
     if (kind === 'cg') {
-      // Delicate guqin-like harmonic chime (A4 + E5)
       [440.0, 659.25].forEach((freq, idx) => {
         const osc = ctx.createOscillator();
         const g = ctx.createGain();
@@ -441,7 +711,6 @@ class ThreeChannelAudioEngine {
     }
 
     if (kind === 'scene' && this.noiseBuffer) {
-      // Whisper-soft paper brush on scene transition
       const src = ctx.createBufferSource();
       src.buffer = this.noiseBuffer;
       const filter = ctx.createBiquadFilter();
@@ -457,31 +726,95 @@ class ThreeChannelAudioEngine {
       g.connect(this.sfxBus);
       src.start(now);
       src.stop(now + 0.26);
+      return;
+    }
+
+    // Ultra-restrained scroll paper rustle (~80ms) for Esc scroll / tab transitions
+    if (kind === 'paper' && this.noiseBuffer) {
+      const src = ctx.createBufferSource();
+      src.buffer = this.noiseBuffer;
+      const filter = ctx.createBiquadFilter();
+      filter.type = 'bandpass';
+      filter.frequency.setValueAtTime(1650, now);
+      filter.Q.value = 1.1;
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0.001, now);
+      g.gain.linearRampToValueAtTime(0.09, now + 0.02);
+      g.gain.exponentialRampToValueAtTime(0.0008, now + 0.085);
+      src.connect(filter);
+      filter.connect(g);
+      g.connect(this.sfxBus);
+      src.start(now);
+      src.stop(now + 0.095);
+      return;
+    }
+
+    // Ultra-restrained warm wood/go-stone tap (~35ms) for deliberate selections
+    if (kind === 'click') {
+      const osc = ctx.createOscillator();
+      const g = ctx.createGain();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(320, now);
+      osc.frequency.exponentialRampToValueAtTime(135, now + 0.032);
+      g.gain.setValueAtTime(0.001, now);
+      g.gain.linearRampToValueAtTime(0.095, now + 0.003);
+      g.gain.exponentialRampToValueAtTime(0.0008, now + 0.036);
+      osc.connect(g);
+      g.connect(this.sfxBus);
+      osc.start(now);
+      osc.stop(now + 0.042);
     }
   }
 
-  private suspendForBackground(): void {
-    if (this.bgm.audioEl && !this.bgm.audioEl.paused) {
-      this.bgm.audioEl.pause();
-    }
-    if (this.ambience.audioEl && !this.ambience.audioEl.paused) {
-      this.ambience.audioEl.pause();
+  suspendForBackground(): void {
+    this.inBackground = true;
+    this.stopAllSfx();
+    for (const handle of [...this.activeHandles]) {
+      if (handle.disposed) continue;
+      if (handle.fadingOut) {
+        this.disposeHandle(handle);
+      } else {
+        this.clearHandleTimer(handle);
+        if (!handle.el.paused) {
+          handle.el.pause();
+        }
+      }
     }
     if (this.synthCtx && this.synthCtx.state === 'running') {
-      void this.synthCtx.suspend();
+      void this.synthCtx.suspend().catch(() => undefined);
     }
   }
 
-  private async resumeFromBackground(): Promise<void> {
-    if (this.bgm.audioEl) {
-      await this.bgm.audioEl.play().catch(() => undefined);
-    }
-    if (this.ambience.audioEl) {
-      await this.ambience.audioEl.play().catch(() => undefined);
+  async resumeFromBackground(): Promise<void> {
+    this.inBackground = false;
+    if (!this.enabled || this.muted) return;
+    for (const handle of [...this.activeHandles]) {
+      if (handle.disposed || handle.fadingOut) continue;
+      try {
+        await handle.el.play();
+        if (!handle.disposed && !handle.fadingOut && !this.inBackground) {
+          this.fadeHandle(handle, this.getChannelGain(handle.channel, handle.baseWeight), 450);
+        }
+      } catch {
+        // ignore if OS revoked autoplay until next tap
+      }
     }
     if (this.synthCtx && this.synthRunning && this.synthCtx.state === 'suspended') {
       await this.synthCtx.resume().catch(() => undefined);
     }
+    this.syncSynthLevels();
+  }
+
+  getDiagnostics(): { activeLooping: number; fadingOut: number; activeSfx: number } {
+    let fadingOut = 0;
+    for (const h of this.activeHandles) {
+      if (h.fadingOut) fadingOut += 1;
+    }
+    return {
+      activeLooping: this.activeHandles.size,
+      fadingOut,
+      activeSfx: this.activeSfx.size
+    };
   }
 }
 

@@ -3,6 +3,7 @@ import {
   type PresentationCue, type StreamEvent,
 } from "@xueluo/contracts/public";
 import type { WorldState } from "@xueluo/contracts/internal";
+import { canShowSuggestedAction } from "../domain/narrative.js";
 import { projectStage } from "../domain/stage.js";
 import { object } from "./records.js";
 import type { Entry, Exposure } from "./transaction.js";
@@ -68,6 +69,12 @@ export function updateOperationDisplays(
       }
       if (saved.stage.background_asset_id !== stage.background_asset_id || saved.stage.character_asset_id !== stage.character_asset_id ||
           saved.stage.visibility_mode !== stage.visibility_mode) throw new Error("Saved stage disagrees with the adopted scene");
+      const adoptedSuggestions = Array.isArray(approved?.suggested_actions) ? approved.suggested_actions : [];
+      if (saved.suggested_actions?.some(action => !adoptedSuggestions.includes(action) || !canShowSuggestedAction(action, state)) ||
+          (saved.suggested_actions?.length && (saved.pending_fate || saved.pending_decision ||
+            saved.response_point.type === "decision_confirmation"))) {
+        throw new Error("Saved suggestions disagree with the adopted scene");
+      }
       CommandResultSchema.parse(result);
       return entry;
     }

@@ -9,6 +9,13 @@ const config: CapacitorConfig = {
     backgroundColor: '#132018',
     webContentsDebuggingEnabled: true
   },
+  ios: {
+    contentInset: 'never',
+    backgroundColor: '#132018',
+    preferredContentMode: 'mobile',
+    allowsLinkPreview: false,
+    scrollEnabled: false
+  },
   plugins: {
     CapacitorHttp: {
       enabled: true

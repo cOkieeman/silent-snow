@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { StoryDateSchema } from "@xueluo/contracts/internal";
 import type { CalendarMilestone, WorldEvent, WorldState } from "@xueluo/contracts/internal";
 import {
-  addStoryDays, advanceStoryClock, calendarDue, calendarFor, calendarHas, compareStoryMoments,
+  addStoryDays, advanceStoryClock, assertCurrentCalendarEvent, calendarDue, calendarFor, calendarHas, compareStoryMoments,
   defaultSceneWeather, getStoryMoment, mayMeetPianpian, nextCalendarDeadline, storyDate, storyMoment,
 } from "../../packages/engine/src/domain/calendar.js";
 import { openingState, reduceEvent, reduceEvents } from "../../packages/engine/src/domain/reducer.js";
@@ -81,6 +81,42 @@ describe("R25 actual story dates and transitions", () => {
     expect(() => reduceEvent(eighth, happened("chunxing_statement"))).toThrow();
   });
 
+  it.each([15, 16, 20, 25, 26])("checks current D0 on lunar February %i without losing replayed dates", day => {
+    const state = at(2, day, 23);
+    const actual = { type: "calendar_milestone", milestone: "doduo_onset", basis: "independent_onset" } as const;
+    if (day >= 16 && day <= 25) expect(() => assertCurrentCalendarEvent(state, actual)).not.toThrow();
+    else expect(() => assertCurrentCalendarEvent(state, actual)).toThrow("New D0");
+    expect(calendarFor(reduceEvent(state, actual)).milestones.doduo_onset).toEqual(storyMoment(2, day, 23));
+  });
+
+  it("offers February 25 as the D0 default and keeps the actual D0 and D+7 endpoints for recovered entry", () => {
+    const midway = at(2, 24, 20);
+    const prepared = { ...midway, calendar: { ...calendarFor(midway), milestones: {
+      pianpian_original_action_completed: storyMoment(2, 15, 21),
+    } } };
+    expect(calendarDue(prepared).some(({ milestone }) => milestone === "doduo_onset")).toBe(false);
+    expect(nextCalendarDeadline(prepared)).toEqual({ milestone: "doduo_onset", due: storyMoment(2, 25, 8) });
+    const day25 = at(2, 25, 23, prepared);
+    const onsetEvent = { type: "calendar_milestone", milestone: "doduo_onset" } as const;
+    assertCurrentCalendarEvent(day25, onsetEvent);
+    const confirmed = reduceEvent(day25, onsetEvent);
+    const enter = { type: "scene_moved", method: "recovered_entry", location: "city_street" } as const;
+    expect(calendarFor(reduceEvent(confirmed, enter)).first_entry?.occurred_at).toEqual(storyMoment(2, 25, 23));
+    const day7 = at(3, 2, 23, confirmed);
+    expect(calendarFor(reduceEvent(day7, enter)).first_entry?.occurred_at).toEqual(storyMoment(3, 2, 23));
+    expect(() => reduceEvent(at(3, 3, 7, day7), enter)).toThrow("outside D0 to D+7");
+  });
+
+  it("offers inspection only with the player actually in the ward and allows an actual return", () => {
+    const away = { ...at(2, 12, 6), location: "city_street" as const };
+    const inspection = { type: "calendar_milestone", milestone: "observation_inspected" } as const;
+    expect(calendarDue(away).some(({ milestone }) => milestone === inspection.milestone)).toBe(false);
+    expect(() => assertCurrentCalendarEvent(away, inspection)).toThrow("player to be present");
+    const returned = reduceEvent(away, { type: "scene_moved", method: "travel", location: "observation_ward" });
+    expect(calendarDue(returned)).toContainEqual({ milestone: inspection.milestone, due: storyMoment(2, 12, 6) });
+    expect(() => assertCurrentCalendarEvent(returned, inspection)).not.toThrow();
+  });
+
   it("keeps a delayed dispatch in transit until the actual journey can finish", () => {
     const started = onset();
     const sent = reduceEvent(at(3, 11, 18, started), happened("report_sent"));
@@ -107,7 +143,10 @@ describe("R25 actual story dates and transitions", () => {
     const gate = at(2, 11, 8);
     const sick = reduceEvent(gate, { type: "scene_moved", method: "sick_entry", location: "lumberyard" });
     expect(calendarFor(sick).first_entry).toEqual({ method: "sick_entry", occurred_at: storyMoment(2, 11, 8) });
-    expect(() => reduceEvent(gate, { type: "scene_moved", method: "travel", location: "lumberyard" })).toThrow();
+    const unofficial = reduceEvent(gate, { type: "scene_moved", method: "travel", location: "lumberyard",
+      location_label: "木料行后巷" });
+    expect(unofficial.scene.location_label).toBe("木料行后巷");
+    expect(calendarFor(unofficial).first_entry).toBeNull();
     const started = onset();
     const lastAllowed = reduceEvent(at(3, 13, 16, started), { type: "scene_moved", method: "recovered_entry", location: "city_street" });
     expect(calendarFor(lastAllowed).first_entry?.occurred_at).toEqual(storyMoment(3, 13, 16));

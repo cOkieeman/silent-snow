@@ -236,6 +236,8 @@ export interface PlayerSnapshot {
   seen_cg_asset_ids: string[];
   allowed_commands: CommandType[];
   latest_candidates: CandidateSummary[];
+  /** Per-turn AI-generated contextual player action suggestions (0–3 items, public & spoiler-free). */
+  suggested_actions?: string[];
   approved_cues?: PresentationCue[];
   reading_cursor?: ReadingCursor;
   checkpoint_tag?: 'S01' | 'S02' | 'S03' | null;
@@ -304,10 +306,111 @@ export interface CampaignSummary {
   checkpoint_tag?: 'S01' | 'S02' | 'S03' | null;
 }
 
+export type WriterCheckpointId =
+  | 'W01_FIRST_NIGHT'
+  | 'W02_POX_TEMPLE_DAY11'
+  | 'W03_POX_TEMPLE_DAY12_TALK'
+  | 'W04_HUODE_OLD_LIN'
+  | 'W05_CITY_SHOP_INVESTIGATION'
+  | 'W06_DAY15_BANQUET'
+  | 'W07_COURTYARD_DAILY'
+  | 'W08_COURTYARD_WALL_SACHET'
+  | 'W09_INQUIRY_TIGHTENED'
+  | 'W10_DEPARTURE_FERRY_FATE'
+  | 'W11_RECONCILIATION';
+
+export type WriterRelationshipStage =
+  | 'none'
+  | 'offered'
+  | 'considering'
+  | 'agreed'
+  | 'permitted'
+  | 'completed';
+
+export interface WriterSandboxSpec {
+  title?: string;
+  month: number;
+  day: number;
+  time_of_day: string;
+  location: string;
+  location_label: string;
+  visibility: VisibilityMode;
+  identity_known: boolean;
+  relationships: WriterRelationshipStage;
+  milestones: {
+    player_first_sleep?: boolean;
+    recognized_pianpian?: boolean;
+    wall_discovered?: boolean;
+    doduo_onset?: boolean;
+    courtyard_tightened?: boolean;
+    left_estate?: boolean;
+  };
+  opening_premise: string;
+}
+
+export type PromptSegmentKind =
+  | 'system_rules'
+  | 'manual'
+  | 'characters'
+  | 'supplement'
+  | 'lore_excerpt'
+  | 'scene_state'
+  | 'history'
+  | 'player_input';
+
+export interface PromptSegment {
+  id: string;
+  kind: PromptSegmentKind;
+  label: string;
+  role: 'system' | 'user';
+  characters: number;
+  est_tokens: number;
+  text: string;
+  truncated: boolean;
+}
+
+export interface TurnPromptUsage {
+  input_tokens?: number;
+  cached_input_tokens?: number;
+  output_tokens?: number;
+}
+
+export interface TurnRepairAttempt {
+  attempt: number;
+  stage: 'writing' | 'extracting' | 'validating';
+  reason: string;
+  correction?: string;
+  raw_output?: string;
+}
+
+export interface TurnSourceTrace {
+  turn_id: string | null;
+  branch_id?: string;
+  status?: 'generating' | 'completed' | 'failed';
+  context_mode?: 'full_document' | 'segmented';
+  created_at?: string;
+  model_label?: string;
+  sources: Array<{ ref: string; characters: number; truncated: boolean }>;
+  history_omitted: number;
+  total_characters?: number;
+  est_total_tokens?: number;
+  usage?: TurnPromptUsage | null;
+  segments?: PromptSegment[];
+  raw_system?: string;
+  raw_user?: string;
+  writer_raw_output?: string | null;
+  extractor_raw_output?: string | null;
+  assistant_blocks?: Array<{ kind: string; text: string; speaker?: string }>;
+  repair_attempts?: TurnRepairAttempt[];
+  error_message?: string | null;
+}
+
 export interface CreateCampaignRequest {
   opening_mode: 'read_intro' | 'skip_intro';
   title?: string;
   dev_checkpoint_id?: 'S01_GATE' | 'S02_PIANPIAN' | 'S03_WALL' | 'S03_UNKNOWN_VOICE';
+  writer_checkpoint_id?: WriterCheckpointId;
+  custom_sandbox?: WriterSandboxSpec;
 }
 
 export interface HistoryPage {
@@ -363,6 +466,9 @@ export interface PublicModelConfig {
   base_url: string;
   model_id: string;
   extractor_model_id?: string;
+  extractor_provider?: ModelProviderKind;
+  extractor_base_url?: string;
+  has_extractor_api_key?: boolean;
   has_api_key: boolean;
   masked_key_hint: string;
   temperature: number;
@@ -376,6 +482,10 @@ export interface SaveModelConfigInput {
   base_url: string;
   model_id: string;
   extractor_model_id?: string | null;
+  extractor_provider?: ModelProviderKind | null;
+  extractor_base_url?: string | null;
+  extractor_api_key?: string;
+  clear_extractor_api_key?: boolean;
   api_key?: string;
   clear_api_key?: boolean;
   temperature: number;

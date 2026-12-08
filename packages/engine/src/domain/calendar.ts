@@ -5,6 +5,7 @@ import { addStoryDays, addStoryMinutes, compareStoryDates, compareStoryMoments, 
 export { addStoryDays, addStoryMinutes, compareStoryDates, compareStoryMoments, describeStoryMoment, getStoryMoment, storyDate, storyMoment } from "./story-clock.js";
 
 export class InvalidCalendarEvent extends Error {}
+export class MissingLegacyMilestonePrerequisite extends InvalidCalendarEvent {}
 
 export function calendarFor(state: WorldState): CalendarState {
   return state.calendar ?? {
@@ -42,6 +43,22 @@ interface Schedule {
   transit?: readonly [departure: CalendarMilestone, days: number];
 }
 const feb = (day: number, hour: number) => storyMoment(2, day, hour);
+const firstDoduoOnset = feb(16, 0);
+const defaultDoduoOnset = feb(25, 8);
+
+/** Fresh proposals follow the current release. Replaying a saved event preserves its date. */
+export function assertCurrentCalendarEvent(state: WorldState, event: CalendarEvent): void {
+  if (event.type !== "calendar_milestone") return;
+  if (event.milestone === "doduo_onset") {
+    const date = (event.occurred_at ?? getStoryMoment(state)).date;
+    if (compareStoryDates(date, firstDoduoOnset.date) < 0 || compareStoryDates(date, defaultDoduoOnset.date) > 0) {
+      throw new InvalidCalendarEvent("New D0 must fall between lunar 2/16 and 2/25");
+    }
+  }
+  if (event.milestone === "observation_inspected" && state.location !== "observation_ward") {
+    throw new InvalidCalendarEvent("Ward inspection requires the player to be present");
+  }
+}
 
 export function shelterTransferWindowOpen(state: WorldState): boolean {
   return compareStoryMoments(getStoryMoment(state), feb(13, 6)) >= 0;
@@ -68,7 +85,7 @@ const schedule: Partial<Record<CalendarMilestone, Schedule>> = {
   pianpian_initial_exam: { fixed: feb(16, 12), requires: ["pianpian_illness_reported"] },
   pianpian_courtyard_moved: { fixed: feb(18, 9), requires: ["pianpian_initial_exam"] },
   laolintou_notified_of_move: { requires: ["pianpian_courtyard_moved"] },
-  doduo_onset: { fixed: storyMoment(3, 6, 8), requires: ["pianpian_original_action_completed"] },
+  doduo_onset: { fixed: defaultDoduoOnset, requires: ["pianpian_original_action_completed"] },
   physician_reassigned: { offset: [0, 9], requires: ["doduo_onset"] },
   report_sent: { offset: [1, 18], requires: ["doduo_onset"] },
   report_received: { offset: [4, 9], requires: ["report_sent"], transit: ["report_sent", 3] },
@@ -185,6 +202,7 @@ function defaultDate(state: WorldState, calendar: CalendarState, key: CalendarMi
   if (!allowsMilestone(state, calendar, key) || !item || calendar.milestones[key] || (planEvents.has(key) && planPaused(calendar)) ||
       item.requires?.some((required) => !calendar.milestones[required])) return null;
   if (key === "pianpian_illness_reported" && !illnessEstablished(state, calendar)) return null;
+  if (key === "observation_inspected" && state.location !== "observation_ward") return null;
   if (key === "courtyard_crack_blocked" && calendar.wall.site !== "courtyard") return null;
   const start = calendar.milestones.doduo_onset;
   if (item.offset && !start) return null;
@@ -201,7 +219,7 @@ function defaultDate(state: WorldState, calendar: CalendarState, key: CalendarMi
     const occurred = calendar.milestones[requirement]!;
     if (due && compareStoryMoments(due, occurred) < 0) due = occurred;
   }
-  return due;
+  return key === "doduo_onset" && due && compareStoryDates(due.date, defaultDoduoOnset.date) > 0 ? null : due;
 }
 
 function scheduledCandidates(state: WorldState): CalendarDeadline[] {
@@ -236,6 +254,11 @@ export function mayMeetPianpian(state: WorldState): boolean {
   return state.location === "theater" && day === 14;
 }
 
+export function isMainResidenceWall(state: WorldState): boolean {
+  const label = state.scene.location_label;
+  return state.location === "courtyard_outer_wall" && /主府|主院/u.test(label) && !label.includes("偏院");
+}
+
 const labels: Record<StoryLocation, string> = {
   yongding_gate: "永定门外", road: "永定门外的路上", reception_shelter: "永定门外收容场院",
   observation_ward: "痘神庙东偏院", pox_temple: "痘神庙", pox_temple_laundry: "痘神庙晾衣处",
@@ -254,7 +277,8 @@ function move(state: WorldState, calendar: CalendarState, event: Extract<Calenda
   const { location, method } = event;
   const from = state.location;
   const enter = method === "city_admitted" || method === "observation_transfer" || method === "sick_entry" || method === "recovered_entry";
-  if (location === from) throw new InvalidCalendarEvent("Scene must change");
+  const label = event.location_label ?? labels[location];
+  if (location === from && label === state.scene.location_label) throw new InvalidCalendarEvent("Scene must change");
   if (enter) {
     const expected = method === "observation_transfer" ? "observation_ward" : method === "sick_entry" ? "lumberyard" : "city_street";
     if (!outside.has(from) || location !== expected || (method === "observation_transfer" && from !== "yongding_gate")) {
@@ -280,20 +304,14 @@ function move(state: WorldState, calendar: CalendarState, event: Extract<Calenda
     }
   } else if (method === "city_departure") {
     if (outside.has(from) || location !== "outside_beijing") throw new InvalidCalendarEvent("No actual city departure");
-  } else {
-    const canTravel = (outside.has(from) && outside.has(location)) ||
-      (!outside.has(from) && publicStops.has(location)) ||
-      (residence.has(from) && residence.has(location)) ||
-      (from === "observation_ward" && location === "pox_temple_laundry");
-    if (!canTravel) throw new InvalidCalendarEvent("Travel does not establish entry or private permission");
   }
   const disguise = method === "residence_disguise" ||
     (calendar.disguised_residence_visit && residence.has(from) && residence.has(location));
   return {
     ...state, calendar: { ...calendar, disguised_residence_visit: disguise, recognized_pianpian: hasRecognizedPianpian(state) },
     location, gate_queue: false, identity_known: false, visibility: "offstage",
-    cg06_doorway: location === "courtyard" || location === "prince_residence_doorway",
-    scene: { ...state.scene, ...describeStoryMoment(calendar.clock), location_label: labels[location] },
+    cg06_doorway: label === labels[location] && (location === "courtyard" || location === "prince_residence_doorway"),
+    scene: { ...state.scene, ...describeStoryMoment(calendar.clock), location_label: label },
   };
 }
 
@@ -302,7 +320,18 @@ function recordMilestone(state: WorldState, calendar: CalendarState, event: Extr
   const occurred = event.occurred_at ?? calendar.clock;
   if (calendar.milestones[milestone] || compareStoryMoments(occurred, calendar.clock) > 0 ||
       (basis && milestone !== "doduo_onset")) throw new InvalidCalendarEvent("Unexpected calendar event timing");
-  if (!allowsMilestone(state, calendar, milestone)) throw new InvalidCalendarEvent("The event's actual case or location conditions no longer hold");
+  const item = schedule[milestone];
+  const requirements = milestone === "doduo_onset" && basis === "independent_onset" ? [] : item?.requires ?? [];
+  if (requirements.some(key => calendar.milestones[key] && compareStoryMoments(occurred, calendar.milestones[key]!) < 0)) {
+    throw new InvalidCalendarEvent("A confirmed preceding event occurred later");
+  }
+  // The default pacing still pauses around 20:00, but actual first sleep can begin at dusk.
+  const earliest = milestone === "player_first_sleep" ? feb(10, 18) : milestone === "doduo_onset" ? undefined : item?.fixed;
+  if (earliest && compareStoryMoments(occurred, earliest) < 0) {
+    throw new InvalidCalendarEvent("The fixed scene has not begun");
+  }
+  if (!allowsMilestone(state, calendar, milestone)) throw new MissingLegacyMilestonePrerequisite("The event's actual case or location conditions no longer hold");
+  if (planEvents.has(milestone) && planPaused(calendar)) throw new MissingLegacyMilestonePrerequisite("Original action is paused");
   if (milestone === "supplement_sent" && calendar.inquiry &&
       compareStoryMoments(occurred, calendar.inquiry.verified_at) < 0) {
     throw new InvalidCalendarEvent("A supplement cannot precede its verification");
@@ -314,22 +343,13 @@ function recordMilestone(state: WorldState, calendar: CalendarState, event: Extr
       (statement && !alternateStatement)) {
     throw new InvalidCalendarEvent("A changed inquiry needs an actual new statement");
   }
-  if (planEvents.has(milestone) && planPaused(calendar)) throw new InvalidCalendarEvent("Original action is paused");
-  const item = schedule[milestone];
-  const requirements = milestone === "doduo_onset" && basis === "independent_onset" ? [] : item?.requires ?? [];
-  if (requirements.some((key) => !calendar.milestones[key] || compareStoryMoments(occurred, calendar.milestones[key]!) < 0)) {
-    throw new InvalidCalendarEvent("A confirmed preceding event is missing");
-  }
-  // The default pacing still pauses around 20:00, but actual first sleep can begin at dusk.
-  const earliest = milestone === "player_first_sleep" ? feb(10, 18) : item?.fixed;
-  if (earliest && !(milestone === "doduo_onset" && basis === "independent_onset") &&
-      compareStoryMoments(occurred, earliest) < 0) {
-    throw new InvalidCalendarEvent("The fixed scene has not begun");
-  }
   if (milestone === "pianpian_illness_reported" &&
       (!illnessEstablished(state, calendar) || (calendar.milestones.pianpian_cost_taken &&
        compareStoryMoments(occurred, calendar.milestones.pianpian_cost_taken) < 0))) {
     throw new InvalidCalendarEvent("No actual illness to report");
+  }
+  if (requirements.some(key => !calendar.milestones[key])) {
+    throw new MissingLegacyMilestonePrerequisite("A confirmed preceding event is missing");
   }
   if (item?.offset) {
     const start = calendar.milestones.doduo_onset;
@@ -393,18 +413,12 @@ export function reduceCalendarEvent(state: WorldState, event: CalendarEvent): Wo
   if (event.type === "scene_moved") return move(state, calendar, event);
   if (event.type === "sachet_transfer") return transferSachet(state, calendar, event);
   if (event.type === "wall_discovered") {
-    const searched = ["prince_residence", "prince_residence_doorway", "city_street"].includes(state.location)
+    const atMainResidence = ["prince_residence", "prince_residence_doorway", "city_street"].includes(state.location) ||
+      isMainResidenceWall(state);
+    const searched = atMainResidence
       ? "main_residence" : state.location === "courtyard_outer_wall" ? "courtyard" : null;
     if (searched !== calendar.wall.site || calendar.wall.discovered_at) throw new InvalidCalendarEvent("Crack not here or already discovered");
     return { ...state, calendar: { ...calendar, wall: { ...calendar.wall, discovered_at: calendar.clock } } };
-  }
-  if (event.mode === "face_to_face" && state.visibility !== "face_to_face" && !mayMeetPianpian(state) &&
-      !(state.location === "courtyard" && (state.cg06_doorway || calendar.milestones.pianpian_courtyard_moved))) {
-    throw new InvalidCalendarEvent("No established opportunity to meet");
-  }
-  if ((event.mode === "behind_wall" || event.mode === "unknown_voice") &&
-      !["courtyard", "courtyard_outer_wall", "prince_residence_doorway", "observation_ward"].includes(state.location)) {
-    throw new InvalidCalendarEvent("No wall-side conversation established");
   }
   const known = hasRecognizedPianpian(state);
   if (event.mode === "behind_wall" && !known) {
@@ -427,6 +441,7 @@ export function calendarNarrativeContext(state: WorldState) {
   return {
     clock: calendar.clock, established: calendar.milestones, default_candidates: calendarDue(state),
     next_default_candidate: nextCalendarDeadline(state), first_entry: calendar.first_entry,
+    ...(calendar.milestones.doduo_onset ? {} : { doduo_onset_window: { earliest: firstDoduoOnset.date, latest: defaultDoduoOnset.date } }),
     wall: calendar.wall, sachet: calendar.sachet, disguised_residence_visit: calendar.disguised_residence_visit,
     inquiry: calendar.inquiry ?? null, milestone_ids: CalendarMilestoneSchema.options, encounter_opportunity: mayMeetPianpian(state), default_weather: defaultSceneWeather(state), scene_locations: labels,
   };

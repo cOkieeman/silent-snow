@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import { promises as fsp } from 'node:fs';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
+import { Readable } from 'node:stream';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import {
   app,
@@ -26,6 +27,25 @@ import {
   redactSecrets
 } from '../server/diagnosticsCollector.mjs';
 import { fetchAvailableModels } from '../server/modelListFetcher.mjs';
+import {
+  ALLOWED_OVERRIDE_FILES,
+  createOverlayStoryLoader,
+  exportEditableStoryCopy,
+  inspectStoryOverrideStatus,
+  listBookChapters,
+  loadStoryOverrideConfig,
+  readSectionBody,
+  readSupplementRule,
+  readWorldbook,
+  saveStoryOverrideConfig,
+  writeSectionBody,
+  writeStageDirectorNote,
+  writeSupplementRule,
+  writeWorldbook
+} from '../server/storyOverrideLoader.mjs';
+
+// Allow early-spring BGM to start automatically on desktop launch when user hasn't muted audio
+app.commandLine.appendSwitch('autoplay-policy', 'no-user-gesture-required');
 
 // Capture main-process engine warnings/errors (redacted) for playtest diagnostic log exports
 const hostConsoleLogs = [];
@@ -56,7 +76,8 @@ protocol.registerSchemesAsPrivileged([
       standard: true,
       secure: true,
       supportFetchAPI: true,
-      corsEnabled: true
+      corsEnabled: true,
+      stream: true
     }
   }
 ]);
@@ -72,6 +93,7 @@ const dbPath = path.join(dataDir, 'xueluo.sqlite');
 const secretsPath = path.join(dataDir, 'secrets.dpapi.json');
 const legacySecretsPath = path.join(dataDir, 'secrets.json');
 const windowStatePath = path.join(dataDir, 'window-state.json');
+const storyOverridePath = path.join(dataDir, 'story-override.json');
 
 // One-time seamless migration when switching from dev `.cmd` launch to packaged `.exe` on this PC
 if (app.isPackaged && !fs.existsSync(dbPath)) {
@@ -92,10 +114,17 @@ if (app.isPackaged && !fs.existsSync(dbPath)) {
   }
 }
 const storyRoot = app.isPackaged
-  ? path.join(process.resourcesPath, '哀鸿·雪落无声_v20.0')
-  : path.join(repoRoot, '哀鸿·雪落无声_v20.0');
+  ? (fs.existsSync(path.join(process.resourcesPath, 'story-v22-8'))
+      ? path.join(process.resourcesPath, 'story-v22-8')
+      : fs.existsSync(path.join(process.resourcesPath, '哀鸿·雪落无声_v22.8'))
+        ? path.join(process.resourcesPath, '哀鸿·雪落无声_v22.8')
+        : path.join(process.resourcesPath, 'story-v22'))
+  : path.join(repoRoot, '哀鸿·雪落无声_v22.8');
 const engineBundlePath = path.join(frontendRoot, 'dist-electron', 'engine.mjs');
 const distRoot = path.join(frontendRoot, 'dist');
+const defaultWorldbookPath = fs.existsSync(path.join(distRoot, 'default-worldbook.json'))
+  ? path.join(distRoot, 'default-worldbook.json')
+  : path.join(frontendRoot, 'public', 'default-worldbook.json');
 const appIconPath = path.join(__dirname, 'icon.png');
 
 const ALLOWED_RPC_METHODS = new Set([
@@ -104,6 +133,9 @@ const ALLOWED_RPC_METHODS = new Set([
   'renameCampaign',
   'deleteCampaign',
   'createCheckpointCampaign',
+  'createCustomCheckpointCampaign',
+  'listWriterCheckpoints',
+  'getLastTurnTrace',
   'getPlayerState',
   'getHistory',
   'getTurn',
@@ -245,7 +277,11 @@ class DesktopSecretStore {
 
   seal(plain) {
     if (safeStorage.isEncryptionAvailable()) {
-      return { enc: 'dpapi', v: safeStorage.encryptString(plain).toString('base64') };
+      try {
+        return { enc: 'dpapi', v: safeStorage.encryptString(plain).toString('base64') };
+      } catch {
+        // Fall back to plain file storage if OS Keychain rejects unsigned access
+      }
     }
     return { enc: 'plain', v: plain };
   }
@@ -326,8 +362,65 @@ function createReadOnlyStoryLoader(root) {
 let sqliteDriver = null;
 let secretStoreInstance = null;
 let runtime = null;
+let engineModCache = null;
+let storyOverrideConfig = null;
+let storyFolderWatcher = null;
+let storyWatchDebounce = null;
 let mainWindow = null;
 const activeSubscriptions = new Map();
+
+function stopStoryFolderWatcher() {
+  if (storyWatchDebounce) {
+    clearTimeout(storyWatchDebounce);
+    storyWatchDebounce = null;
+  }
+  if (storyFolderWatcher) {
+    try {
+      storyFolderWatcher.close();
+    } catch {
+      // ignore watcher close error
+    }
+    storyFolderWatcher = null;
+  }
+}
+
+function syncStoryFolderWatcher() {
+  stopStoryFolderWatcher();
+  const cfg = getStoryOverrideConfig();
+  if (!cfg.enabled || cfg.mode !== 'folder' || !cfg.folderPath || !fs.existsSync(cfg.folderPath)) {
+    return;
+  }
+  try {
+    storyFolderWatcher = fs.watch(cfg.folderPath, (_eventType, filename) => {
+      if (filename && !/\.md$/i.test(String(filename))) return;
+      if (storyWatchDebounce) clearTimeout(storyWatchDebounce);
+      storyWatchDebounce = setTimeout(async () => {
+        try {
+          await ensureRuntime(true);
+          const status = await inspectStoryOverrideStatus(storyRoot, getStoryOverrideConfig());
+          if (mainWindow && !mainWindow.isDestroyed()) {
+            mainWindow.webContents.send('xueluo:story-override:changed', {
+              reason: 'file_saved',
+              filename: filename ? String(filename) : null,
+              status
+            });
+          }
+        } catch (err) {
+          console.warn('[xueluo-desktop] auto hot-reload failed:', err?.message || err);
+        }
+      }, 350);
+    });
+  } catch (err) {
+    console.warn('[xueluo-desktop] folder watch unavailable:', err?.message || err);
+  }
+}
+
+function getStoryOverrideConfig() {
+  if (!storyOverrideConfig) {
+    storyOverrideConfig = loadStoryOverrideConfig(storyOverridePath);
+  }
+  return storyOverrideConfig;
+}
 
 function getSecretStore() {
   if (!secretStoreInstance) {
@@ -336,18 +429,22 @@ function getSecretStore() {
   return secretStoreInstance;
 }
 
-async function ensureRuntime() {
-  if (runtime) return runtime;
+async function ensureRuntime(forceRebuild = false) {
+  if (runtime && !forceRebuild) return runtime;
   if (!fs.existsSync(engineBundlePath)) {
     throw new Error('Engine bundle missing. Run `npm run build:engine` first.');
   }
-  const mod = await import(pathToFileURL(engineBundlePath).href);
-  sqliteDriver = new ElectronSqliteDriver(dbPath);
-  runtime = await mod.createDevelopmentGameRuntime({
+  if (!engineModCache) {
+    engineModCache = await import(pathToFileURL(engineBundlePath).href);
+  }
+  if (!sqliteDriver) {
+    sqliteDriver = new ElectronSqliteDriver(dbPath);
+  }
+  runtime = await engineModCache.createDevelopmentGameRuntime({
     sqlite: sqliteDriver,
     http: nativeHttpTransport,
     secrets: getSecretStore(),
-    storySource: createReadOnlyStoryLoader(storyRoot)
+    storySource: createOverlayStoryLoader(storyRoot, getStoryOverrideConfig, defaultWorldbookPath)
   });
 
   // Auto-activate default built-in experience model on first launch when no API key is saved yet
@@ -369,7 +466,8 @@ async function ensureRuntime() {
 function getWinState(win) {
   return {
     maximized: win.isMaximized(),
-    alwaysOnTop: win.isAlwaysOnTop()
+    alwaysOnTop: win.isAlwaysOnTop(),
+    fullScreen: win.isFullScreen()
   };
 }
 
@@ -431,8 +529,52 @@ function saveWindowBounds(win) {
   }
 }
 
+function buildMacApplicationMenu() {
+  return Menu.buildFromTemplate([
+    {
+      label: '雪落无声',
+      submenu: [
+        { label: '关于《哀鸿 · 雪落无声》', role: 'about' },
+        { type: 'separator' },
+        { label: '隐藏 雪落无声', role: 'hide' },
+        { label: '隐藏其他', role: 'hideOthers' },
+        { label: '全部显示', role: 'unhide' },
+        { type: 'separator' },
+        { label: '退出 雪落无声', role: 'quit' }
+      ]
+    },
+    {
+      label: '编辑',
+      submenu: [
+        { label: '撤销', role: 'undo' },
+        { label: '重做', role: 'redo' },
+        { type: 'separator' },
+        { label: '剪切', role: 'cut' },
+        { label: '复制', role: 'copy' },
+        { label: '粘贴', role: 'paste' },
+        { label: '全选', role: 'selectAll' }
+      ]
+    },
+    {
+      label: '窗口',
+      submenu: [
+        { label: '最小化', role: 'minimize' },
+        { label: '缩放', role: 'zoom' },
+        { type: 'separator' },
+        { label: '前置全部窗口', role: 'front' }
+      ]
+    }
+  ]);
+}
+
 function createMainWindow() {
-  Menu.setApplicationMenu(null);
+  const isMac = process.platform === 'darwin';
+  if (isMac) {
+    // macOS requires Edit menu roles so Cmd+C / Cmd+V / Cmd+A / Cmd+Q work inside inputs
+    Menu.setApplicationMenu(buildMacApplicationMenu());
+  } else {
+    Menu.setApplicationMenu(null);
+  }
 
   const savedBounds = loadSavedWindowBounds();
   const hasPosition = typeof savedBounds.x === 'number' && typeof savedBounds.y === 'number';
@@ -446,9 +588,16 @@ function createMainWindow() {
     minHeight: 660,
     title: '哀鸿 · 雪落无声',
     icon: fs.existsSync(appIconPath) ? appIconPath : undefined,
-    frame: false,
-    backgroundColor: '#15231B',
-    autoHideMenuBar: true,
+    ...(isMac
+      ? {
+          titleBarStyle: 'hiddenInset',
+          trafficLightPosition: { x: 14, y: 14 }
+        }
+      : {
+          frame: false,
+          autoHideMenuBar: true
+        }),
+    backgroundColor: '#111A15',
     show: false,
     center: !hasPosition,
     webPreferences: {
@@ -471,6 +620,15 @@ function createMainWindow() {
   win.on('resize', scheduleBoundsSave);
   win.on('move', scheduleBoundsSave);
   win.on('close', () => saveWindowBounds(win));
+  win.on('closed', () => {
+    if (saveBoundsTimer) {
+      clearTimeout(saveBoundsTimer);
+      saveBoundsTimer = null;
+    }
+    if (mainWindow === win) {
+      mainWindow = null;
+    }
+  });
 
   // Clean Chinese native right-click context menu for reader selection & text inputs
   win.webContents.on('context-menu', (_event, params) => {
@@ -526,6 +684,8 @@ function createMainWindow() {
 
   win.on('maximize', () => broadcastWinState(win));
   win.on('unmaximize', () => broadcastWinState(win));
+  win.on('enter-full-screen', () => broadcastWinState(win));
+  win.on('leave-full-screen', () => broadcastWinState(win));
   win.on('always-on-top-changed', () => broadcastWinState(win));
 
   win.webContents.setWindowOpenHandler(({ url }) => {
@@ -769,6 +929,203 @@ ipcMain.handle('xueluo:fs:open-data-folder', async () => {
   return { ok: true, path: dataDir };
 });
 
+// Writer Workbench: non-destructive story override & hot-reload IPC handlers
+ipcMain.handle('xueluo:story-override:status', async () => {
+  return inspectStoryOverrideStatus(storyRoot, getStoryOverrideConfig());
+});
+
+ipcMain.handle('xueluo:story-override:pick-folder', async () => {
+  if (!mainWindow) return { canceled: true };
+  const result = await dialog.showOpenDialog(mainWindow, {
+    title: '选择本地编剧模组目录（含 00_开团与主持手册.md / 01_人物.md 等）',
+    properties: ['openDirectory']
+  });
+  if (result.canceled || !result.filePaths?.[0]) {
+    return { canceled: true };
+  }
+  const folderPath = result.filePaths[0];
+  storyOverrideConfig = {
+    enabled: true,
+    mode: 'folder',
+    folderPath,
+    files: {},
+    updatedAt: new Date().toISOString()
+  };
+  await saveStoryOverrideConfig(storyOverridePath, storyOverrideConfig);
+  await ensureRuntime(true);
+  syncStoryFolderWatcher();
+  const status = await inspectStoryOverrideStatus(storyRoot, storyOverrideConfig);
+  return { canceled: false, status };
+});
+
+ipcMain.handle('xueluo:story-override:export-starter', async () => {
+  if (!mainWindow) return { canceled: true };
+  const result = await dialog.showOpenDialog(mainWindow, {
+    title: '选择一个空文件夹，自动导出可编辑的官方文稿副本并挂载',
+    properties: ['openDirectory', 'createDirectory']
+  });
+  if (result.canceled || !result.filePaths?.[0]) {
+    return { canceled: true };
+  }
+  const folderPath = result.filePaths[0];
+  const exported = await exportEditableStoryCopy(
+    storyRoot,
+    folderPath,
+    getStoryOverrideConfig(),
+    defaultWorldbookPath
+  );
+  storyOverrideConfig = {
+    enabled: true,
+    mode: 'folder',
+    folderPath,
+    files: {},
+    updatedAt: new Date().toISOString()
+  };
+  await saveStoryOverrideConfig(storyOverridePath, storyOverrideConfig);
+  await ensureRuntime(true);
+  syncStoryFolderWatcher();
+  await shell.openPath(folderPath);
+  const status = await inspectStoryOverrideStatus(storyRoot, storyOverrideConfig);
+  return { canceled: false, exported, status };
+});
+
+ipcMain.handle('xueluo:story-override:open-folder', async () => {
+  const cfg = getStoryOverrideConfig();
+  if (cfg.enabled && cfg.mode === 'folder' && cfg.folderPath && fs.existsSync(cfg.folderPath)) {
+    await shell.openPath(cfg.folderPath);
+    return { ok: true, path: cfg.folderPath };
+  }
+  return { ok: false, message: '尚未挂载本地文稿目录' };
+});
+
+ipcMain.handle('xueluo:story-override:read-supplement', async () => {
+  const text = await readSupplementRule(storyRoot, getStoryOverrideConfig());
+  return { ok: true, text };
+});
+
+ipcMain.handle('xueluo:story-override:save-supplement', async (_event, text) => {
+  storyOverrideConfig = await writeSupplementRule(
+    storyOverridePath,
+    getStoryOverrideConfig(),
+    String(text ?? '')
+  );
+  await ensureRuntime(true);
+  syncStoryFolderWatcher();
+  return inspectStoryOverrideStatus(storyRoot, storyOverrideConfig);
+});
+
+ipcMain.handle('xueluo:story-override:read-section', async (_event, fileName, target) => {
+  return readSectionBody(storyRoot, getStoryOverrideConfig(), String(fileName), String(target));
+});
+
+ipcMain.handle('xueluo:story-override:list-chapters', async (_event, fileName) => {
+  return listBookChapters(storyRoot, getStoryOverrideConfig(), String(fileName));
+});
+
+ipcMain.handle('xueluo:story-override:read-worldbook', async () => {
+  return readWorldbook(storyRoot, getStoryOverrideConfig(), defaultWorldbookPath);
+});
+
+ipcMain.handle('xueluo:story-override:save-worldbook', async (_event, doc) => {
+  storyOverrideConfig = await writeWorldbook(
+    storyRoot,
+    storyOverridePath,
+    getStoryOverrideConfig(),
+    doc
+  );
+  await ensureRuntime(true);
+  syncStoryFolderWatcher();
+  return inspectStoryOverrideStatus(storyRoot, storyOverrideConfig);
+});
+
+ipcMain.handle('xueluo:story-override:save-section', async (_event, fileName, target, newBody) => {
+  storyOverrideConfig = await writeSectionBody(
+    storyRoot,
+    storyOverridePath,
+    getStoryOverrideConfig(),
+    String(fileName),
+    String(target),
+    String(newBody ?? '')
+  );
+  await ensureRuntime(true);
+  syncStoryFolderWatcher();
+  return inspectStoryOverrideStatus(storyRoot, storyOverrideConfig);
+});
+
+ipcMain.handle('xueluo:story-override:save-director-note', async (_event, fileName, target, noteText) => {
+  storyOverrideConfig = await writeStageDirectorNote(
+    storyRoot,
+    storyOverridePath,
+    getStoryOverrideConfig(),
+    String(fileName),
+    String(target),
+    String(noteText ?? '')
+  );
+  await ensureRuntime(true);
+  syncStoryFolderWatcher();
+  return inspectStoryOverrideStatus(storyRoot, storyOverrideConfig);
+});
+
+ipcMain.handle('xueluo:story-override:set-folder', async (_event, folderPath) => {
+  if (typeof folderPath !== 'string' || !folderPath.trim() || !fs.existsSync(folderPath.trim())) {
+    throw new Error('所选目录不存在或无法访问');
+  }
+  storyOverrideConfig = {
+    enabled: true,
+    mode: 'folder',
+    folderPath: folderPath.trim(),
+    files: {},
+    updatedAt: new Date().toISOString()
+  };
+  await saveStoryOverrideConfig(storyOverridePath, storyOverrideConfig);
+  await ensureRuntime(true);
+  syncStoryFolderWatcher();
+  return inspectStoryOverrideStatus(storyRoot, storyOverrideConfig);
+});
+
+ipcMain.handle('xueluo:story-override:set-files', async (_event, filesMap) => {
+  const cur = getStoryOverrideConfig();
+  const nextFiles = cur.mode === 'files' && cur.files ? { ...cur.files } : {};
+  if (filesMap && typeof filesMap === 'object') {
+    for (const [name, content] of Object.entries(filesMap)) {
+      if (ALLOWED_OVERRIDE_FILES.has(name) && typeof content === 'string') {
+        nextFiles[name] = content;
+      }
+    }
+  }
+  storyOverrideConfig = {
+    enabled: Object.keys(nextFiles).length > 0,
+    mode: Object.keys(nextFiles).length > 0 ? 'files' : 'builtin',
+    folderPath: null,
+    files: nextFiles,
+    updatedAt: new Date().toISOString()
+  };
+  await saveStoryOverrideConfig(storyOverridePath, storyOverrideConfig);
+  await ensureRuntime(true);
+  return inspectStoryOverrideStatus(storyRoot, storyOverrideConfig);
+});
+
+ipcMain.handle('xueluo:story-override:reload', async () => {
+  storyOverrideConfig = loadStoryOverrideConfig(storyOverridePath);
+  await ensureRuntime(true);
+  syncStoryFolderWatcher();
+  return inspectStoryOverrideStatus(storyRoot, storyOverrideConfig);
+});
+
+ipcMain.handle('xueluo:story-override:clear', async () => {
+  storyOverrideConfig = {
+    enabled: false,
+    mode: 'builtin',
+    folderPath: null,
+    files: {},
+    updatedAt: new Date().toISOString()
+  };
+  await saveStoryOverrideConfig(storyOverridePath, storyOverrideConfig);
+  await ensureRuntime(true);
+  syncStoryFolderWatcher();
+  return inspectStoryOverrideStatus(storyRoot, storyOverrideConfig);
+});
+
 const singleLock = app.requestSingleInstanceLock();
 if (!singleLock) {
   app.quit();
@@ -782,6 +1139,15 @@ if (!singleLock) {
 
   app.whenReady().then(async () => {
     console.log('[xueluo-desktop] app ready, registering app:// protocol');
+    const AUDIO_MIME = {
+      '.ogg': 'audio/ogg',
+      '.mp3': 'audio/mpeg',
+      '.wav': 'audio/wav',
+      '.m4a': 'audio/mp4',
+      '.flac': 'audio/flac',
+      '.webm': 'audio/webm'
+    };
+
     protocol.handle('app', (request) => {
       const url = new URL(request.url);
       let rel = decodeURIComponent(url.pathname).replace(/^\/+/, '');
@@ -791,23 +1157,84 @@ if (!singleLock) {
         target.startsWith(path.resolve(distRoot) + path.sep) || target === path.resolve(distRoot)
           ? target
           : path.join(distRoot, 'index.html');
+
+      const ext = path.extname(safeTarget).toLowerCase();
+      const contentType = AUDIO_MIME[ext];
+      if (contentType && fs.existsSync(safeTarget)) {
+        const total = fs.statSync(safeTarget).size;
+        const rangeHeader = request.headers.get('range');
+        if (rangeHeader && total > 0) {
+          const match = /bytes=(\d*)-(\d*)/.exec(rangeHeader);
+          const start = match && match[1] ? Number.parseInt(match[1], 10) : 0;
+          const end =
+            match && match[2] ? Math.min(Number.parseInt(match[2], 10), total - 1) : total - 1;
+          const clampedStart = Math.max(0, Math.min(start, total - 1));
+          const clampedEnd = Math.max(clampedStart, Math.min(end, total - 1));
+          const chunkSize = clampedEnd - clampedStart + 1;
+          const stream = Readable.toWeb(
+            fs.createReadStream(safeTarget, { start: clampedStart, end: clampedEnd })
+          );
+          return new Response(stream, {
+            status: 206,
+            headers: {
+              'Content-Type': contentType,
+              'Content-Length': String(chunkSize),
+              'Content-Range': `bytes ${clampedStart}-${clampedEnd}/${total}`,
+              'Accept-Ranges': 'bytes'
+            }
+          });
+        }
+        const stream = Readable.toWeb(fs.createReadStream(safeTarget));
+        return new Response(stream, {
+          status: 200,
+          headers: {
+            'Content-Type': contentType,
+            'Content-Length': String(total),
+            'Accept-Ranges': 'bytes'
+          }
+        });
+      }
+
       return net.fetch(pathToFileURL(safeTarget).toString());
     });
 
     await ensureRuntime()
-      .then(() => console.log('[xueluo-desktop] Codex local SQLite engine ready:', dbPath))
+      .then(() => {
+        syncStoryFolderWatcher();
+        console.log('[xueluo-desktop] Codex local SQLite engine ready:', dbPath);
+      })
       .catch((err) => {
         console.error('[xueluo-desktop] runtime init warning:', err);
       });
     createMainWindow();
   });
 
-  app.on('window-all-closed', () => {
+  app.on('activate', () => {
+    if (BrowserWindow.getAllWindows().length === 0) {
+      createMainWindow();
+    } else if (mainWindow && !mainWindow.isDestroyed()) {
+      mainWindow.show();
+      mainWindow.focus();
+    }
+  });
+
+  app.on('before-quit', () => {
+    stopStoryFolderWatcher();
     for (const unsub of activeSubscriptions.values()) unsub();
     activeSubscriptions.clear();
+    runtime = null;
     sqliteDriver?.close();
     sqliteDriver = null;
+  });
+
+  app.on('window-all-closed', () => {
+    stopStoryFolderWatcher();
+    for (const unsub of activeSubscriptions.values()) unsub();
+    activeSubscriptions.clear();
     if (process.platform !== 'darwin') {
+      runtime = null;
+      sqliteDriver?.close();
+      sqliteDriver = null;
       app.quit();
     }
   });

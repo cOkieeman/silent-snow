@@ -15,17 +15,31 @@ export function openingState(): WorldState {
 
 const add = (values: string[], value: string) => values.includes(value) ? values : [...values, value];
 
+function clearStage(state: WorldState): WorldState {
+  if (state.active_stage === undefined) return state;
+  const { active_stage: _cleared, ...rest } = state;
+  return rest;
+}
+
 export function reduceEvent(state: WorldState, event: WorldEvent): WorldState {
   switch (event.type) {
     case "pianpian_health_observed": case "pianpian_left_estate": case "pianpian_departed": case "zhiyou_died":
     case "duoduo_outcome_known": case "ending_opportunity": case "reconciliation_spoken": case "fate_resolved":
-    case "ending_announced": case "ending_phase_changed":
-      return reduceEnding(state, event);
+    case "ending_announced": case "ending_phase_changed": {
+      const next = reduceEnding(state, event);
+      return next.visibility !== "face_to_face" || !next.identity_known ||
+        next.scene.location_label !== state.scene.location_label ? clearStage(next) : next;
+    }
     case "calendar_milestone":
     case "inquiry_verified":
     case "story_time_advanced":
+      return reduceCalendarEvent(state, event);
     case "scene_moved":
-    case "scene_contact":
+      return clearStage(reduceCalendarEvent(state, event));
+    case "scene_contact": {
+      const next = reduceCalendarEvent(state, event);
+      return next.visibility === "face_to_face" && next.identity_known ? next : clearStage(next);
+    }
     case "wall_discovered":
     case "sachet_transfer":
       return reduceCalendarEvent(state, event);
@@ -55,6 +69,8 @@ export function reduceEvent(state: WorldState, event: WorldEvent): WorldState {
       ...state, inventory: event.action === "received" ? add(state.inventory, event.item) : state.inventory.filter((item) => item !== event.item),
     };
     case "tutorial_used": return { ...state, gate_tutorial_used: true };
+    case "stage_expression_set": return state.visibility === "face_to_face" && state.identity_known
+      ? { ...state, active_stage: event.asset_id } : state;
     case "response_point_set": return { ...state, response_point: event.response_point };
   }
 }

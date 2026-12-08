@@ -1,17 +1,26 @@
 # Dependencies & build artifacts
 node_modules/
-coverage/
-dist/
-dist-electron/
-dist-android/
-release/
-android/
+/coverage/
+/dist/
+/frontend/dist/
+/dist-electron/
+/frontend/dist-electron/
+/dist-android/
+/frontend/dist-android/
+/release/
+/frontend/release/
+/android/
+/frontend/android/
+/ios/
+/frontend/ios/
 .vite/
 *.tsbuildinfo
 
 # Local saves, SQLite databases & secrets (NEVER commit)
-.local-data/
-.android-release/
+/.local-data/
+/frontend/.local-data/
+/.android-release/
+/frontend/.android-release/
 *.jks
 *.keystore
 keystore.properties
@@ -25,11 +34,19 @@ keystore.properties
 secrets.json
 secrets.dpapi.json
 
+# Scratch workspace files (NEVER commit)
+/.codex-attachments/
+/outputs/
+*.lnk
+
 # Packaged binaries & archives
 *.exe
 *.apk
 *.aab
+*.ipa
+*.dmg
 *.zip
+*.xcarchive/
 
 # OS & Python cache
 .DS_Store

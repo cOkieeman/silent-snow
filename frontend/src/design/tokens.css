@@ -53,6 +53,7 @@
 
   --hairline: rgba(28, 43, 34, 0.09);
   --hairline-strong: rgba(28, 43, 34, 0.16);
+  --paper-grain-opacity: 0.038;
 
   /* Elevation (declare ONCE per surface — never harsh border + wide shadow ghost card) */
   --shadow-mac-sm: 0 1px 2px rgba(19, 32, 24, 0.05), 0 4px 12px rgba(19, 32, 24, 0.04);
@@ -68,11 +69,24 @@
   /* Motion */
   --ease-mac: cubic-bezier(0.22, 1, 0.36, 1);
   --ease-fade: cubic-bezier(0.25, 0.1, 0.25, 1);
+  --dur-tap: 110ms;
   --dur-fast: 150ms;
   --dur-base: 240ms;
   --dur-slow: 360ms;
+  --dur-cg: 460ms;
 
-  /* Typography runtime prefs (overridable from 小笺 settings) */
+  /* Unified surface z-index hierarchy (stage < reader < hud < drawer < sheet < dialog < cg < toast) */
+  --z-stage: 1;
+  --z-reader: 10;
+  --z-hud: 30;
+  --z-drawer: 60;
+  --z-sheet: 75;
+  --z-dialog: 95;
+  --z-cg: 120;
+  --z-toast: 150;
+
+  /* Typography & UI scale runtime prefs (overridable from 小笺 settings) */
+  --ui-scale: 1;
   --reader-font-size: 17.5px;
   --reader-line-height: 1.88;
   --reader-measure: 660px;
@@ -125,6 +139,7 @@
 
   --hairline: rgba(235, 227, 212, 0.09);
   --hairline-strong: rgba(235, 227, 212, 0.17);
+  --paper-grain-opacity: 0.048;
 
   --shadow-mac-sm: 0 1px 2px rgba(0, 0, 0, 0.25), 0 4px 14px rgba(0, 0, 0, 0.20);
   --shadow-mac-md: 0 10px 30px rgba(0, 0, 0, 0.36);

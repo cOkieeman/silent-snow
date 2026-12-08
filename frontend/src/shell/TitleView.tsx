@@ -1,16 +1,20 @@
+import * as Dialog from '@radix-ui/react-dialog';
+import { AnimatePresence, motion } from 'motion/react';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { createPortal } from 'react-dom';
 import { getCachedAsset } from '../contracts/assetManifest';
+import { ConfirmDialog } from '../design/ConfirmDialog';
 import {
   IconBookOpen,
   IconCheck,
   IconClose,
   IconEdit,
   IconKey,
-  IconScroll,
   IconTrash
 } from '../design/icons';
+import { backdropVariants, sheetUpVariants, useRestoreFocus } from '../design/motion';
 import { triggerHaptic } from '../platform/bridge';
+import { audioEngine } from '../presentation/audioEngine';
+import { resolveFallbackBgId } from '../presentation/CharacterStage';
 import { SnowCanvas } from '../presentation/SnowCanvas';
 import type { GameSessionController } from '../session/useGameSession';
 import './shell.css';
@@ -60,9 +64,13 @@ export function TitleView({ session, active = true }: TitleViewProps) {
 
   const renameInputRef = useRef<HTMLInputElement | null>(null);
   const [savesOpen, setSavesOpen] = useState(false);
+  const { handleCloseAutoFocus: handleSavesCloseFocus } = useRestoreFocus(savesOpen);
   const [renamingId, setRenamingId] = useState<string | null>(null);
   const [renameDraft, setRenameDraft] = useState('');
-  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+  const [pendingDeleteCampaign, setPendingDeleteCampaign] = useState<{
+    id: string;
+    title: string;
+  } | null>(null);
 
   useEffect(() => {
     if (renamingId) {
@@ -70,15 +78,6 @@ export function TitleView({ session, active = true }: TitleViewProps) {
       renameInputRef.current?.select();
     }
   }, [renamingId]);
-
-  useEffect(() => {
-    if (!savesOpen) return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setSavesOpen(false);
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [savesOpen]);
 
   const heroArt = getCachedAsset(manifest, 'cg_01');
   const needsModelSetup =
@@ -91,8 +90,6 @@ export function TitleView({ session, active = true }: TitleViewProps) {
     return [...filtered].sort((a, b) => (b.updated_at || '').localeCompare(a.updated_at || ''));
   }, [campaigns, prefs.developerMode]);
 
-  const recentDesktopSaves = visibleCampaigns.slice(0, 2);
-
   const submitRename = async (campaignId: string) => {
     const clean = renameDraft.trim();
     if (!clean) return;
@@ -103,12 +100,13 @@ export function TitleView({ session, active = true }: TitleViewProps) {
     }
   };
 
-  const confirmDelete = async (campaignId: string) => {
+  const confirmDelete = async (campaignId: string): Promise<boolean> => {
     const ok = await deleteCampaign(campaignId);
     if (ok) {
-      setConfirmDeleteId(null);
+      setPendingDeleteCampaign(null);
       triggerHaptic('warning');
     }
+    return ok;
   };
 
   const handlePrimaryPlay = () => {
@@ -122,14 +120,11 @@ export function TitleView({ session, active = true }: TitleViewProps) {
     }
   };
 
-  const primaryLabel = snapshot
-    ? '续写旧卷'
-    : visibleCampaigns.length > 0
-      ? '续写旧卷'
-      : '启卷入京';
+  const primaryLabel =
+    snapshot || visibleCampaigns.length > 0 ? '继续游戏' : '开始游戏';
 
   const activeProgressText = snapshot
-    ? `${snapshot.scene.location_label} · ${snapshot.scene.lunar_date} · ${snapshot.scene.time_of_day}`
+    ? `${snapshot.scene.location_label} · ${snapshot.scene.lunar_date} ${snapshot.scene.time_of_day}`
     : visibleCampaigns[0]
       ? `${visibleCampaigns[0].scene.location_label} · ${visibleCampaigns[0].scene.lunar_date}`
       : null;
@@ -140,7 +135,7 @@ export function TitleView({ session, active = true }: TitleViewProps) {
       <div className="title-cover-bg" aria-hidden="true">
         {heroArt && <img src={heroArt.url} alt="" className="title-cover-art" draggable={false} />}
         <div className="title-cover-vignette" />
-        <SnowCanvas intensity="light" disabled={prefs.reducedMotion || !active} />
+        <SnowCanvas intensity="light" disabled={session.effectiveReducedMotion || !active} />
       </div>
 
       {/* Classical four-corner mounting hairline */}
@@ -151,175 +146,145 @@ export function TitleView({ session, active = true }: TitleViewProps) {
         <span className="hui-corner hui-corner-br" />
       </div>
 
-      {/* Main foreground layout (Left editorial column on PC; vertical plaque top-left + bottom dock on Mobile) */}
+      {/* Main foreground layout (Fullscreen classic game title menu on PC; vertical plaque + sleek menu on Mobile) */}
       <div className="title-cover-content">
-        <header className="title-cover-brand">
-          <div className="title-brand-seal-line">
-            <span className="cinnabar-seal-mark" aria-hidden="true">
-              <span>哀</span>
-              <span>鸿</span>
-            </span>
-            <span className="title-era-text">顺治六年 · 早春北京</span>
+        <header className="title-cover-brand title-brand-editorial">
+          <span className="title-vertical-era">顺治六年 · 早春北京</span>
+          <div className="title-brand-text-col">
+            <h1 className="title-cover-heading">雪落无声</h1>
+            <p className="title-cover-epigraph">永定门外暮寒，一卷旧稿，四年别离。</p>
           </div>
-
-          <h1 className="title-cover-heading">雪落无声</h1>
-          <p className="title-cover-epigraph">永定门外暮寒，一卷旧稿，四年别离。</p>
         </header>
 
-        <div className="title-cover-actions-area">
-          {activeProgressText && (
-            <div className="title-resume-whisper tabular">
-              <span className="title-resume-dot" aria-hidden="true" />
-              <span>{activeProgressText}</span>
-            </div>
-          )}
+        <nav className="title-game-menu" aria-label="主菜单">
+          <button
+            type="button"
+            className="title-game-primary-btn"
+            disabled={busy}
+            onClick={handlePrimaryPlay}
+          >
+            <strong>{primaryLabel}</strong>
+            {activeProgressText && (
+              <span className="tabular">上次进度：{activeProgressText}</span>
+            )}
+          </button>
 
-          <div className="title-cta-primary-row">
-            <button
-              type="button"
-              className="btn btn-brass title-primary-cta"
-              disabled={busy}
-              onClick={handlePrimaryPlay}
-            >
-              <IconBookOpen size={16} />
-              <span>{primaryLabel}</span>
-            </button>
+          <button
+            type="button"
+            className="title-game-link"
+            disabled={busy}
+            onClick={() => {
+              triggerHaptic('light');
+              void startNewCampaign({ opening_mode: 'read_intro' });
+            }}
+          >
+            <span>开始新游戏</span>
+          </button>
 
-            <button
-              type="button"
-              className="title-btn-dark-ghost"
-              disabled={busy}
-              onClick={() => {
-                triggerHaptic('light');
-                void startNewCampaign({ opening_mode: 'read_intro' });
-              }}
-            >
-              开始新局
-            </button>
+          <button
+            type="button"
+            className="title-game-link"
+            onClick={() => {
+              triggerHaptic('light');
+              setSavesOpen(true);
+            }}
+          >
+            <span>
+              读取存档{visibleCampaigns.length > 0 ? `（${visibleCampaigns.length}）` : ''}
+            </span>
+          </button>
 
-            <button
-              type="button"
-              className="title-btn-dark-ghost title-skip-desktop"
-              disabled={busy}
-              onClick={() => {
-                triggerHaptic('light');
-                void startNewCampaign({ opening_mode: 'skip_intro', dev_checkpoint_id: 'S01_GATE' });
-              }}
-            >
-              跳过导语
-            </button>
+          <button
+            type="button"
+            className="title-game-link"
+            onClick={() => {
+              triggerHaptic('light');
+              setSection('archive');
+            }}
+          >
+            <span>画廊与回顾</span>
+          </button>
 
-            <button
-              type="button"
-              className="title-btn-dark-ghost title-saves-trigger"
-              onClick={() => {
-                triggerHaptic('light');
-                setSavesOpen(true);
-              }}
-            >
-              <IconScroll size={15} />
-              <span>
-                择卷读档{visibleCampaigns.length > 0 ? `（${visibleCampaigns.length}）` : ''}
-              </span>
-            </button>
-          </div>
+          <button
+            type="button"
+            className="title-game-link"
+            onClick={() => {
+              triggerHaptic('light');
+              setSection('settings');
+            }}
+          >
+            <span>设置</span>
+          </button>
 
-          {needsModelSetup && (
+          {needsModelSetup && !session.builtinModel.available && (
             <button
               type="button"
               className="title-api-hint-btn"
+              style={{ marginTop: 8 }}
               onClick={() => setSection('settings')}
             >
               <IconKey size={14} />
-              <span>尚未配置模型 · 前往填写 API</span>
+              <span>尚未配置 AI 线路 · 前往设置</span>
             </button>
           )}
-
-          {/* PC-only discreet recent saves dock (keeps full-bleed composition unbroken) */}
-          {recentDesktopSaves.length > 0 && (
-            <div className="title-desktop-saves" aria-label="近期手卷">
-              <div className="title-desktop-saves-head">
-                <span>近期手卷</span>
-                <button
-                  type="button"
-                  className="title-desktop-more-btn"
-                  onClick={() => setSavesOpen(true)}
-                >
-                  全部 {visibleCampaigns.length} 份{prefs.developerMode ? ' · 调试入口' : ''}
-                </button>
-              </div>
-              <div className="title-desktop-save-list">
-                {recentDesktopSaves.map((camp) => {
-                  const isCurrent = snapshot?.campaign_id === camp.campaign_id;
-                  const rel = formatRelativeUpdatedAt(camp.updated_at);
-                  return (
-                    <button
-                      key={camp.campaign_id}
-                      type="button"
-                      className={`title-desktop-save-item ${isCurrent ? 'is-current' : ''}`}
-                      disabled={busy}
-                      onClick={() => void loadCampaign(camp.campaign_id, true)}
-                    >
-                      <div className="title-desktop-save-main">
-                        <span className="title-desktop-save-title">
-                          {camp.title}
-                          {isCurrent && <span className="title-save-cur-tag">当前</span>}
-                        </span>
-                        <span className="title-desktop-save-meta tabular">
-                          {camp.scene.lunar_date} · {camp.scene.location_label}
-                          {rel ? ` · ${rel}` : ''}
-                        </span>
-                      </div>
-                      <span className="title-desktop-save-go">续读</span>
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-          )}
-
-          {recentDesktopSaves.length === 0 && prefs.developerMode && (
-            <button
-              type="button"
-              className="title-desktop-more-btn"
-              style={{ alignSelf: 'flex-start' }}
-              onClick={() => setSavesOpen(true)}
-            >
-              打开场景调试入口（S01–S03）
-            </button>
-          )}
-        </div>
+        </nav>
       </div>
 
-      {/* Frosted Save Library & Developer Checkpoints Sheet (portaled to body above all nav bars) */}
-      {savesOpen &&
-        createPortal(
-          <div
-            className="title-saves-backdrop"
-            role="dialog"
-            aria-modal="true"
-            aria-label="择卷读档"
-            onClick={() => setSavesOpen(false)}
-          >
-            <div className="title-saves-sheet" onClick={(e) => e.stopPropagation()}>
+      {/* Discreet bottom-right authorial seal mark */}
+      <div className="title-cover-colophon" aria-hidden="true">
+        <span>卷二十二</span>
+        <span className="cinnabar-seal-mark" style={{ width: 25, height: 25, fontSize: 9.5 }}>
+          <span>哀</span>
+          <span>鸿</span>
+        </span>
+      </div>
+
+      {/* Frosted Save Library & Developer Checkpoints Sheet (Radix Dialog + Motion) */}
+      <Dialog.Root open={savesOpen} onOpenChange={setSavesOpen}>
+        <AnimatePresence>
+          {savesOpen && (
+            <Dialog.Portal forceMount>
+              <Dialog.Overlay asChild forceMount>
+                <motion.div
+                  className="title-saves-backdrop"
+                  variants={backdropVariants}
+                  initial="hidden"
+                  animate="visible"
+                  exit="exit"
+                >
+                  <Dialog.Content
+                    asChild
+                    forceMount
+                    aria-describedby={undefined}
+                    onCloseAutoFocus={handleSavesCloseFocus}
+                  >
+                    <motion.div
+                      className="title-saves-sheet"
+                      variants={sheetUpVariants}
+                      initial="hidden"
+                      animate="visible"
+                      exit="exit"
+                      onClick={(e) => e.stopPropagation()}
+                    >
             <div className="title-saves-sheet-head">
               <div style={{ display: 'inline-flex', alignItems: 'center', gap: 9 }}>
                 <span className="cinnabar-seal-mark" style={{ width: 22, height: 22, fontSize: 9 }}>
                   <span>卷</span>
                 </span>
-                <h2 className="title-saves-sheet-title">择卷读档</h2>
+                <Dialog.Title className="title-saves-sheet-title">读取存档</Dialog.Title>
                 {visibleCampaigns.length > 0 && (
                   <span className="title-section-note tabular">{visibleCampaigns.length} 份</span>
                 )}
               </div>
-              <button
-                type="button"
-                className="icon-btn"
-                onClick={() => setSavesOpen(false)}
-                aria-label="关闭存档册"
-              >
-                <IconClose size={18} />
-              </button>
+              <Dialog.Close asChild>
+                <button
+                  type="button"
+                  className="icon-btn"
+                  aria-label="关闭存档册"
+                >
+                  <IconClose size={18} />
+                </button>
+              </Dialog.Close>
             </div>
 
             <div className="title-saves-sheet-body mac-scroll">
@@ -335,18 +300,7 @@ export function TitleView({ session, active = true }: TitleViewProps) {
                   }}
                 >
                   <IconBookOpen size={15} />
-                  <span>从序言新开一局</span>
-                </button>
-                <button
-                  type="button"
-                  className="btn btn-ghost"
-                  disabled={busy}
-                  onClick={() => {
-                    setSavesOpen(false);
-                    void startNewCampaign({ opening_mode: 'skip_intro', dev_checkpoint_id: 'S01_GATE' });
-                  }}
-                >
-                  跳过导语
+                  <span>开始新游戏</span>
                 </button>
               </div>
 
@@ -360,12 +314,16 @@ export function TitleView({ session, active = true }: TitleViewProps) {
                   </div>
                 </div>
               ) : (
-                <div className="mac-group">
+                <div className="save-scroll-list">
                   {visibleCampaigns.map((camp) => {
                     const isRenaming = renamingId === camp.campaign_id;
-                    const isConfirmingDelete = confirmDeleteId === camp.campaign_id;
+                    const thumbAsset = getCachedAsset(
+                      manifest,
+                      resolveFallbackBgId(camp.scene.location_label)
+                    );
+                    const isCurrent = snapshot?.campaign_id === camp.campaign_id;
                     return (
-                      <div key={camp.campaign_id} className="mac-row">
+                      <div key={camp.campaign_id} className="save-scroll-card">
                         {isRenaming ? (
                           <form
                             className="save-rename-form"
@@ -412,86 +370,76 @@ export function TitleView({ session, active = true }: TitleViewProps) {
                           </form>
                         ) : (
                           <>
-                            <div className="mac-row-info">
-                              <span className="mac-row-label save-title-line">
-                                <span>{camp.title}</span>
-                                {snapshot?.campaign_id === camp.campaign_id && (
-                                  <span className="save-active-pill">当前</span>
+                            <div className="save-scroll-main">
+                              <div className="save-thumb-frame">
+                                {thumbAsset?.url && (
+                                  <img
+                                    src={thumbAsset.url}
+                                    alt={camp.scene.location_label}
+                                    className="save-scroll-thumb"
+                                    draggable={false}
+                                  />
                                 )}
-                              </span>
-                              <span className="mac-row-desc tabular">
-                                {camp.scene.lunar_date} · {camp.scene.time_of_day} ·{' '}
-                                {camp.scene.location_label}
-                                {(() => {
-                                  const rel = formatRelativeUpdatedAt(camp.updated_at);
-                                  return rel ? ` · ${rel}` : '';
-                                })()}
-                              </span>
+                              </div>
+                              <div className="save-scroll-info">
+                                <span className="save-scroll-title">
+                                  <span>{camp.title}</span>
+                                  {isCurrent && <span className="save-now-tag">当前</span>}
+                                </span>
+                                <span className="save-scroll-meta tabular">
+                                  {camp.scene.lunar_date} · {camp.scene.time_of_day} ·{' '}
+                                  {camp.scene.location_label}
+                                  {(() => {
+                                    const rel = formatRelativeUpdatedAt(camp.updated_at);
+                                    return rel ? ` · ${rel}` : '';
+                                  })()}
+                                </span>
+                              </div>
                             </div>
                             <div className="save-row-actions">
-                              {isConfirmingDelete ? (
-                                <>
-                                  <button
-                                    type="button"
-                                    className="btn btn-cinnabar"
-                                    style={{ minHeight: 32, padding: '0 11px', fontSize: 12.5 }}
-                                    disabled={busy}
-                                    onClick={() => void confirmDelete(camp.campaign_id)}
-                                  >
-                                    确认删除
-                                  </button>
-                                  <button
-                                    type="button"
-                                    className="btn btn-subtle"
-                                    style={{ minHeight: 32, padding: '0 10px', fontSize: 12.5 }}
-                                    onClick={() => setConfirmDeleteId(null)}
-                                  >
-                                    取消
-                                  </button>
-                                </>
-                              ) : (
-                                <>
-                                  <button
-                                    type="button"
-                                    className="icon-btn"
-                                    disabled={busy}
-                                    onClick={() => {
-                                      setConfirmDeleteId(null);
-                                      setRenamingId(camp.campaign_id);
-                                      setRenameDraft(camp.title);
-                                    }}
-                                    aria-label="重命名存档"
-                                    title="重命名"
-                                  >
-                                    <IconEdit size={15} />
-                                  </button>
-                                  <button
-                                    type="button"
-                                    className="icon-btn"
-                                    disabled={busy}
-                                    onClick={() => {
-                                      setRenamingId(null);
-                                      setConfirmDeleteId(camp.campaign_id);
-                                    }}
-                                    aria-label="删除存档"
-                                    title="删除"
-                                  >
-                                    <IconTrash size={15} />
-                                  </button>
-                                  <button
-                                    type="button"
-                                    className="btn btn-ghost"
-                                    disabled={busy}
-                                    onClick={() => {
-                                      setSavesOpen(false);
-                                      triggerHaptic('light');
-                                      void loadCampaign(camp.campaign_id, true);
-                                    }}
-                                  >
-                                    续读
-                                  </button>
-                                </>
-                              )}
+                              <button
+                                type="button"
+                                className="icon-btn"
+                                disabled={busy}
+                                onClick={() => {
+                                  setRenamingId(camp.campaign_id);
+                                  setRenameDraft(camp.title);
+                                }}
+                                aria-label="重命名存档"
+                                title="重命名"
+                              >
+                                <IconEdit size={15} />
+                              </button>
+                              <button
+                                type="button"
+                                className="icon-btn"
+                                disabled={busy}
+                                onClick={() => {
+                                  setRenamingId(null);
+                                  setPendingDeleteCampaign({
+                                    id: camp.campaign_id,
+                                    title: camp.title
+                                  });
+                                }}
+                                aria-label="删除存档"
+                                title="删除"
+                              >
+                                <IconTrash size={15} />
+                              </button>
+                              <button
+                                type="button"
+                                className={`btn ${isCurrent ? 'btn-cinnabar' : 'btn-ghost'}`}
+                                style={{ minHeight: 32, padding: '0 13px', fontSize: 12.5 }}
+                                disabled={busy}
+                                onClick={() => {
+                                  audioEngine.playUiSfx('click');
+                                  setSavesOpen(false);
+                                  triggerHaptic('light');
+                                  void loadCampaign(camp.campaign_id, true);
+                                }}
+                              >
+                                续读
+                              </button>
                             </div>
                           </>
                         )}
@@ -538,10 +486,33 @@ export function TitleView({ session, active = true }: TitleViewProps) {
                 </section>
               )}
             </div>
-          </div>
-          </div>,
-          document.body
-        )}
+                    </motion.div>
+                  </Dialog.Content>
+                </motion.div>
+              </Dialog.Overlay>
+            </Dialog.Portal>
+          )}
+        </AnimatePresence>
+      </Dialog.Root>
+
+      <ConfirmDialog
+        open={Boolean(pendingDeleteCampaign)}
+        onOpenChange={(open) => {
+          if (!open) setPendingDeleteCampaign(null);
+        }}
+        title="删除本地存档？"
+        description={
+          pendingDeleteCampaign
+            ? `确定要永久移除手卷「${pendingDeleteCampaign.title}」吗？该局的所有分支与进度都会一并清除，无法撤销。`
+            : ''
+        }
+        confirmLabel="确认删除"
+        tone="danger"
+        onConfirm={async () => {
+          if (!pendingDeleteCampaign) return true;
+          return confirmDelete(pendingDeleteCampaign.id);
+        }}
+      />
     </div>
   );
 }

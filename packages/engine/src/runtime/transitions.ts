@@ -40,8 +40,12 @@ export function emit(tx: StoryTransaction, campaign: CampaignRow, branch: Branch
 }
 
 export async function writeDomainEvents(tx: StoryTransaction, branch: BranchRow, turn: TurnRow, candidate: CandidateRow | null, events: WorldEvent[]): Promise<void> {
+  if (!events.length) return;
+  // Reselecting a candidate restores its facts. Keep one batch on this branch
+  // and update its adoption version so archive replay still orders later control events.
+  const existing = candidate && await tx.candidateEventIds(branch.campaign_id, branch.branch_id, turn.turn_id, candidate.candidate_id);
   for (const [seq, event] of events.entries()) {
-    const event_id = newId("fact_");
+    const event_id = existing?.get(seq) ?? newId("fact_");
     await tx.put("events", branch.campaign_id, event_id, {
       event_id, campaign_id: branch.campaign_id, branch_id: branch.branch_id, turn_id: turn.turn_id,
       candidate_id: candidate?.candidate_id ?? null,

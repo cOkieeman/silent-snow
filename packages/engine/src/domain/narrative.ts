@@ -1,12 +1,12 @@
-import { ResponsePointSchema, StoryBlockSchema } from "@xueluo/contracts";
+import { ResponsePointSchema, StoryBlockSchema, SuggestedActionSchema } from "@xueluo/contracts";
 import type { ResponsePoint, StoryBlock } from "@xueluo/contracts";
-import { CalendarMilestoneSchema, NarrativeProposalSchema } from "@xueluo/contracts/internal";
+import { CalendarMilestoneSchema, NarrativeProposalSchema, PublicNpcRoleSchema } from "@xueluo/contracts/internal";
 import type { NarrativeProposal, StoryContext, WorldEvent, WorldState } from "@xueluo/contracts/internal";
 import { canEavesdrop, GATE_RULE, usefulOrdinaryRoll } from "./rules.js";
 import { reduceEvent } from "./reducer.js";
-import { calendarFor, calendarHas, getStoryMoment, hasRecognizedPianpian, InvalidCalendarEvent, shelterTransferWindowOpen } from "./calendar.js";
-import { storyTimeMismatch } from "./story-clock.js";
-import { fastForwardBudget, maxPlayerActionMinutes } from "./fast-forward.js";
+import { assertCurrentCalendarEvent, calendarFor, calendarHas, getStoryMoment, hasRecognizedPianpian, InvalidCalendarEvent, MissingLegacyMilestonePrerequisite, shelterTransferWindowOpen } from "./calendar.js";
+import { compareStoryDates, storyTimeMismatch } from "./story-clock.js";
+import { fastForwardBudget, maxPlayerActionMinutes, narratesPlayerSleep, playerSleepAuthorization } from "./fast-forward.js";
 import { checkFastForwardBoundary, narratedMinutes, writerWait } from "./fast-forward-boundary.js";
 import { approvesEndingEvent, normalizePendingReconciliation, ReconciliationProposalError } from "./ending-evidence.js";
 import { shouldRollFate } from "./ending.js";
@@ -18,16 +18,29 @@ export class InvalidProposal extends Error {
   constructor(message: string, readonly internalReason = message) { super(message); }
 }
 
+export class UnavailableNpcKnowledge extends InvalidProposal {
+  constructor(readonly eventIndex: number) { super("Knowledge lacks a source"); }
+}
+
+export const trackedKnowledgeNpcs = ["pianpian", "guard"] as const;
+export function canRecordNpcKnowledge(state: WorldState, npc: string): boolean {
+  return npc === "pianpian" && state.visibility !== "offstage" ||
+    npc === "guard" && state.location === "yongding_gate";
+}
+
 const internalTerms = [
   ...CalendarMilestoneSchema.options, ...Object.values(illustrations).map(cg => cg.observed),
-  "default_candidates", "next_default_candidate", "calendar_milestone", "inquiry_verified", "original_records", "milestone_ids", "story_time_advanced", "reconciliation_notes",
+  "default_candidates", "next_default_candidate", "doduo_onset_window", "calendar_milestone", "inquiry_verified", "original_records", "milestone_ids", "story_time_advanced", "reconciliation_notes",
   "cg_conditions", "future_events", "narrator_notes", "short_action_time_limit_minutes", "action_time_limit_minutes", "turn_preset", "calendar_events", "scene_moves",
   "scene_contacts", "eavesdropping_decision", "question_from", "last_dialogue", "fast_forward_question_option", "calendar_focus", "departure_focus",
   "evidence_from_block", "writer_issue", "player_agency", "unauthorized_transition", "wall_crack", "passage_fact", "快进时限", "后台节点",
   "shared_knowledge", "publicly_known", "previously_disclosed", "幕后人物记忆", "waited_minutes",
+  "active_stage", "stage_expression_set", "prompt_trace", "raw_system", "raw_user", "repair_attempts",
+  "suggested_actions", "language_repairs", "latin_words", "npc_knowledge_options", "minutes_until_next_dawn",
 ];
 export const pianpianName = /林翩翩|翩翩|林姑娘|林氏|林悔儿|pianpian/iu;
 const privateReflection = (note: string) => Array.from(note.replace(/[\p{P}\p{Z}\s]/gu, "")).length >= 5;
+const reservedPhrases = ["Reflection", "主持私记", "私用索引", "02_原作文本.md"];
 type PublicScope = "response_point" | "fact" | "decision";
 
 function rejectPrivate(scope?: PublicScope): never {
@@ -39,18 +52,74 @@ function assertIdentityVisible(text: string, state: WorldState, scope?: PublicSc
   if (!state.identity_known && state.visibility !== "offstage" && pianpianName.test(text)) rejectPrivate(scope);
 }
 
+function assertPublicPhrases(text: string, privatePhrases: readonly string[], scope?: PublicScope): void {
+  const lower = text.toLowerCase();
+  if (internalTerms.some(term => lower.includes(term)) ||
+      privatePhrases.some(phrase => phrase.length >= 2 && lower.includes(phrase.toLowerCase()))) {
+    rejectPrivate(scope);
+  }
+}
+
+function describesUnseenFace(text: string): boolean {
+  const unseenFace = /(?:她|翩翩|门内的人|墙后的人).{0,6}(?:垂眸|垂眼|低眉|抬起眼|眼圈.{0,2}红|眼神|眼眸|神色|脸上露出|侧脸|嘴角)/u;
+  return text.split(/[。！？\n]/u).some(sentence =>
+    unseenFace.test(sentence) && !/看不见|看不清|无法看见|想起|回忆/u.test(sentence));
+}
+
+export function assertCheckpointTextVisible(text: string, state: WorldState): void {
+  assertPublicPhrases(text, reservedPhrases);
+  if (!state.identity_known && pianpianName.test(text)) throw new InvalidProposal("Checkpoint reveals an unknown identity");
+  if (state.visibility !== "face_to_face" && describesUnseenFace(text)) throw new InvalidProposal("Face is out of sight");
+}
+
 function assertVisible(text: string, context: StoryContext, scope?: PublicScope): void {
   const { state, history, command } = context;
   const playerWords = "text" in command.payload ? command.payload.text : "";
   const known = history.map((block) => block.text).join("\n") + "\n" + playerWords;
   const shared = new Set([...state.facts, ...(state.shared_knowledge ?? []), ...(context.previously_disclosed ?? [])]);
   const undisclosed = Object.values(state.knowledge).flat().filter(value => !shared.has(value) && !known.includes(value));
-  const privatePhrases = [...state.reflection.filter(privateReflection), ...undisclosed, "Reflection", "主持私记", "私用索引", "02_原作文本.md"];
-  const lower = text.toLowerCase();
-  if (internalTerms.some(term => lower.includes(term)) ||
-      privatePhrases.some((phrase) => phrase.length >= 2 && lower.includes(phrase.toLowerCase()))) {
-    rejectPrivate(scope);
+  assertPublicPhrases(text, [...state.reflection.filter(privateReflection), ...undisclosed, ...reservedPhrases], scope);
+}
+
+const suggestionMeta = /剧透|幕后|主持私记|内置规则|触发条件|解锁|插图|命运骰|终局|结局|好感度/u;
+
+export function canShowSuggestedAction(text: string, state: WorldState): boolean {
+  if (suggestionMeta.test(text) || state.ending?.phase === "finished" ||
+      (pianpianName.test(text) && (state.visibility === "unknown_voice" || !hasRecognizedPianpian(state)))) return false;
+  if ((state.visibility === "unknown_voice" || state.visibility === "behind_wall") && describesUnseenFace(text)) return false;
+  try {
+    assertPublicPhrases(text, [...reservedPhrases, ...state.reflection.filter(privateReflection)]);
+    return true;
+  } catch (error) {
+    if (!(error instanceof InvalidProposal)) throw error;
+    return false;
   }
+}
+
+function approveSuggestedActions(raw: unknown, context: StoryContext, state: WorldState, warn?: (reason: string) => void): string[] {
+  if (!Array.isArray(raw)) {
+    warn?.(raw === undefined ? "本轮没有生成推荐行动。" : "推荐行动格式无效，已忽略。");
+    return [];
+  }
+  const actions = new Set<string>();
+  let discarded = false;
+  for (const item of raw.slice(0, 12)) {
+    const parsed = SuggestedActionSchema.safeParse(typeof item === "string" ? item.trim() : item);
+    if (!parsed.success || actions.has(parsed.data) || !canShowSuggestedAction(parsed.data, state) || actions.size === 3) {
+      discarded = true;
+      continue;
+    }
+    try {
+      assertVisible(parsed.data, context);
+      assertVisible(parsed.data, { ...context, state });
+      actions.add(parsed.data);
+    } catch (error) {
+      if (!(error instanceof InvalidProposal)) throw error;
+      discarded = true;
+    }
+  }
+  if (discarded || raw.length > 12) warn?.("已过滤不合规格或超出公开信息范围的推荐行动。");
+  return [...actions];
 }
 
 // A farewell can be listed before its dialogue by the extractor. Preserve all other event boundaries.
@@ -66,6 +135,18 @@ function recordBeforeFarewell(events: NarrativeProposal["events"], state: WorldS
   return [...events.slice(0, exit), ...events.slice(exit + 1, end), events[exit]!, ...events.slice(end)];
 }
 
+function displaySpeaker(speaker: NonNullable<NarrativeProposal["blocks"][number]["speaker"]>, state: WorldState): NonNullable<StoryBlock["speaker"]> {
+  if (speaker === "player") throw new InvalidProposal("Narrator spoke for the player");
+  if (speaker === "guard") return { display_name: "守卫", speaker_id: speaker, identity_confirmed: true };
+  if (speaker === "pianpian" && state.identity_known) {
+    return { display_name: "林翩翩", speaker_id: speaker, identity_confirmed: true };
+  }
+  if (speaker === "unknown" || speaker === "pianpian" || state.visibility === "unknown_voice" || state.visibility === "behind_wall") {
+    return { display_name: "未知声源", identity_confirmed: false };
+  }
+  return { display_name: speaker, identity_confirmed: true };
+}
+
 function questionFor(point: NarrativeProposal["response_point"], blocks: NarrativeProposal["blocks"], state: WorldState): NarrativeProposal["response_point"] {
   if (point.type !== "npc_question_pending") return point;
   const { asker_display_name: label, ...question } = point;
@@ -73,15 +154,12 @@ function questionFor(point: NarrativeProposal["response_point"], blocks: Narrati
   while (index >= 0 && !blocks[index]!.text.includes(point.question)) index--;
   const anchor = index >= 0 ? blocks[index] : blocks.filter(block => block.kind === "dialogue").at(-1);
   const speaker = anchor?.speaker;
-  if (speaker === "guard") return { ...question, asker_display_name: "守卫" };
-  if (speaker === "unknown" || speaker === "pianpian") {
-    return { ...question, asker_display_name: speaker === "pianpian" && state.identity_known ? "林翩翩" : "未知声源" };
-  }
+  if (speaker) return { ...question, asker_display_name: displaySpeaker(speaker, state).display_name };
   if (!label) return question;
   if (pianpianName.test(label) && !state.identity_known) return { ...question, asker_display_name: "未知声源" };
   const attribution = index >= 0 ? blocks.slice(Math.max(0, index - 1), index + 1) : blocks;
-  const roles = /^(?:守卫|官差|看院人|管院人|掌柜|车夫|店小二|小二|老王|老林头|管事|婆子|春杏|顾福|门房|郎中|大夫|偏院看守|在场之人|未知声源)$/u;
-  if ((roles.test(label) || (label === "林翩翩" && state.identity_known)) && attribution.some(block => block.text.includes(label))) {
+  if ((label === "守卫" || label === "未知声源" || PublicNpcRoleSchema.safeParse(label).success ||
+      (label === "林翩翩" && state.identity_known)) && attribution.some(block => block.text.includes(label))) {
     return { ...question, asker_display_name: label };
   }
   return question;
@@ -101,8 +179,8 @@ export function lockedTutorialProposal(decision: StoryContext["decision"]): Narr
   };
 }
 
-export function approveNarrative(context: StoryContext, raw: unknown): {
-  proposal: NarrativeProposal; events: WorldEvent[]; response: ResponsePoint;
+export function approveNarrative(context: StoryContext, raw: unknown, warn?: (reason: string) => void): {
+  proposal: NarrativeProposal; events: WorldEvent[]; response: ResponsePoint; suggested_actions?: string[];
 } {
   const parsed = NarrativeProposalSchema.safeParse(raw);
   if (!parsed.success) {
@@ -205,12 +283,19 @@ export function approveNarrative(context: StoryContext, raw: unknown): {
         if (!playerAction || decision?.succeeded === false) {
           throw new InvalidProposal("Scene change lacks an authorized action and result");
         }
-        // Stricter entry rules apply to new proposals. Already committed events still replay.
+        if (event.location_label !== undefined) assertVisible(event.location_label, context, "fact");
+        // This specific transfer still records an official inspection route.
         if (event.method === "shelter_transfer" && !shelterTransferWindowOpen(next)) {
           throw new InvalidProposal("Shelter transfer is before the scheduled morning");
         }
         break;
       case "scene_contact":
+        if (event.mode !== "offstage" && event.mode !== next.visibility &&
+            (decision?.succeeded === false || (!playerAction && !forward) || (next.location === "yongding_gate" && next.gate_queue) ||
+             proposal.blocks.every(block => block.speaker === "guard"))) {
+          throw new InvalidProposal("Invalid calendar or scene transition",
+            "Invalid calendar or scene transition (scene_contact): No authorized contact in the narration");
+        }
         if (forward && events.some(previous => previous.type === "scene_contact" && previous.mode !== "offstage")) {
           throw new InvalidProposal("Fast forward continued past a player choice");
         }
@@ -242,9 +327,10 @@ export function approveNarrative(context: StoryContext, raw: unknown): {
         break;
       }
       case "npc_learned":
-        if (!(event.npc === "pianpian" && next.visibility !== "offstage" ||
-              event.npc === "guard" && next.location === "yongding_gate") ||
-            !event.fact.trim() || (event.source === "heard_from_player" && !playerAction)) {
+        if (!canRecordNpcKnowledge(next, event.npc)) {
+          throw new UnavailableNpcKnowledge(proposal.events.indexOf(proposed));
+        }
+        if (!event.fact.trim() || (event.source === "heard_from_player" && !playerAction)) {
           throw new InvalidProposal("Knowledge lacks a source");
         }
         assertVisible(event.fact, context, "fact");
@@ -291,8 +377,15 @@ export function approveNarrative(context: StoryContext, raw: unknown): {
         throw new InvalidProposal("Event is engine-owned or outside the current story scope",
           `Event is engine-owned or outside the current story scope (${event.type})`);
     }
-    try { next = reduceEvent(next, event); }
+    try {
+      if (event.type === "calendar_milestone") assertCurrentCalendarEvent(next, event);
+      next = reduceEvent(next, event);
+    }
     catch (error) {
+      if (event.type === "calendar_milestone" && error instanceof MissingLegacyMilestonePrerequisite) {
+        warn?.(`跳过旧线路里程碑 ${event.milestone}：${error.message}`);
+        continue;
+      }
       if (error instanceof InvalidCalendarEvent || error instanceof RangeError) {
         throw new InvalidProposal("Invalid calendar or scene transition",
           `Invalid calendar or scene transition (${event.type}): ${error.message}`);
@@ -320,6 +413,9 @@ export function approveNarrative(context: StoryContext, raw: unknown): {
   assertTurnIdentity(publicIdentity);
   for (const event of events) {
     if (event.type === "npc_learned" || event.type === "player_observed") assertIdentityVisible(event.fact, publicIdentity, "fact");
+    if (event.type === "scene_moved" && event.location_label !== undefined) {
+      assertIdentityVisible(event.location_label, publicIdentity, "fact");
+    }
   }
   if (forward && elapsed === 0 && !reachedChoice && proposal.response_point.type !== "npc_question_pending") {
     throw new InvalidProposal("No elapsed time or actual interruption was established");
@@ -336,7 +432,16 @@ export function approveNarrative(context: StoryContext, raw: unknown): {
     }
   }
   if (playerAction) {
-    const mismatch = storyTimeMismatch(proposal.blocks, getStoryMoment(state), getStoryMoment(next));
+    const from = getStoryMoment(state);
+    const to = getStoryMoment(next);
+    if (!context.fact_edit && !state.ending?.outcome &&
+        proposal.blocks.some(block => block.kind === "narration" && narratesPlayerSleep(block.text))) {
+      const sleep = playerSleepAuthorization(command.payload.text, from.minute_of_day);
+      const crossesMidnight = compareStoryDates(to.date, from.date) > 0 ||
+        storyTimeMismatch(proposal.blocks, from, { ...from, minute_of_day: 1439 }) === "ahead";
+      if (!sleep || (sleep === "sleep" && crossesMidnight)) throw new InvalidProposal("Sleeping was not authorized");
+    }
+    const mismatch = storyTimeMismatch(proposal.blocks, from, to);
     if (mismatch === "backward") throw new InvalidProposal("Narration goes backward in story time");
     if (mismatch === "ahead") throw new InvalidProposal("Narrated time advance needs a matching event");
     if (mismatch === "overshot") throw new InvalidProposal("Elapsed time overshoots the narrated period");
@@ -345,10 +450,8 @@ export function approveNarrative(context: StoryContext, raw: unknown): {
       /(?:翩翩|她).{0,12}(?:活下来|活了下来|生还|没能活|死了|身亡|病故|病亡|痊愈|咽气|必死|肯定没事)|[五5]成|一半.{0,4}(?:希望|机会)|50\s*%|(?:1|一)[—至到-](?:10|十)/u.test(publicText)) {
     throw new InvalidProposal("Fate is still unresolved");
   }
-  if (next.visibility === "behind_wall" || next.visibility === "unknown_voice") {
-    const unseenFace = /(?:她|翩翩|门内的人|墙后的人).{0,6}(?:垂眸|垂眼|低眉|抬起眼|眼圈.{0,2}红|眼神|眼眸|神色|脸上露出|侧脸|嘴角)/u;
-    if (proposal.blocks.some(b => b.kind === "narration" && b.text.split(/[。！？\n]/u).some(sentence =>
-      unseenFace.test(sentence) && !/看不见|看不清|无法看见|想起|回忆/u.test(sentence)))) {
+  if (publicIdentity.visibility === "behind_wall" || publicIdentity.visibility === "unknown_voice") {
+    if (proposal.blocks.some(b => b.kind === "narration" && describesUnseenFace(b.text))) {
       throw new InvalidProposal("Face is out of sight");
     }
   }
@@ -357,10 +460,15 @@ export function approveNarrative(context: StoryContext, raw: unknown): {
   }
   const point = questionFor(proposal.response_point, proposal.blocks, publicIdentity);
   events.push({ type: "response_point_set", response_point: point });
-  return { proposal: { ...proposal, response_point: point }, events, response: point };
+  return { proposal: { ...proposal, response_point: point }, events, response: point,
+    ...(context.fate || shouldRollFate(next) || next.ending?.phase === "finished" ? {} : {
+      suggested_actions: approveSuggestedActions(proposal.suggested_actions, context, next, warn),
+    }),
+  };
 }
 
-export function projectBlocks(proposal: NarrativeProposal, context: StoryContext, id: string, state: WorldState): StoryBlock[] {
+export function projectBlocks(proposal: NarrativeProposal, context: StoryContext, id: string, state: WorldState,
+  events: readonly WorldEvent[] = []): StoryBlock[] {
   const { turn_id, command, decision } = context;
   const blocks: Array<Omit<StoryBlock, "block_id" | "turn_id" | "candidate_id" | "seq">> = [];
   if (command.command_type === "player_action" || command.command_type === "ooc_question") {
@@ -369,20 +477,23 @@ export function projectBlocks(proposal: NarrativeProposal, context: StoryContext
   if (decision?.raw_roll != null) {
     const outcome = decision.succeeded ? "成功" : "失败";
     const disclosure = decision.source_disclosure ? decision.source_disclosure + " " : "";
-    blocks.push({ kind: "decision_result", text: disclosure + `${decision.raw_roll} + ${decision.bonus} = ${decision.total}，难度 ${decision.difficulty_dc}，${outcome}。` });
+    blocks.push({ kind: "decision_result", decision_snapshot: { ...decision, status: "resolved" },
+      text: disclosure + `${decision.raw_roll} + ${decision.bonus} = ${decision.total}，难度 ${decision.difficulty_dc}，${outcome}。` });
+  }
+  // A same-turn encounter can include dialogue before everyone parts again.
+  let heard = state.visibility === "offstage" ? context.state : state;
+  if (state.visibility === "offstage" && events.some(event => event.type === "scene_contact" && event.mode !== "offstage")) {
+    let at = context.state;
+    for (const event of events) {
+      at = reduceEvent(at, event);
+      if (event.type === "scene_contact" && at.visibility !== "offstage") heard = at;
+    }
   }
   for (const block of proposal.blocks) {
     let speaker: StoryBlock["speaker"];
     if (command.command_type !== "ooc_question" && block.speaker) {
-      const heard = state.visibility === "offstage" ? context.state : state;
       if (block.speaker === "pianpian" && heard.visibility === "offstage") throw new InvalidProposal("Absent character speech");
-      if (block.speaker === "unknown" || (block.speaker === "pianpian" && !heard.identity_known)) {
-        speaker = { display_name: "未知声源", identity_confirmed: false };
-      } else {
-        const display_name = block.speaker === "pianpian" ? "林翩翩" : block.speaker === "player" ? "方知宥" : "守卫";
-        if (block.speaker === "player") throw new InvalidProposal("Narrator spoke for the player");
-        speaker = { display_name, speaker_id: block.speaker, identity_confirmed: true };
-      }
+      speaker = displaySpeaker(block.speaker, heard);
     }
     blocks.push({ kind: command.command_type === "ooc_question" ? "ooc_answer" : block.kind, text: block.text, ...(speaker ? { speaker } : {}) });
   }

@@ -1,8 +1,20 @@
+import { z } from "zod";
 import type { StorySourceLoader } from "@xueluo/contracts/ports";
 import { charactersPath, manualPath, originalPath, sourceInventory } from "./manifest.js";
 export * from "./manifest.js";
 
 type Book = typeof manualPath | typeof charactersPath;
+export const supplementRulesPath = "03_编剧补充规则.md";
+export const worldbookPath = "04_原文世界书.json";
+
+const worldbookEntry = z.object({
+  id: z.string().trim().min(1), title: z.string().trim().min(1), enabled: z.boolean(),
+  keywords: z.array(z.string().trim()), source_ref: z.string().trim().optional(),
+  content: z.string().refine(text => text.trim().length > 0),
+});
+const worldbookFile = z.object({ version: z.literal(1), entries: z.array(z.unknown()) });
+export type WorldbookEntry = z.infer<typeof worldbookEntry>;
+
 export interface SourceSection {
   path: Book;
   title: string;
@@ -23,11 +35,13 @@ function indexChapters(path: Book, text: string) {
     line += 1;
     const heading = /^(#{1,6}) +(.+?)\r?$/.exec(row);
     const marker = /^<a id="([^"]+)"><\/a>\s*$/.exec(row);
+    const anchoredLabel = anchor ? /^\*\*(.+?)\*\*(?:\s|$)/u.exec(row) : null;
+    const title = heading?.[2] ?? anchoredLabel?.[1];
     if (marker) anchor = marker[1];
-    else if (heading) {
-      const depth = heading[1]!.length;
+    else if (title) {
+      const depth = heading ? heading[1]!.length : Math.min(6, (open.at(-1)?.depth ?? 0) + 1);
       while (open.length && open[open.length - 1]!.depth >= depth) open.pop()!.end = offset;
-      const section: SourceSection = { path, depth, title: heading[2]!, line, start: offset, end: text.length };
+      const section: SourceSection = { path, depth, title, line, start: offset, end: text.length };
       if (anchor) section.anchor = anchor;
       anchor = undefined;
       sections.push(section);
@@ -36,6 +50,10 @@ function indexChapters(path: Book, text: string) {
     offset += row.length + 1;
   }
   return { text, sections };
+}
+
+export function bookChapterRefs(path: Book, text: string): string[] {
+  return indexChapters(path, text).sections.map(({ title }) => path + "#" + title);
 }
 
 function indexOriginal(text: string) {
@@ -96,6 +114,30 @@ export function createStoryIndex(loader: StorySourceLoader) {
 
   return {
     section, originalEntry, fixedIntro,
+    async fullBook(path: Book): Promise<string> {
+      try { return await loader.readText(path); }
+      catch { throw new Error("STORY_SOURCE_UNAVAILABLE"); }
+    },
+    async supplementRules(): Promise<string | null> {
+      // Read through the host each time so hot-loaded rules take effect on the next turn.
+      try {
+        const text = await loader.readText(supplementRulesPath);
+        return text.trim() ? text : null;
+      } catch {
+        return null;
+      }
+    },
+    async worldbook(): Promise<WorldbookEntry[]> {
+      try {
+        const parsed = worldbookFile.parse(JSON.parse(await loader.readText(worldbookPath)));
+        return parsed.entries.flatMap(value => {
+          const entry = worldbookEntry.safeParse(value);
+          return entry.success ? [entry.data] : [];
+        });
+      } catch {
+        return [];
+      }
+    },
     async opening() { return { intro: await fixedIntro(), narration: gateOpening }; },
     async chapters(path: Book) { return (await books[path]()).sections.map(item => ({ ...item })); },
     async verifySourceFiles() {
@@ -139,13 +181,30 @@ export function createStoryIndex(loader: StorySourceLoader) {
 
 export type StoryIndex = ReturnType<typeof createStoryIndex>;
 
-// Player-facing rendition of 00 §5.1, first paragraph items 1–6, in source order.
-// Only the introduction above is verbatim. This opening stops before a search or the optional tutorial.
+const gateOpeningLead = [
+  "顺治六年二月初十，傍晚。你叫方知宥，今年二十五岁，头一回来北京。永定门外落着小雪，队伍才往前挪了一步，路旁木栏上又积了一层白。",
+  "这几年，你在南边替人抄书、写信，得空就写自己的《狮驼国》。上半部已经写完，听说京城书坊多，你想带稿子去问问，有没有哪家肯先印这半部。",
+  "扬州城破那年，你和林翩翩分别，算来已经四年。她如今在哪儿，你没有消息。偶尔想起扬州，也只是些零零碎碎的影子。",
+  "《狮驼国》的手稿和你手抄的禁书《扬州十日记》分开收着。你穿一领有夹层的旧棉袍，行囊里有旧毡帽、秃笔、半块墨。盘缠够在京里住些日子，还留得出回南的路费。",
+  "从山东地界过来，你身上就有些发热。风钻进领口，后颈倒是凉的。你本打算进城先找家客店，好生睡一晚。",
+];
+
+// The v22.8 opening is the verbatim player-facing quote in 00 §5.1.
 export const gateOpening = [
-  "顺治六年二月初十，傍晚。你叫方知宥，今年二十五岁，头一回来北京。城南永定门外，你随着队伍往前挪了一步。",
-  "这些年你在南边替人抄书、写信，得空就写自己的《狮驼国》。上半部已经写完，还没刊印。听说京城书坊多，你想带稿子挨家问问，有没有哪家肯先印这半部。",
-  "扬州城破那年，你和林翩翩分别，算来已经四年没见了。她如今在哪儿，你没有消息。往事偶尔掠过心头，也只是些零零碎碎的影子。",
-  "《狮驼国》的手稿和你手抄的禁书《扬州十日记》分开收着。你穿一领有夹层的旧棉袍，行囊里有旧毡帽、秃笔、半块墨。盘缠够你暂住些日子，还留得出回南的路费。",
-  "从山东地界过来，你身上就有些发热。风从领口钻进去，后颈一凉。你本打算进城先寻一家客栈睡一晚，等身上好些再去问书坊。",
-  "门洞口支着一张查验桌。前面一人报了姓名、来处，守卫摆摆手，放他进去了。又一人走近，守卫问他烧了多久，昨夜在哪儿歇的，听罢叫他先靠到桌边等。你前头还有几个人，尚未轮到你。你想怎么做？",
+  ...gateOpeningLead,
+  "门洞里支着一张桌子。当差的问过姓名、来处，伸手探了探那人的额头，挥手让他过去。轮到下一人，那只手才贴上额头，就把人叫到桌旁等着。前头的高个子踮脚看了看：「近来进城怎么查得这样严？」矮个子凑到他跟前，回话时声音压得很低，隔着风，你听不清。",
+  "你要不要凑近一点偷听？",
 ].join("\n\n");
+
+const gateOpeningV22 = [
+  ...gateOpeningLead,
+  "门洞里支着一张桌子。当差的问了姓名、来处，挥手放过一人。下一人脸上烧得通红，被叫到桌旁等着。前头的高个子踮脚看了看：「近来进城怎么查得这样严？」矮个子凑到他跟前，回话时声音压得很低，隔着风，你听不清。",
+  "你就在他俩身后，你要不要偷听？",
+].join("\n\n");
+
+export function isGateOpening(text: string): boolean {
+  if (text === gateOpening || text === gateOpeningV22) return true;
+  // v19.0 and v20.0 saved the engine's rendition of the six opening beats.
+  return text.startsWith("顺治六年二月初十，傍晚。你叫方知宥，今年二十五岁，头一回来北京。城南永定门外，你随着队伍往前挪了一步。\n\n") &&
+    text.endsWith("你前头还有几个人，尚未轮到你。你想怎么做？");
+}

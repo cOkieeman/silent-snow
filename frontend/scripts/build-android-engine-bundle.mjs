@@ -38,7 +38,7 @@ await esbuild({
   bundle: true,
   platform: 'browser',
   format: 'esm',
-  target: ['es2022', 'chrome100'],
+  target: ['es2022', 'chrome100', 'safari16'],
   minify: true,
   outfile: outFile,
   nodePaths: [path.join(repoRoot, 'node_modules')],

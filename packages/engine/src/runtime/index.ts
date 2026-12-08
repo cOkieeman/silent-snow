@@ -2,12 +2,12 @@ import {
   BranchSummarySchema, CampaignSummarySchema, CampaignTitleSchema, CgExposureReceiptSchema, CreateCampaignRequestSchema, HistoryPageSchema,
   ReadingCursorSchema,
 } from "@xueluo/contracts";
-import type { BranchSummary, CreateCampaignRequest, GameRuntimePort, PlayerSnapshot, StoryBlock } from "@xueluo/contracts";
+import type { BranchSummary, CreateCampaignRequest, GameRuntimePort, PlayerSnapshot, PublicModelConfig, StoryBlock } from "@xueluo/contracts";
 import type { Narrator, WorldState } from "@xueluo/contracts/internal";
 import type { HttpTransport, SecretStore, SqliteDriver, StorySourceLoader } from "@xueluo/contracts/ports";
 import { openingState } from "../domain/reducer.js";
 import { createModelNarrator } from "../narrative/index.js";
-import { createModelService, ModelError } from "../providers/index.js";
+import { createModelService, defaultModelTimeoutSeconds, ModelError } from "../providers/index.js";
 import type { ModelSettings } from "../providers/index.js";
 import { createStoryIndex } from "../retrieval/index.js";
 import { displayBlocks } from "../domain/expression.js";
@@ -16,11 +16,11 @@ import type { StoryTransaction } from "../storage/index.js";
 import { submit } from "./commands.js";
 import { JobRunner, recordRejectedProposal } from "./jobs.js";
 import { failure, GameRuntimeError, loadBranch, loadCampaign, loadCandidate, loadTurn, snapshot, turnDetail } from "./projection.js";
-import type { BranchRow, CampaignRow, CandidateRow } from "./records.js";
+import type { AttemptRow, BranchRow, CampaignRow, CandidateRow } from "./records.js";
 import { newId } from "./records.js";
 import { SaveArchives } from "./save-archive.js";
 import { commitDirect, emit, newCampaign, updateBranch } from "./transitions.js";
-import { developmentCheckpoint, type DevelopmentGameRuntime } from "./development-checkpoints.js";
+import { customCheckpoint, developmentCheckpoint, type DevelopmentGameRuntime } from "./development-checkpoints.js";
 
 export interface RuntimeOptions {
   sqlite: SqliteDriver;
@@ -30,6 +30,9 @@ export interface RuntimeOptions {
 }
 export interface InternalRuntimeOptions extends RuntimeOptions { narrator?: Narrator }
 const modelSetting = "model_config";
+const modelConfigView = (settings: PublicModelConfig): PublicModelConfig => ({
+  ...settings, timeout_seconds: settings.timeout_seconds ?? defaultModelTimeoutSeconds,
+});
 
 export function createGameRuntime(options: RuntimeOptions): Promise<GameRuntimePort> {
   return makeRuntime(options, openingState());
@@ -41,17 +44,32 @@ export async function makeRuntime(options: InternalRuntimeOptions, initialState:
 }
 
 export async function createDevelopmentGameRuntime(options: RuntimeOptions): Promise<DevelopmentGameRuntime> {
-  const { game, createCampaign } = await initializeRuntime(options, openingState());
+  const { game, createCampaign, transaction } = await initializeRuntime(options, openingState(), true);
   return {
     ...game,
     async createCheckpointCampaign(id) {
       const checkpoint = developmentCheckpoint(id);
       return createCampaign({ title: checkpoint.title }, checkpoint.state, checkpoint.opening);
     },
+    async createCustomCheckpointCampaign(spec) {
+      const checkpoint = customCheckpoint(spec);
+      return createCampaign({ title: checkpoint.title }, checkpoint.state, checkpoint.opening);
+    },
+    async getLastTurnTrace(campaignId) {
+      return transaction(async tx => {
+        const attempt = await tx.latestTracedAttempt<AttemptRow>(campaignId);
+        const trace = attempt?.prompt_trace;
+        if (!trace) return null;
+        if (attempt.status === "cancelled" || attempt.status === "superseded") {
+          return { ...trace, status: "failed", error_message: attempt.status === "cancelled" ? "生成已取消。" : "生成尝试已失效。" };
+        }
+        return trace;
+      });
+    },
   };
 }
 
-async function initializeRuntime(options: InternalRuntimeOptions, initialState: WorldState) {
+async function initializeRuntime(options: InternalRuntimeOptions, initialState: WorldState, development = false) {
   const repo = new SqliteRepository(options.sqlite);
   try { await repo.initialize(); }
   catch { throw new GameRuntimeError(failure("STORAGE_ERROR")); }
@@ -69,8 +87,15 @@ async function initializeRuntime(options: InternalRuntimeOptions, initialState: 
   const transaction = <T>(work: (tx: StoryTransaction) => Promise<T>) => safe(() => repo.transaction(work));
   const getSettings = () => transaction((tx) => tx.getSetting<ModelSettings>(modelSetting));
   const narrator = options.narrator ?? createModelNarrator(models, index, getSettings, undefined,
-    (context, reason) => recordRejectedProposal(repo, context, reason));
-  const jobs = new JobRunner(repo, narrator);
+    (context, reason) => recordRejectedProposal(repo, context, reason),
+    development ? (context, trace) => transaction(async tx => {
+      const attempt = await tx.get<AttemptRow>("attempts", context.campaign_id, context.generation_attempt_id);
+      if (attempt?.status !== "running" || attempt.turn_id !== context.turn_id) return;
+      attempt.prompt_trace = { ...attempt.prompt_trace, ...trace };
+      await tx.put("attempts", context.campaign_id, context.generation_attempt_id, attempt);
+    }) : undefined,
+    campaignId => transaction(tx => tx.listExposures(campaignId)));
+  const jobs = new JobRunner(repo, narrator, options.sqlite, development);
   await safe(() => jobs.recover());
 
   async function createCampaign(request: CreateCampaignRequest, state: WorldState, checkpointOpening?: string): Promise<PlayerSnapshot> {
@@ -222,18 +247,18 @@ async function initializeRuntime(options: InternalRuntimeOptions, initialState: 
         return ["# " + escapeMarkdown(campaign.title), ...body, ""].join("\n\n");
       });
     },
-    getModelConfig: () => safe(async () => models.getPublic(await getSettings())),
+    getModelConfig: () => safe(async () => modelConfigView(await models.getPublic(await getSettings()))),
     saveModelConfig(config) {
       return transaction(async (tx) => {
         const settings = await models.save(config, await tx.getSetting<ModelSettings>(modelSetting));
-        const { has_api_key, ...persisted } = settings;
+        const { has_api_key, has_extractor_api_key, ...persisted } = settings;
         await tx.putSetting(modelSetting, persisted);
-        return settings;
+        return modelConfigView(settings);
       });
     },
     testModelConnection: (override) => safe(async () => models.test(await getSettings(), override)),
   };
-  return { game, createCampaign };
+  return { game, createCampaign, transaction };
 }
 
 async function publicHistory(tx: StoryTransaction, branch: BranchRow): Promise<StoryBlock[]> {

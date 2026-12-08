@@ -1,6 +1,6 @@
 # 《哀鸿·雪落无声》本地引擎 0.2.0
 
-故事基线为 v20.0（自动迁移旧版 v19.0 SQLite 存档并兼容导入合法 v19.0 加密存档包）。运行时在宿主内直接调用，SQLite 持久化存档，配好模型后由宿主的 HTTP 驱动直连供应商。工作区的入口是 `@xueluo/engine` 和 `@xueluo/contracts`。
+故事基线为 v22.8。迁移链支持 v19.0、v20.0 和 v22.0 的 SQLite 存档与加密存档包，保留已经提交的正文、日期、事件和结算结果。运行时在宿主内直接调用，SQLite 持久化存档，配好模型后由宿主的 HTTP 驱动直连供应商。工作区的入口是 `@xueluo/engine` 和 `@xueluo/contracts`。
 
 ## 宿主接入
 
@@ -22,7 +22,7 @@ const unsubscribe = game.subscribeEvents(state.campaign_id, state.event_cursor, 
 - **SQLite** 使用支持 JSON 函数和外键的 SQLite。一个 `transaction` 回调必须占用同一条连接、在读之前取得写保留锁（例如 `BEGIN IMMEDIATE`），并在回调或 `COMMIT` 抛错时回滚。应用启动时每个数据库初始化一次运行时，多窗口共享该实例。初始化会接管存档里中断的生成任务。旧执行令牌会失效，已锁定的骰值保留。接管时可能重新向模型发送请求。
 - **HTTP** 由宿主实现超时、取消和响应读取。提供商使用非流式完整响应，回合进度（含可选瞬时阶段事件 `StreamEvent.stage`: `"writing" | "extracting" | "repairing"`）通过本地事件订阅推送。Android 使用原生 HTTP 驱动时，确保供应商响应能映射到 `status`、`headers` 和 `text`。模型配置使用 `saveModelConfig` 和 `testModelConnection`，支持可选 `extractor_model` 用于双模型分流（Stage 1 执笔用主模型、Stage 2 填表与纠错用轻量模型；留空则全阶段复用主模型）。
 - **安全存储** 由宿主实现 `SecretStore`。模型凭据进入该端口。使用设备绑定备份时，同一端口还保存设备备份密钥。宿主应提供 Web Crypto、`TextEncoder`、`TextDecoder`、`atob` 和 `btoa` 运行能力。
-- **原稿** 通过 `StorySourceLoader.readText(relativePath)` 从宿主私有只读内容区提供。原稿路径相对 v20.0 目录，例如 `00_开团与主持手册.md`、`01_人物.md`。`readBytes` 可用于校验原件。界面通过公共夹具和运行时的公开投影获取内容。
+- **原稿** 通过 `StorySourceLoader.readText(relativePath)` 从宿主私有只读内容区提供。原稿路径相对 v22.8 目录，例如 `00_开团与主持手册.md`、`01_人物.md`。`readBytes` 可用于校验原件。界面通过公共夹具和运行时的公开投影获取内容。
 - **回合** 用当前快照的分支与双版本发送命令。重试同一操作沿用原 `operation_id` 和原负载。提交成功后从本地事件唤醒查询，断开后用 `getPlayerState`、`getTurn` 和上次游标恢复。离开页面时调用订阅返回的清理函数。玩家选择自掷后，`choose_player_self_roll` 可保存待报点状态。
 - **本地文件** 完整存档包是 AES-GCM 密文、格式版本和 SHA-256 校验和。跨设备保存和恢复时，两端分别传入同一个 `{ passphrase }`，口令单独保管。省略口令使用设备安全存储。导入会创建新局。阅读位置通过 `saveReadingCursor` 保存，恢复时把设备 ID 传给 `getPlayerState`。CG 确认入屏后提交 `cue_id`。小说导出只取所选路线的公开正文。
 

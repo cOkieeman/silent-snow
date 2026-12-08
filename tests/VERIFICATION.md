@@ -205,3 +205,110 @@ GLM 作家第 2/3 轮 `cached_tokens`，S-B 首批 0 / 21,504，复跑 21,504 / 
 | `npm test` | 退出 0，37 个文件、530 项通过 |
 
 使用开发运行时、Node 原生 `fetch` 与隔离磁盘 SQLite，临时脚本、测试日志及 SQLite 路径已清理。安装包和真机未验收。逐轮时长、缓存、停点和文风前后对照见[文风与缓存交接单](../docs/handoff/CODEX_PROSE_POLISH_AND_CACHE_HANDOFF.md#五2026-12-05-引擎验收记录)。
+
+## 2026-12-05 v0.7.0 编剧工作台离线验收
+
+新增 18 项离线回归。11 个预设均通过真实磁盘 SQLite 建档和后续回合，覆盖偏院调查的不同阶段、驶离渡口后触发命运骰、HE 和解继续对话。自定义沙盒覆盖农历日期与时刻、可见性、存档隔离、回溯与导入导出。原有 S02、S03 和 S03_known_voice 的回归继续通过。
+
+可选补充规则覆盖缺失、空白、4,000 字截断与下一回合读取更新。十份官方文件的字节校验均匹配。场外问答跳过补充规则。开发态轨迹仅返回回合 ID、章节引用、长度和截断状态及省略历史条数。公开快照、历史与普通运行时继续保持原边界。
+
+| 命令 | 结果 |
+| --- | --- |
+| 根目录 `npm.cmd run check:fixtures`、`npm.cmd run typecheck` | 均退出 0 |
+| 根目录 `npm.cmd test` | 退出 0，38 个文件、548 项 |
+| 前端 `check:public-boundary`、`typecheck`、`build`、`build:engine`、`build:engine:android` | 均退出 0 |
+
+Windows EXE 核对 v0.7.0 与已验证引擎。Android 正式与 Debug APK 的 v1、v2 签名均通过，签名分别匹配上版对应包，`versionCode=700`。两份 APK 内部引擎、官方文本和媒体资源与构建输入一致。打包采用不嵌入模型凭据的公共配置。本轮使用受控 HTTP 替身，未请求真实模型或执行设备安装。
+
+## v0.7.0 Debug 清单复验
+
+Vite 宿主使用独立磁盘 SQLite、临时挂载目录和受控 HTTP 提案。渲染验证使用 Edge 与缓存的 Playwright，分别运行实际组件和离线演示客户端。外部页面请求被隔离。Electron 检查依据宿主调用链和正式包静态导入，Android 检查依据 APK 内容。本轮没有真实模型调用、设备安装或重新打包。
+
+| 项 | 结论与复现证据 |
+| --- | --- |
+| A1 热重载与订阅 | **引擎修复后通过。** 改动前，用同一 SQLite 连接重建运行时会把仍在生成的任务标成待恢复。拦住首个作家请求再重载，作家实际被调用两次，最后只有一个候选。改动后，四种挂载操作都在原 SSE 上收到一次后续提交及两次生成阶段。拦住作家时重载继续等待原请求，释放后共一次作家、一次提取、一次提交。另有通过新运行时取消旧请求的回归。 |
+| A2 空降器 | **修复后通过。** 工作台默认表单原样提交成功。「子时」「天黑」提示可用时段和时刻格式，匿名局写实名时提示改用匿名描述。按顺治六年历表二月三十有效，三月三十被拒并说明原因。现有 RPC 错误码继续为 `INVALID_INPUT`，宿主返回可供前端提示的具体文案。 |
+| A3 补充规则与体检 | **挂载通过，体检失败。** 只放 03 的目录可载入，内部轨迹含 03，删除并重载或恢复官方基线后下一轮即消失。体检清单漏了 17 个手册章节。实删「抵达与值守」后宿主仍返回 `health.ok=true`，W01 随即因找不到章节失败。`ref-r4` 的体检上限是无限，实际检索为 1,600 字。手册「2.2」与「4.1」在场外另有更短的检索上限，现有体检只表示主路径预算。 |
+| B4 画卷 | **部分通过。** 已挂载锚点的长回合，上翻时未弹，回到底部后展卷。人为延迟图像，后台未送回执，回前台恰好送一次；加载前关闭记为本机跳过，刷新后未重弹。播种历史 cue 与排队时切路由均未重弹。另复现两处错误：正文与 cue 同批入队时，旧正文列表尚无锚点便弹卷。正常快速加载的图像已触发 `load`，且有自然宽度，但未进入 `is-loaded`，不透明度为 0，也没有回执。 |
+| B5 可见性 | **桌面浏览器通过。** 逐一由当面切到隔墙、未知声源与离场，在切换提交的同一轮读 DOM，立绘元素均为 0。两种隔墙提示距舞台水平中心差 0 px。 |
+| C6 音频 | **浏览器通过。** 实际本地 OGG 快切三首，稳态为 2 条循环、0 条渐出、0 条音效。静音及模拟退到后台时播放中的媒体为 0。返回后只听到当前曲与当前环境音，旧曲未复活。 |
+| C7 显文与阅读锚 | **部分通过。** 三段同回合新文在 140 ms 时已全部显示。新段先以 `immediate` 挂载并报告已完成，父组件随后识别为新回合时直接标成 `done`。单段直接进入实际 RAF 打字时，点击将 5 字补至 240 字，1 秒后仍为 240 字。上翻后有新文提示，滚动位置保持 2510 px，改变字号行距后锚块保持一致。 |
+| D8 弹窗与减弱动效 | **部分通过。** 近况、确认框、存档册和移动菜单各连续三次开关，退出后没有残留遮罩或指针锁定，背景按钮可用。Escape 后焦点都未返回打开按钮。应用减弱动效和系统减弱动效均撤掉雪景 Canvas，呼吸动画停止，Motion 的淡入仍可观察到。 |
+| E9 正式包 | **静态冒烟通过。** Windows 的宿主相对导入均可解析，宿主、覆盖加载器和引擎通过 Node 语法检查，内置 3 份原稿与官方文件逐字节一致。双 APK 的 ZIP CRC 通过，内嵌引擎均含 11 个跳点和两个开发入口，未发现配置密钥文件。 |
+
+前端接缝缺陷保留复现供前端组处理。体检应与引擎共用章节和预算来源；演出遇到明确但尚未挂载的锚点应继续等待，画卷应处理已完成加载的图片；阅读器应在新段首次挂载前确定显文阶段；受控弹窗应把焦点还给触发按钮，并为减弱偏好显式关闭 Motion 渐变。定位见 [storyOverrideLoader](../frontend/server/storyOverrideLoader.mjs)、[director](../frontend/src/presentation/director.ts)、[CgCurtain](../frontend/src/presentation/CgCurtain.tsx)、[NovelReader](../frontend/src/reader/NovelReader.tsx) 与 [StoryBlockRow](../frontend/src/reader/StoryBlockRow.tsx)。
+
+本轮新增 6 项回归，根目录 `check:fixtures`、`typecheck`、`test` 与前端 `check:public-boundary`、`typecheck` 均通过。全量结果为 38 个文件、554 项。
+
+## 2026-12-06 v0.8.0 全文上下文与编剧轨迹离线验收
+
+- W01–W11 的正戏 Writer 均收到逐字保留的 00、01 全文。03 按轮读取，位于玩家输入之前，单改 03 时 system 逐字节一致。改 01 后下一轮收到新全文。超预算只删较早对话和按需考据，必载材料超额时留告警。OOC 保持单步轻量检索。
+- Anthropic 测试请求的缓存块只含 Writer system。受控响应验证 Anthropic、OpenAI 兼容和 Gemini 的用量回传，以及代理拒收缓存块时的兼容回退。实际线上缓存命中率未测。
+- 使用受控 HTTP 与真实磁盘 SQLite 验证翻墙进入里屋、同一背景锚点下转入柴房、立绘在离场后清除。官线回令缺前置时记录降级告警，实际地点、视野、时间和记忆照常提交。重开数据库及重新导入存档后，已批准的舞台状态可恢复。失败骰、无授权快进、匿名场景泄漏和不合法日期门禁均有负向回归。
+- 首次请求发出前即可读取生成中轨迹。失败后重开数据库仍能读取原始回复和复核记录。轨迹只提供给开发运行时，公开回合、快照和存档归档继续通过隔离检查。
+
+| 实际命令 | 结果 |
+| --- | --- |
+| `npm.cmd run check:fixtures` | 退出 0 |
+| `npm.cmd run typecheck` | 退出 0 |
+| `npx.cmd --no-install vitest run --reporter=dot` | 退出 0，38 个文件、557 项通过 |
+
+本轮验证使用离线 HTTP 替身和自动清理的临时 SQLite 库。
+
+## 2026-12-07 v22.0 故事基线与迁移 006
+
+- 校验 v22.0 全部 10 份原件。00 与 01 匹配新指纹，02 与七张 CG 的指纹和 v20.0 一致。使用 v20.0 磁盘原件复算历史发布清单哈希，核验已登记的规则锚点、R0、R7 和逐字的新开场。
+- 真实 SQLite 覆盖新建库、v19.0（迁移 004）和 v20.0（迁移 005）接续。升级前后的导出记录逐项一致，保留历史正文、操作回执及 CG 曝光。注入迁移中断后，旧版本与历史仍可读取，再次打开可完成升级。校验不匹配的历史发布指纹会被拒绝。
+- 两种旧版本均用加密测试包验证导入，并拒绝篡改的内容指纹。公开夹具已由内部投影重新生成。
+
+| 实际命令 | 结果 |
+| --- | --- |
+| `npm.cmd run check:fixtures` | 退出 0 |
+| `npm.cmd run typecheck` | 退出 0 |
+| `npm.cmd test -- --reporter=dot` | 退出 0，38 个文件、572 项通过 |
+
+验证使用离线模型替身和临时 SQLite 文件。当前宿主的原稿路径仍指向 v20.0，打包接入时需要将只读来源切换至 v22.0。
+
+## 2026-12-07 正式 CG 语义触发验收
+
+- 配图候选按已曝光记录与故事粗阶段生成。受控 Extractor 响应覆盖七张图、跨段目击概括、非原时段的王府画面、无需关键词的抵达回合，以及偏院无对白的当面静默。Extractor 省略配图时引擎照常提交正文。
+- 真实 SQLite 回归覆盖整局曝光、生成中收到曝光回执、下一轮候选移除，以及场外、遮挡、匿名和尾声阶段边界。公开快照、回合详情与存档导出均通过私密说明和诊断字段隔离检查。
+
+| 实际命令 | 结果 |
+| --- | --- |
+| `npm.cmd run check:fixtures` | 退出 0 |
+| `npm.cmd run typecheck` | 退出 0 |
+| `npm.cmd test -- --reporter=dot` | 退出 0，38 个文件、571 项通过 |
+
+## 2026-12-08 v0.8.0 稳定性审计离线回归
+
+- 受控 HTTP 和真实 SQLite 覆盖 Writer 格式修复、配角称谓、隔墙匿名、折返城门及老林头知悉提案、住宿跨夜与首睡记账、玩家未授权时拒绝擅自过夜。语法诊断和供应商错误均验证私有记录及公开隔离。
+- 教学骰覆盖自然输入、代掷重传、已锁骰故障恢复、固定结果重写、候选往返采纳与归档。公开 `decision_snapshot` 来源于锁定结果，篡改归档骰点会拒绝导入。掷骰前的预览仍见于快照，候选列表只列结果版本。
+- 离线传输替身覆盖瞬态退避上限、取消、`Retry-After`、总超时与截断后单次放宽预算。回归覆盖卷首、待选专长、普通骰确认与报点、命运骰、失败和停止恢复、和解、后日谈和完成后的权限。
+
+| 实际命令 | 结果 |
+| --- | --- |
+| `npm.cmd run check:fixtures` | 退出 0 |
+| `npm.cmd run typecheck` | 退出 0 |
+| `npm.cmd test -- --reporter=dot` | 退出 0，38 个文件、607 项通过 |
+| `npm.cmd run check:public-boundary`（`frontend/`） | 退出 0 |
+
+使用临时磁盘 SQLite 和受控 HTTP，无在线模型消耗。原实跑的被拒稿及指定教学骰行未在本机可用存档中找到，线上 20 轮仍待验证。详情见 [v0.8.0 稳定性审计交接单](../docs/handoff/CODEX_FULL_DEBUG_AND_STABILITY_AUDIT_v0.8.0.md#4-2026-12-08-离线验收回执)。
+
+## 2026-12-08 v22.8 故事基线与方案 A
+
+- 逐字核对永定门新开场，验证识别已交付的 v22.0 开场。校验新版全部十份原件，包括旧版 `02` 与七张 CG 的一致性及五个新增场景锚点。
+- 迁移 007 覆盖 v19.0、v20.0、v22.0 的磁盘 SQLite 和 AES-GCM 存档包。回归验证历史开场、曝光、回执、三月旧 D0 和回溯，以及迁移中断回滚和错指纹拒绝。
+- 按引擎算法复算的整表 SHA-256 为 v22.0 `c16b174aa72b33f59a8adeaebc2ded6f91092b5453e6403a402257bb2536c93e` 与 v22.8 `075dd581536f7d669858d469f2818b00253127bd72401a817510ee92800180ba`。整表值与交接单不同，单文件指纹全部吻合，现有 SQLite 的 v22.0 发布记录也与复算值一致。迁移和导入据此校验。
+- 新 D0 在二月十六至廿五按实际起病落账。廿五为默认到期日，D+ 节点随实际 D0 推算。W09 取调查里程碑及 D+8。覆盖病愈初入城的 D+7 边界、观察院夜离、十四京剧隔纱和当面、府门当天捎话、十五夜主府裂缝进院。
+- Writer 精简场景级镜头和对白指令，保留玩家授权、视听范围、匿名、私密信息、待定判定和时间边界。原稿指定给玩家看的演出与角色知情分别处理。
+
+全量 `npm test` 通过，39 个文件、666 项。`npm run check:fixtures` 与 `npm run typecheck` 均退出 0。验证使用受控提案、离线 HTTP 和临时磁盘 SQLite。
+
+### 改动文件清单
+
+| 范围 | 文件（相对于各行所列目录） |
+| --- | --- |
+| `packages/contracts/` | `README.md`、`src/public.ts`、`src/fixtures/internal.json`、`src/fixtures/public.json` |
+| `packages/engine/` | `README.md`、`migrations/007-story-v22-8.ts`、`src/storage/index.ts`、`src/retrieval/index.ts`、`src/retrieval/manifest.ts`、`src/domain/calendar.ts`、`src/domain/narrative.ts`、`src/narrative/index.ts`、`src/narrative/prompt-instructions.ts`、`src/narrative/turn-preset.ts`、`src/narrative/writer.ts`、`src/runtime/development-checkpoints.ts` |
+| `tests/` | `VERIFICATION.md`、`support/game.ts`、`contracts/public-boundary.test.ts`、`narrative/calendar-preset.test.ts`、`narrative/g2-illustrations.test.ts`、`narrative/provider-response-events.test.ts`、`narrative/providers.test.ts`、`narrative/sources.test.ts`、`narrative/writer.test.ts`、`rules/calendar.test.ts`、`rules/fate-roll.test.ts`、`scenarios/playtest-r20.test.ts`、`scenarios/story-rules.test.ts`、`scenarios/story-v22-8.test.ts`、`scenarios/writer-workbench.test.ts`、`storage/story-repository.test.ts`、`storage/story-v20-migration.test.ts` |

@@ -1,3 +1,4 @@
+import { AnimatePresence, motion } from 'motion/react';
 import { useEffect, useRef, useState } from 'react';
 import {
   getCachedAsset,
@@ -7,6 +8,12 @@ import {
 } from '../contracts/assetManifest';
 import type { ActiveStageState, SceneMeta } from '../contracts/public';
 import { IconAcoustic } from '../design/icons';
+import {
+  pillPopVariants,
+  plaqueVariants,
+  TRANSITION_SCENE,
+  TRANSITION_SPRITE
+} from '../design/motion';
 import { audioEngine } from './audioEngine';
 import { SnowCanvas } from './SnowCanvas';
 import './presentation.css';
@@ -17,6 +24,8 @@ interface CharacterStageProps {
   scene: SceneMeta;
   routeKey?: string;
   mode: 'desktop' | 'mobile-immersive';
+  mobileGaze?: boolean;
+  desktopGaze?: boolean;
   reducedMotion?: boolean;
   demoPreviewSpriteId?: string | null;
   onDemoPreviewSprite?: (assetId: string) => void;
@@ -49,7 +58,7 @@ function preloadAndDecode(url: string): Promise<void> {
  * Dedicated background mapping across all 17 v20.0 locations using all 11
  * staged 1920x1080 WebP backgrounds in the public asset manifest.
  */
-function resolveFallbackBgId(locationLabel: string): string {
+export function resolveFallbackBgId(locationLabel: string): string {
   if (/渡口|水路|河岸|江南|船/.test(locationLabel)) {
     return 'bg_river_ferry';
   }
@@ -86,7 +95,8 @@ function resolveFallbackBgId(locationLabel: string): string {
 function getSnowIntensity(scene: SceneMeta): 'none' | 'light' | 'snowing' {
   const loc = scene.location_label || '';
   const isIndoor =
-    /门边|东偏院|梳妆|衣饰铺|戏院|后场|主府/.test(loc) && !/门外|路上|城外|场院/.test(loc);
+    /门边|东偏院|梳妆|衣饰铺|戏院|后场|主府|里屋|屋内|屋里|室内|卧房|书房|厢房|厅堂|客舍|茶楼|酒楼|阁楼|禅房/.test(loc) &&
+    !/门外|窗外|墙外|外墙|路上|城外|场院|院外|屋顶/.test(loc);
   if (isIndoor) return 'none';
   if (/二月十三|二月十四|二月十五/.test(scene.lunar_date || '')) return 'snowing';
   if (/永定门|路上|城外|门外|场院|街面|痘神庙/.test(loc)) return 'light';
@@ -113,6 +123,8 @@ export function CharacterStage({
   scene,
   routeKey = '',
   mode,
+  mobileGaze = false,
+  desktopGaze = false,
   reducedMotion = false,
   demoPreviewSpriteId,
   onDemoPreviewSprite,
@@ -183,10 +195,9 @@ export function CharacterStage({
     : null;
   const spriteAsset = getCachedAsset(manifest, effectiveSpriteId);
 
-  // Zero-jitter pre-decoded double-buffered sprite crossfade + subtle expression-shift alive cue
+  // Zero-jitter, anchor-locked pre-decoded double-buffered sprite crossfade (strictly NO shake/bounce)
   const [shownUrl, setShownUrl] = useState<string | null>(spriteAsset?.url ?? null);
   const [prevUrl, setPrevUrl] = useState<string | null>(null);
-  const [expressionShiftTick, setExpressionShiftTick] = useState(0);
   const shownSpriteUrlRef = useRef<string | null>(spriteAsset?.url ?? null);
 
   useEffect(() => {
@@ -197,16 +208,12 @@ export function CharacterStage({
 
     const commit = () => {
       if (cancelled) return;
-      const hadPrevSprite = Boolean(shownSpriteUrlRef.current);
       setShownUrl((current) => {
         setPrevUrl(current);
         return nextUrl;
       });
       shownSpriteUrlRef.current = nextUrl;
-      if (hadPrevSprite && nextUrl) {
-        setExpressionShiftTick((n) => n + 1);
-      }
-      clearTimer = window.setTimeout(() => setPrevUrl(null), 240);
+      clearTimer = window.setTimeout(() => setPrevUrl(null), 260);
     };
 
     if (nextUrl) {
@@ -233,8 +240,9 @@ export function CharacterStage({
     return () => window.clearTimeout(timer);
   }, [canShowCharacter, whitelistedSprites]);
 
-  // Transient scene transition plaque ONLY on genuine in-campaign location change
+  // Transient Xuan-paper chapter plaque + ink-wash veil ONLY on genuine in-campaign location change
   const [scenePlaque, setScenePlaque] = useState<{ location: string; time: string } | null>(null);
+  const [inkWashKey, setInkWashKey] = useState<number>(0);
   const prevSceneRef = useRef<{ route: string; location: string }>({
     route: routeKey,
     location: scene.location_label
@@ -254,16 +262,19 @@ export function CharacterStage({
       location: scene.location_label,
       time: `${scene.lunar_date} · ${scene.time_of_day}`
     });
-    const timer = window.setTimeout(() => setScenePlaque(null), 2600);
+    if (!reducedMotion) {
+      setInkWashKey((k) => k + 1);
+    }
+    const timer = window.setTimeout(() => setScenePlaque(null), 2800);
     return () => window.clearTimeout(timer);
-  }, [routeKey, scene.location_label, scene.lunar_date, scene.time_of_day]);
+  }, [routeKey, scene.location_label, scene.lunar_date, scene.time_of_day, reducedMotion]);
 
   const snowIntensity = getSnowIntensity(scene);
   const timeMood = getTimeMood(scene.time_of_day || '');
 
   return (
     <div
-      className={`stage-root mode-${mode} mood-${timeMood}`}
+      className={`stage-root mode-${mode} mood-${timeMood} ${mobileGaze ? 'is-mobile-gaze' : ''} ${desktopGaze ? 'is-desktop-gaze' : ''}`}
       onClick={onStageClick}
       role={onStageClick ? 'button' : undefined}
       tabIndex={onStageClick ? 0 : undefined}
@@ -280,8 +291,12 @@ export function CharacterStage({
       aria-label={onStageClick ? '切换戏台与书卷视图' : '场景与人物戏台'}
     >
       {prevBg && (
-        <div
+        <motion.div
+          key={`bg-prev-${prevBg.asset_id}`}
           className="stage-bg-layer is-exiting"
+          initial={{ opacity: canShowCharacter ? 0.56 : 0.72 }}
+          animate={{ opacity: 0 }}
+          transition={TRANSITION_SCENE}
           style={{
             backgroundImage: `url(${prevBg.url})`,
             backgroundPosition: `${Math.round((prevBg.focal_x ?? 0.5) * 100)}% ${Math.round((prevBg.focal_y ?? 0.45) * 100)}%`
@@ -290,13 +305,21 @@ export function CharacterStage({
       )}
 
       {shownBg && (
-        <div
+        <motion.div
+          key={`bg-shown-${shownBg.asset_id}`}
           className={`stage-bg-layer ${canShowCharacter ? 'is-dimmed' : ''}`}
+          initial={{ opacity: prevBg ? 0.25 : 0 }}
+          animate={{ opacity: desktopGaze ? 0.92 : canShowCharacter ? 0.68 : 0.78 }}
+          transition={TRANSITION_SCENE}
           style={{
             backgroundImage: `url(${shownBg.url})`,
             backgroundPosition: `${Math.round((shownBg.focal_x ?? 0.5) * 100)}% ${Math.round((shownBg.focal_y ?? 0.45) * 100)}%`
           }}
         />
+      )}
+
+      {inkWashKey > 0 && !reducedMotion && (
+        <div key={`ink-wash-${inkWashKey}`} className="stage-ink-wash" aria-hidden="true" />
       )}
 
       <div className={`stage-time-tint mood-${timeMood}`} />
@@ -308,24 +331,30 @@ export function CharacterStage({
 
       {canShowCharacter && shownUrl && <div className="stage-figure-halo" />}
 
+      {/* Strict defensive visibility lock: immediately unmounts with ZERO exit linger when leaving face_to_face */}
       {canShowCharacter && (
         <div className="stage-sprite-wrap">
           {prevUrl && (
-            <img
+            <motion.img
+              key={`sprite-prev-${prevUrl}`}
               src={prevUrl}
               alt=""
               className="stage-sprite-img"
-              style={{ opacity: 0 }}
+              initial={{ opacity: 1 }}
+              animate={{ opacity: 0 }}
+              transition={TRANSITION_SPRITE}
               draggable={false}
             />
           )}
           {shownUrl && (
-            <img
-              key={expressionShiftTick > 0 ? `exp_${expressionShiftTick}` : 'exp_init'}
+            <motion.img
+              key={`sprite-shown-${shownUrl}`}
               src={shownUrl}
               alt={stage.character_display_name ?? '林翩翩'}
-              className={`stage-sprite-img ${expressionShiftTick > 0 ? 'is-expression-shift' : ''}`}
-              style={{ opacity: 1 }}
+              className="stage-sprite-img"
+              initial={{ opacity: prevUrl ? 0 : 0.01 }}
+              animate={{ opacity: 1 }}
+              transition={TRANSITION_SPRITE}
               draggable={false}
             />
           )}
@@ -333,23 +362,44 @@ export function CharacterStage({
       )}
 
       {/* Transient location-change title plaque */}
-      {scenePlaque && (
-        <div className="stage-scene-plaque" role="status" aria-live="polite">
-          <span className="stage-scene-plaque-loc">{scenePlaque.location}</span>
-          <span className="stage-scene-plaque-time tabular">{scenePlaque.time}</span>
-        </div>
-      )}
+      <AnimatePresence>
+        {scenePlaque && (
+          <motion.div
+            key={`${scenePlaque.location}-${scenePlaque.time}`}
+            className="stage-scene-plaque"
+            variants={plaqueVariants}
+            initial="hidden"
+            animate="visible"
+            exit="exit"
+            role="status"
+            aria-live="polite"
+          >
+            <span className="stage-scene-plaque-seal" aria-hidden="true" />
+            <span className="stage-scene-plaque-loc">{scenePlaque.location}</span>
+            <span className="stage-scene-plaque-time tabular">{scenePlaque.time}</span>
+          </motion.div>
+        )}
+      </AnimatePresence>
 
       {/* Behind-wall or unknown-voice acoustic indicator — zero face, zero leaked identity */}
-      {!canShowCharacter &&
-        (stage.visibility_mode === 'behind_wall' || stage.visibility_mode === 'unknown_voice') && (
-          <div className="stage-acoustic-pill">
-            <IconAcoustic size={17} />
-            <span>
-              {stage.visibility_mode === 'unknown_voice' ? '门内有声' : '隔门闻声'}
-            </span>
-          </div>
-        )}
+      <AnimatePresence>
+        {!canShowCharacter &&
+          (stage.visibility_mode === 'behind_wall' || stage.visibility_mode === 'unknown_voice') && (
+            <motion.div
+              key={stage.visibility_mode}
+              className="stage-acoustic-pill"
+              variants={pillPopVariants}
+              initial="hidden"
+              animate="visible"
+              exit="exit"
+            >
+              <IconAcoustic size={17} />
+              <span>
+                {stage.visibility_mode === 'unknown_voice' ? '门内有声' : '隔门闻声'}
+              </span>
+            </motion.div>
+          )}
+      </AnimatePresence>
 
       {/* Optional S02 whitelisted expression quick-preview strip (demo verification aid) */}
       {showExpressionPreviewStrip &&
@@ -376,14 +426,12 @@ export function CharacterStage({
           </div>
         )}
 
-      {/* Quiet scene footer on desktop stage */}
-      {mode === 'desktop' && (
+      {/* Quiet non-duplicate time-mood caption on desktop stage (titlebar already displays date + location once) */}
+      {mode === 'desktop' && scene.time_of_day && (
         <div className="stage-footer-bar">
-          <div className="stage-scene-tag">
-            <span className="stage-scene-location">{scene.location_label}</span>
-            <span className="stage-scene-date tabular">
-              {scene.lunar_date} · {scene.time_of_day}
-            </span>
+          <div className="stage-quiet-caption" title={`${scene.location_label} · ${scene.time_of_day}`}>
+            <span className="stage-quiet-bar" aria-hidden="true" />
+            <span>{scene.time_of_day}</span>
           </div>
         </div>
       )}

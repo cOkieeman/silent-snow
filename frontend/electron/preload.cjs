@@ -54,5 +54,33 @@ contextBridge.exposeInMainWorld('xueluoDesktop', {
     saveBinary: (opts) => ipcRenderer.invoke('xueluo:fs:save-binary', opts),
     openText: (opts) => ipcRenderer.invoke('xueluo:fs:open-text', opts),
     openDataFolder: () => ipcRenderer.invoke('xueluo:fs:open-data-folder')
+  },
+
+  storyOverride: {
+    getStatus: () => ipcRenderer.invoke('xueluo:story-override:status'),
+    pickFolder: () => ipcRenderer.invoke('xueluo:story-override:pick-folder'),
+    exportStarter: () => ipcRenderer.invoke('xueluo:story-override:export-starter'),
+    openFolder: () => ipcRenderer.invoke('xueluo:story-override:open-folder'),
+    setFolder: (folderPath) => ipcRenderer.invoke('xueluo:story-override:set-folder', folderPath),
+    setFiles: (filesMap) => ipcRenderer.invoke('xueluo:story-override:set-files', filesMap),
+    readSupplement: () => ipcRenderer.invoke('xueluo:story-override:read-supplement'),
+    saveSupplement: (text) => ipcRenderer.invoke('xueluo:story-override:save-supplement', text),
+    readSection: (fileName, target) =>
+      ipcRenderer.invoke('xueluo:story-override:read-section', fileName, target),
+    listChapters: (fileName) =>
+      ipcRenderer.invoke('xueluo:story-override:list-chapters', fileName),
+    readWorldbook: () => ipcRenderer.invoke('xueluo:story-override:read-worldbook'),
+    saveWorldbook: (doc) => ipcRenderer.invoke('xueluo:story-override:save-worldbook', doc),
+    saveSection: (fileName, target, newBody) =>
+      ipcRenderer.invoke('xueluo:story-override:save-section', fileName, target, newBody),
+    saveDirectorNote: (fileName, target, noteText) =>
+      ipcRenderer.invoke('xueluo:story-override:save-director-note', fileName, target, noteText),
+    reload: () => ipcRenderer.invoke('xueluo:story-override:reload'),
+    clear: () => ipcRenderer.invoke('xueluo:story-override:clear'),
+    onChanged: (cb) => {
+      const listener = (_evt, payload) => cb(payload);
+      ipcRenderer.on('xueluo:story-override:changed', listener);
+      return () => ipcRenderer.removeListener('xueluo:story-override:changed', listener);
+    }
   }
 });

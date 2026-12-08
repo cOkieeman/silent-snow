@@ -25,6 +25,7 @@ export const WorldStateSchema = z.strictObject({
   reflection: stringList, inventory: stringList,
   cg06_doorway: z.boolean(), calendar: CalendarStateSchema.optional(),
   ending: EndingStateSchema.optional(),
+  active_stage: z.string().regex(/^char_pianpian_exp_(?:01|03|06|07|08|09|10|11|14|15)$/u).optional(),
 });
 export const WorldEventSchema = z.discriminatedUnion("type", [
   ...CalendarEventSchemas,
@@ -44,6 +45,7 @@ export const WorldEventSchema = z.discriminatedUnion("type", [
   z.strictObject({ type: z.literal("departure_completed") }),
   z.strictObject({ type: z.literal("item_transferred"), item: label, action: z.enum(["received", "given"]) }),
   z.strictObject({ type: z.literal("tutorial_used") }),
+  z.strictObject({ type: z.literal("stage_expression_set"), asset_id: WorldStateSchema.shape.active_stage.unwrap() }),
   z.strictObject({ type: z.literal("response_point_set"), response_point: ResponsePointSchema }),
 ]);
 export const DecisionProposalSchema = z.strictObject({
@@ -51,9 +53,13 @@ export const DecisionProposalSchema = z.strictObject({
   action_summary: label, difficulty_dc: z.number().int().min(2).max(22), specialty_key: SpecialtySchema.nullable(),
   success_stakes: label, failure_stakes: label,
 });
+export const PublicNpcRoleSchema = z.enum([
+  "老林头", "掌柜", "门房", "看院人", "管院人", "守院人", "偏院看守", "小二", "店小二", "店家", "管事", "婆子",
+  "春杏", "顾福", "老王", "郎中", "大夫", "车夫", "官差", "路人", "高个", "矮个", "在场之人",
+]);
 const ProposalBlockSchema = z.strictObject({
   kind: StoryBlockKindSchema, text: z.string().min(1).max(16_000),
-  speaker: z.enum(["pianpian", "player", "guard", "unknown"]).optional(),
+  speaker: z.enum(["pianpian", "player", "guard", "unknown", ...PublicNpcRoleSchema.options]).optional(),
 });
 export const PresentationSuggestionSchema = z.strictObject({
   kind: z.enum(["pianpian_expression", "cg01", "cg02", "cg03", "cg04", "cg05", "cg06", "cg07"]),
@@ -73,6 +79,8 @@ export const NarrativeProposalSchema = z.strictObject({
   events: z.array(WorldEventSchema).max(32), response_point: NarrativeResponsePointSchema,
   decision: DecisionProposalSchema.optional(), presentation: z.array(PresentationSuggestionSchema).max(16).optional(),
   sources: z.array(label).max(64),
+  // Optional display metadata is filtered after approval. Its validity cannot reject the prose.
+  suggested_actions: z.unknown().optional(),
 });
 export const FactEditSchema = z.strictObject({
   candidate_id: identifier, block_id: identifier, kind: z.enum(["narration", "dialogue"]),
@@ -97,7 +105,7 @@ export interface Narrator {
   propose(
     context: StoryContext,
     signal?: AbortSignal,
-    validate?: (proposal: NarrativeProposal) => void,
+    validate?: (proposal: NarrativeProposal, warn?: (reason: string) => void) => void,
     onStage?: (stage: GenerationStage) => void,
   ): Promise<NarrativeProposal>;
 }

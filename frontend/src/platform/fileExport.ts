@@ -1,4 +1,4 @@
-import { Capacitor } from '@capacitor/core';
+import { Capacitor, registerPlugin } from '@capacitor/core';
 import { getDesktopBridge } from './desktopWindow';
 
 interface AndroidNativeExportBridge {
@@ -6,6 +6,32 @@ interface AndroidNativeExportBridge {
   saveTextFile(requestId: string, fileName: string, mimeType: string, textContent: string): void;
   saveBase64File(requestId: string, fileName: string, mimeType: string, base64Content: string): void;
   shareText?(title: string, textContent: string): boolean;
+}
+
+interface IosNativeExportPlugin {
+  saveTextFile(opts: {
+    fileName: string;
+    mimeType: string;
+    textContent: string;
+  }): Promise<{ saved: boolean; canceled: boolean; message: string }>;
+  saveBase64File(opts: {
+    fileName: string;
+    mimeType: string;
+    base64Content: string;
+  }): Promise<{ saved: boolean; canceled: boolean; message: string }>;
+  shareText(opts: { title: string; textContent: string }): Promise<{ shared: boolean }>;
+}
+
+let cachedIosExportPlugin: IosNativeExportPlugin | null = null;
+
+function getIosBridge(): IosNativeExportPlugin | null {
+  if (typeof window === 'undefined') return null;
+  if (!Capacitor.isNativePlatform() || Capacitor.getPlatform() !== 'ios') return null;
+  if (!Capacitor.isPluginAvailable('XueluoIosNative')) return null;
+  if (!cachedIosExportPlugin) {
+    cachedIosExportPlugin = registerPlugin<IosNativeExportPlugin>('XueluoIosNative');
+  }
+  return cachedIosExportPlugin;
 }
 
 type PendingResolver = (res: { saved: boolean; canceled: boolean; message: string }) => void;
@@ -71,14 +97,28 @@ export async function copyTextToClipboard(text: string): Promise<boolean> {
 }
 
 export function canShareTextNatively(): boolean {
-  const bridge = getAndroidBridge();
-  return Boolean(bridge?.shareText) || (typeof navigator !== 'undefined' && typeof navigator.share === 'function');
+  const androidBridge = getAndroidBridge();
+  const iosBridge = getIosBridge();
+  return (
+    Boolean(androidBridge?.shareText) ||
+    Boolean(iosBridge) ||
+    (typeof navigator !== 'undefined' && typeof navigator.share === 'function')
+  );
 }
 
 export async function shareTextNatively(title: string, text: string): Promise<boolean> {
-  const bridge = getAndroidBridge();
-  if (bridge?.shareText) {
-    return Boolean(bridge.shareText(title, text));
+  const androidBridge = getAndroidBridge();
+  if (androidBridge?.shareText) {
+    return Boolean(androidBridge.shareText(title, text));
+  }
+  const iosBridge = getIosBridge();
+  if (iosBridge) {
+    try {
+      const res = await iosBridge.shareText({ title, textContent: text });
+      return Boolean(res?.shared);
+    } catch {
+      return false;
+    }
   }
   if (typeof navigator !== 'undefined' && typeof navigator.share === 'function') {
     try {
@@ -94,7 +134,7 @@ export async function shareTextNatively(title: string, text: string): Promise<bo
 export interface ExportResult {
   saved: boolean;
   canceled?: boolean;
-  method: 'desktop' | 'android' | 'web' | 'clipboard';
+  method: 'desktop' | 'android' | 'ios' | 'web' | 'clipboard';
   message?: string;
 }
 
@@ -125,6 +165,16 @@ export async function exportTextFile(opts: {
       android.saveTextFile(reqId, opts.defaultName, opts.mimeType, opts.content);
     });
     return { saved: res.saved, canceled: res.canceled, method: 'android', message: res.message };
+  }
+
+  const ios = getIosBridge();
+  if (ios) {
+    const res = await ios.saveTextFile({
+      fileName: opts.defaultName,
+      mimeType: opts.mimeType,
+      textContent: opts.content
+    });
+    return { saved: res.saved, canceled: res.canceled, method: 'ios', message: res.message };
   }
 
   if (Capacitor.isNativePlatform()) {
@@ -189,6 +239,16 @@ export async function exportImageAsset(opts: {
       android.saveBase64File(reqId, opts.defaultName, mimeType, bytesToBase64(bytes));
     });
     return { saved: res.saved, canceled: res.canceled, method: 'android', message: res.message };
+  }
+
+  const ios = getIosBridge();
+  if (ios) {
+    const res = await ios.saveBase64File({
+      fileName: opts.defaultName,
+      mimeType,
+      base64Content: bytesToBase64(bytes)
+    });
+    return { saved: res.saved, canceled: res.canceled, method: 'ios', message: res.message };
   }
 
   const blob = new Blob([bytes], { type: mimeType });

@@ -1,6 +1,6 @@
 import { expect, it, describe, vi } from "vitest";
 import type { HttpRequest, HttpTransport, SecretStore } from "@xueluo/contracts/ports";
-import { PublicModelConfigSchema, SaveModelConfigInputSchema } from "@xueluo/contracts";
+import { PublicModelConfigSchema, SaveModelConfigInputSchema, STORY_VERSION } from "@xueluo/contracts";
 import type { ModelProvider, SaveModelConfigInput } from "@xueluo/contracts";
 import type { StoryContext } from "@xueluo/contracts/internal";
 import { createGameRuntime } from "@xueluo/engine";
@@ -9,9 +9,7 @@ import { createModelNarrator, validateProposal } from "../../packages/engine/src
 import { summarizeZodIssues } from "../../packages/engine/src/narrative/diagnostics.js";
 import { InvalidProposal } from "../../packages/engine/src/domain/narrative.js";
 import { createModelService, ModelError } from "../../packages/engine/src/providers/index.js";
-import { createStoryIndex, manualPath } from "../../packages/engine/src/retrieval/index.js";
-import { readFile } from "node:fs/promises";
-import { resolve } from "node:path";
+import { charactersPath, createStoryIndex, manualPath } from "../../packages/engine/src/retrieval/index.js";
 import { deferred, expectPromptRepair, storySource } from "../support/game.js";
 import { createSqliteSandbox } from "../support/sqlite-sandbox.js";
 
@@ -31,6 +29,39 @@ function transport(body: unknown, status = 200) {
   return { request: vi.fn(async (_req: HttpRequest) => ({ status, headers:{}, text:JSON.stringify(body) })) };
 }
 describe("BYOK requests over the injected local transport", () => {
+  it.each([
+    ["openai_compatible", { usage: { prompt_tokens: 117, prompt_tokens_details: { cached_tokens: 64 }, completion_tokens: 11 } }],
+    ["gemini", { usageMetadata: { promptTokenCount: 117, cachedContentTokenCount: 64, candidatesTokenCount: 11 } }],
+  ] as const)("reports actual token counts for %s without changing the text result", async (provider, telemetry) => {
+    const service = createModelService(transport({ ...envelopes[provider]("OK"), ...telemetry }), secretStore());
+    const settings = await service.save(config(provider), null);
+    const usage = vi.fn();
+    const answer = vi.fn();
+    await expect(service.generate(settings, "system", "user", undefined, "text", "writer", { usage, answer }))
+      .resolves.toBe("OK");
+    expect(usage).toHaveBeenCalledExactlyOnceWith({ input_tokens: 117, cached_input_tokens: 64, output_tokens: 11 });
+    expect(answer).toHaveBeenCalledExactlyOnceWith("OK");
+  });
+
+  it("retains a truncated answer for diagnostics while rejecting a credential echo", async () => {
+    const configInput = config("openai_compatible");
+    const service = createModelService(transport({ choices: [{
+      finish_reason: "length", message: { content: '{"blocks":[' },
+    }] }), secretStore());
+    const settings = await service.save(configInput, null);
+    const answer = vi.fn();
+    await expect(service.generate(settings, "system", "user", undefined, "json", "writer", { usage: vi.fn(), answer }))
+      .rejects.toMatchObject({ internalReason: expect.stringContaining("finish_reason=length") });
+    expect(answer.mock.calls).toEqual([['{"blocks":['], ['{"blocks":[']]);
+
+    const echo = createModelService(transport(envelopes.openai_compatible(configInput.api_key!)), secretStore());
+    const echoSettings = await echo.save(configInput, null);
+    answer.mockClear();
+    await expect(echo.generate(echoSettings, "system", "user", undefined, "text", "writer", { usage: vi.fn(), answer }))
+      .rejects.toMatchObject({ internalReason: "provider answer matched configured credential" });
+    expect(answer).not.toHaveBeenCalled();
+  });
+
   it.each([
     ["openai_compatible","/v1/chat/completions","Authorization"],
     ["gemini","/v1beta/models/example-model:generateContent","x-goog-api-key"],
@@ -116,12 +147,96 @@ describe("BYOK requests over the injected local transport", () => {
     expect(requests.map(req => Array.isArray(req.system))).toEqual([true, false, false, true]);
     expect(requests[1]).toEqual({ ...requests[0], system });
   });
-  it.each([400, 429] as const)("does not retry a %i failure unrelated to Anthropic system format", async status => {
-    const http = transport({ error: { message: "Invalid model or quota" } }, status);
+  it("does not remove Anthropic system caching for an unrelated request error", async () => {
+    const http = transport({ error: { message: "Invalid model" } }, 400);
     const service = createModelService(http, secretStore());
     const settings = await service.save(config("anthropic"), null);
     await expect(service.generate(settings, "甲".repeat(2048), "问题")).rejects.toMatchObject({ code: "GENERATION_FAILED" });
     expect(http.request).toHaveBeenCalledTimes(1);
+  });
+  it.each([429, 502, 503, 504])("retries transient HTTP %i with the same payload and deadline", async status => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "performance"] });
+    try {
+      const http = transport(envelopes.openai_compatible("{}"));
+      http.request.mockResolvedValueOnce({ status, headers: {}, text: '{"error":"Unknown parameter: thinking"}' });
+      const service = createModelService(http, secretStore());
+      const settings = await service.save({ ...config("openai_compatible"), model: "glm-4.7" }, null);
+      const result = expect(service.generate(settings, "JSON", "故事", undefined, "json")).resolves.toBe("{}");
+      await vi.advanceTimersByTimeAsync(249);
+      expect(http.request).toHaveBeenCalledTimes(1);
+      await vi.advanceTimersByTimeAsync(1);
+      await result;
+      expect(http.request).toHaveBeenCalledTimes(2);
+      const [first, second] = http.request.mock.calls.map(([request]) => request);
+      expect(second).toEqual({ ...first, timeoutMs: 89_750 });
+      expect(JSON.parse(second!.body!).thinking).toEqual({ type: "disabled" });
+    } finally { vi.useRealTimers(); }
+  });
+  it("caps mixed HTTP and connection-reset retries at two with exponential delays", async () => {
+    vi.useFakeTimers();
+    try {
+      const http = transport({ error: "unavailable" }, 504);
+      http.request
+        .mockResolvedValueOnce({ status: 502, headers: {}, text: "{}" })
+        .mockRejectedValueOnce(new TypeError("fetch failed", { cause: Object.assign(new Error("reset"), { code: "ECONNRESET" }) }));
+      const service = createModelService(http, secretStore());
+      const settings = await service.save(config("openai_compatible"), null);
+      const result = expect(service.generate(settings, "JSON", "故事", undefined, "json"))
+        .rejects.toMatchObject({ internalReason: "provider openai_compatible HTTP status=504" });
+      await vi.advanceTimersByTimeAsync(250);
+      expect(http.request).toHaveBeenCalledTimes(2);
+      await vi.advanceTimersByTimeAsync(499);
+      expect(http.request).toHaveBeenCalledTimes(2);
+      await vi.advanceTimersByTimeAsync(1);
+      await result;
+      expect(http.request).toHaveBeenCalledTimes(3);
+    } finally { vi.useRealTimers(); }
+  });
+  it("honors Retry-After and aborts the wait without sending another request", async () => {
+    vi.useFakeTimers();
+    try {
+      const http = transport(envelopes.anthropic("OK"));
+      http.request.mockResolvedValueOnce({ status: 429, headers: { "Retry-After": "2" }, text: "{}" });
+      const service = createModelService(http, secretStore());
+      const settings = await service.save(config("anthropic"), null);
+      const controller = new AbortController();
+      const result = expect(service.generate(settings, "主持规则", "本轮剧情", controller.signal))
+        .rejects.toMatchObject({ internalReason: "provider request cancelled" });
+      await vi.advanceTimersByTimeAsync(1999);
+      expect(http.request).toHaveBeenCalledTimes(1);
+      controller.abort();
+      await result;
+      expect(vi.getTimerCount()).toBe(0);
+      expect(http.request).toHaveBeenCalledTimes(1);
+    } finally { vi.useRealTimers(); }
+  });
+  it("leaves connection probes single-shot and skips a retry that cannot fit the deadline", async () => {
+    const http = transport({ error: "rate limited" }, 429);
+    http.request.mockResolvedValueOnce({ status: 429, headers: {}, text: "{}" })
+      .mockResolvedValue({ status: 429, headers: { "retry-after": "60" }, text: "{}" });
+    const service = createModelService(http, secretStore(), 500);
+    const settings = await service.save(config("anthropic"), null);
+    await expect(service.test(settings)).resolves.toMatchObject({ ok: false, error: { code: "GENERATION_FAILED" } });
+    expect(http.request).toHaveBeenCalledTimes(1);
+    await expect(service.generate(settings, "规则", "本轮剧情")).rejects
+      .toMatchObject({ internalReason: "provider anthropic HTTP status=429" });
+    expect(http.request).toHaveBeenCalledTimes(2);
+  });
+  it.each([
+    ["openai_compatible", { choices: [{ finish_reason: "length", message: { content: null, reasoning_content: "hidden" } }] }],
+    ["gemini", { candidates: [{ finishReason: "MAX_TOKENS" }] }],
+    ["anthropic", { stop_reason: "max_tokens", content: [{ type: "thinking", thinking: "hidden" }] }],
+  ] as const)("retries explicit token truncation on %s even if only reasoning was produced", async (provider, truncated) => {
+    const http = transport(envelopes[provider]('{"events":[]}'));
+    http.request.mockResolvedValueOnce({ status: 200, headers: {}, text: JSON.stringify(truncated) });
+    const service = createModelService(http, secretStore());
+    const settings = await service.save(config(provider), null);
+    const answer = vi.fn();
+    await expect(service.generate(settings, "提取", "正文", undefined, "json", "extractor", { usage: vi.fn(), answer }))
+      .resolves.toBe('{"events":[]}');
+    const payloads = http.request.mock.calls.map(([request]) => JSON.parse(request.body!));
+    expect(payloads.map(payload => payload.max_tokens ?? payload.generationConfig?.maxOutputTokens)).toEqual([8192, 16_384]);
+    expect(answer).toHaveBeenCalledExactlyOnceWith('{"events":[]}');
   });
   it.each([
     ["openai_compatible", { choices: [{ finish_reason: "length", message: { content: "private model output" } }] }, "finish_reason=length"],
@@ -171,7 +286,7 @@ describe("BYOK requests over the injected local transport", () => {
     expect(probe.output_config).toBeUndefined();
     for (const storyCall of storyCalls) {
       expect(storyCall.output_config).toEqual(tuned ? { effort: "low" } : undefined);
-      expect(storyCall.max_tokens).toBe(4096);
+      expect(storyCall.max_tokens).toBe(8192);
       expect(storyCall.thinking).toBeUndefined();
     }
   });
@@ -190,7 +305,7 @@ describe("BYOK requests over the injected local transport", () => {
     expect(http.request.mock.calls[0]![0].url).toBe(http.request.mock.calls[1]![0].url);
   });
   it.each([
-    [401,"response_format is unsupported"],[429,"response_format is unsupported"],[500,"response_format is unsupported"],
+    [401,"response_format is unsupported"],[403,"response_format is unsupported"],[500,"response_format is unsupported"],
     [400,"Unknown model id"],[422,"Prompt exceeded maximum length"],
   ] as const)("does not retry unrelated provider failure %i %s", async (status, message) => {
     const http = transport({error:{message}},status);
@@ -200,16 +315,34 @@ describe("BYOK requests over the injected local transport", () => {
     expect(http.request).toHaveBeenCalledTimes(1);
   });
 
-  it.each(["glm-4.7", "z-ai/glm-4.7-flash", "glm-4.7-flashx"])("uses fast JSON generation for %s", async model => {
+  it.each([
+    ["glm-4.5", true], ["z-ai/GLM-4.5-AirX", true], ["glm-4.6v-flash", true],
+    ["glm-4.7", true], ["z-ai/glm-4.7-flash", true], ["glm-4.7-flashx", true],
+    ["glm-5", false], ["glm-5-turbo", false], ["glm-5.1", false], ["glm-5.2", false], ["glm-5.3", false],
+    ["glm-5.3-flash", false], ["glm-5.3-flashx", false], ["z-ai/glm-5.4", false],
+  ])("disables thinking for %s JSON generation (native JSON mode: %s)", async (model, nativeJson) => {
     const http = transport(envelopes.openai_compatible("{}"));
     const service = createModelService(http,secretStore());
     const settings = await service.save({...config("openai_compatible"),model},null);
     await service.test(settings);
-    await service.generate(settings,"主持 JSON","本轮剧情",undefined,"json");
-    const [probe, generation] = http.request.mock.calls.map(([req]) => JSON.parse(req.body!));
+    await service.generate(settings,"主持","本轮剧情",undefined,"text");
+    await service.generate(settings,"主持 JSON","本轮剧情",undefined,"json","writer");
+    await service.generate(settings,"提取 JSON","本轮正文",undefined,"json","extractor");
+    const [probe, plainText, writer, extractor] = http.request.mock.calls.map(([req]) => JSON.parse(req.body!));
     expect(probe.thinking).toBeUndefined();
-    expect(generation.thinking).toEqual({type:"disabled"});
-    expect(generation.response_format).toEqual({type:"json_object"});
+    expect(plainText.thinking).toBeUndefined();
+    for (const generation of [writer, extractor]) {
+      expect(generation.thinking).toEqual({type:"disabled"});
+      expect(generation.response_format).toEqual(nativeJson ? {type:"json_object"} : undefined);
+    }
+  });
+
+  it.each(["glm-4", "glm-4.1v", "glm-4.4-flash", "glm-50", "custom/my-glm-5.4"])("omits the thinking option for %s", async model => {
+    const http = transport(envelopes.openai_compatible("{}"));
+    const service = createModelService(http,secretStore());
+    const settings = await service.save({...config("openai_compatible"),model},null);
+    await service.generate(settings,"JSON","本轮剧情",undefined,"json");
+    expect(JSON.parse(http.request.mock.calls[0]![0].body!)).not.toHaveProperty("thinking");
   });
 
   it("caches each rejected optional capability separately for the same endpoint and model", async () => {
@@ -222,7 +355,7 @@ describe("BYOK requests over the injected local transport", () => {
     const service = createModelService(http,secretStore());
     const input = {...config("openai_compatible"), model:"glm-4.7"};
     const first = await service.save(input,null);
-    const otherModel = await service.save({...input,model:"glm-4.7-flash"},first);
+    const otherModel = await service.save({...input,model:"z-ai/glm-4.7-flash"},first);
     const otherEndpoint = await service.save({...input,base_url:"https://other.example.test/v1"},first);
     for (const settings of [first,first,otherModel,otherEndpoint]) {
       await expect(service.generate(settings,"JSON","故事",undefined,"json")).resolves.toBe("{}");
@@ -236,47 +369,83 @@ describe("BYOK requests over the injected local transport", () => {
     ]);
   });
 
-  it.each([
-    [429,"Unknown parameter: thinking"],
-    [400,"Unknown model name. The thinking parameter accepts an object."],
-  ])("does not downgrade thinking for unrelated HTTP %i errors", async (status, message) => {
-    const http = transport({error:{message}},status);
+  it("caches a GLM-5 relay rejecting thinking while keeping native JSON mode off", async () => {
+    const http = transport(envelopes.openai_compatible("{}"));
+    http.request.mockResolvedValueOnce({status:422,headers:{},text:'{"error":"Unknown parameter: thinking"}'});
+    const service = createModelService(http,secretStore());
+    const settings = await service.save({...config("openai_compatible"),model:"glm-5.4"},null);
+    const generate = () => service.generate(settings,"JSON","故事",undefined,"json");
+    await expect(generate()).resolves.toBe("{}");
+    await expect(generate()).resolves.toBe("{}");
+    const payloads = http.request.mock.calls.map(([req]) => JSON.parse(req.body!));
+    expect(payloads.map(body => body.thinking?.type)).toEqual(["disabled", undefined, undefined]);
+    expect(payloads.every(body => !Object.hasOwn(body, "response_format"))).toBe(true);
+  });
+
+  it("does not downgrade thinking for an unrelated HTTP 400 error", async () => {
+    const http = transport({error:{message:"Unknown model name. The thinking parameter accepts an object."}},400);
     const service = createModelService(http,secretStore());
     const settings = await service.save({...config("openai_compatible"),model:"glm-4.7"},null);
     await expect(service.generate(settings,"JSON","故事",undefined,"json")).rejects.toMatchObject({code:"GENERATION_FAILED"});
     expect(http.request).toHaveBeenCalledTimes(1);
   });
 
-  it("keeps optional capability negotiation inside the configured timeout", async () => {
-    vi.useFakeTimers();
+  it("shares the total timeout between transient retries and capability negotiation", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "performance"] });
     try {
       const request = vi.fn<HttpTransport["request"]>(() => new Promise(() => {}));
       const http: HttpTransport = { request };
-      request.mockImplementationOnce(async () => {
-        await new Promise<void>(resolve => setTimeout(resolve,14_000));
-        return {status:422,headers:{},text:'{"error":"thinking is not supported"}'};
-      });
+      request
+        .mockResolvedValueOnce({ status: 503, headers: {}, text: "{}" })
+        .mockImplementationOnce(async () => {
+          await new Promise<void>(resolve => setTimeout(resolve, 14_000));
+          return { status: 422, headers: {}, text: '{"error":"thinking is not supported"}' };
+        });
       const service = createModelService(http,secretStore());
       const settings = await service.save({...config("openai_compatible"),model:"glm-4.7",timeout_seconds:15},null);
       const result = expect(service.generate(settings,"JSON","故事",undefined,"json")).rejects.toMatchObject({code:"MODEL_NETWORK_ERROR"});
-      await vi.advanceTimersByTimeAsync(14_000);
-      expect(request).toHaveBeenCalledTimes(2);
+      await vi.advanceTimersByTimeAsync(14_250);
+      expect(request).toHaveBeenCalledTimes(3);
+      expect(request.mock.calls.map(([req]) => req.timeoutMs)).toEqual([15_000, 14_750, 750]);
       expect(request.mock.lastCall![0].signal?.aborted).toBe(false);
-      await vi.advanceTimersByTimeAsync(1_000);
+      await vi.advanceTimersByTimeAsync(750);
       await result;
       expect(request.mock.lastCall![0].signal?.aborted).toBe(true);
     } finally { vi.useRealTimers(); }
   });
 
-  it("persists the timeout over SQLite reopen, applies it to requests and retains legacy defaults", async () => {
+  it("enforces the 90-second default deadline even if the transport never returns", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "performance"] });
+    try {
+      const request = vi.fn<HttpTransport["request"]>(() => new Promise(() => {}));
+      const service = createModelService({request},secretStore());
+      const settings = await service.save(config("openai_compatible"),null);
+      const failure = expect(service.generate(settings,"JSON","故事",undefined,"json"))
+        .rejects.toMatchObject({code:"MODEL_NETWORK_ERROR",internalReason:"provider request timed out"});
+      await vi.advanceTimersByTimeAsync(89_999);
+      expect(request).toHaveBeenCalledTimes(1);
+      const req = request.mock.calls[0]![0];
+      expect(req.timeoutMs).toBe(90_000);
+      expect(req.signal?.aborted).toBe(false);
+      await vi.advanceTimersByTimeAsync(1);
+      await failure;
+      expect(req.signal?.aborted).toBe(true);
+    } finally { vi.useRealTimers(); }
+  });
+
+  it("reports the effective default and persists explicit timeouts over SQLite reopen", async () => {
     const sqlite = await createSqliteSandbox();
     try {
       const http = transport(envelopes.openai_compatible("OK"));
       const shared = { http, secrets:secretStore(), storySource };
-      const first = await createGameRuntime({...shared,sqlite:sqlite.open()});
+      const db = sqlite.open();
+      const first = await createGameRuntime({...shared,sqlite:db});
       const input = config("openai_compatible");
-      const legacy = await first.saveModelConfig(input);
-      expect(legacy.timeout_seconds).toBeUndefined();
+      expect((await first.getModelConfig()).timeout_seconds).toBe(90);
+      const inherited = await first.saveModelConfig(input);
+      expect(inherited.timeout_seconds).toBe(90);
+      expect(await db.query("SELECT json_type(payload, '$.timeout_seconds') AS configured FROM xl_settings WHERE id='model_config'"))
+        .toEqual([{ configured: null }]);
       expect(await first.testModelConnection()).toEqual({ok:true});
       const saved = await first.saveModelConfig({...input,api_key:undefined,timeout_seconds:75});
       expect(PublicModelConfigSchema.parse(saved).timeout_seconds).toBe(75);
@@ -289,7 +458,7 @@ describe("BYOK requests over the injected local transport", () => {
       expect(await reopened.testModelConnection()).toEqual({ok:true});
       const provider = createModelService(http,shared.secrets);
       await provider.generate(saved,"JSON","故事",undefined,"json");
-      expect(http.request.mock.calls.map(([request]) => request.timeoutMs)).toEqual([45_000,15_000,75_000,75_000]);
+      expect(http.request.mock.calls.map(([request]) => request.timeoutMs)).toEqual([90_000,15_000,75_000,75_000]);
     } finally { await sqlite.dispose(); }
   });
 
@@ -303,14 +472,177 @@ describe("BYOK requests over the injected local transport", () => {
   });
 });
 
+describe("independent extractor endpoint", () => {
+  const main = { provider: "anthropic", base_url: "https://writer.test", model: "writer-pro" } as const;
+  const extractor = { extractor_provider: "openai_compatible", extractor_base_url: "https://extractor.test",
+    extractor_model: "glm-5.3" } as const;
+  const keys = { api_key: "test-only-writer-key", extractor_api_key: "test-only-extractor-key" };
+  const crossSite = { ...main, ...extractor, ...keys };
+
+  function endpoints() {
+    return { request: vi.fn(async (request: HttpRequest) => ({
+      status: 200, headers: {}, text: JSON.stringify(request.url.endsWith("/messages")
+        ? envelopes.anthropic("主模型应答") : envelopes.openai_compatible("{}")),
+    })) };
+  }
+
+  it("persists only routing settings and sends each role its own protocol and credentials after reopening", async () => {
+    const sqlite = await createSqliteSandbox();
+    try {
+      const http = endpoints();
+      const secrets = secretStore();
+      const db = sqlite.open();
+      const first = await createGameRuntime({ http, secrets, storySource, sqlite: db });
+      const saved = await first.saveModelConfig({ ...crossSite, extractor_base_url: extractor.extractor_base_url + "/" });
+      const restarted = await createGameRuntime({ http, secrets, storySource, sqlite: sqlite.open() });
+      const settings = await restarted.getModelConfig();
+      expect(PublicModelConfigSchema.parse(settings)).toEqual(saved);
+      expect(settings).toMatchObject({ ...main, ...extractor, has_api_key: true, has_extractor_api_key: true });
+      const rows = await db.query<{ payload: string }>("SELECT payload FROM xl_settings WHERE id = 'model_config'");
+      expect(rows).toHaveLength(1);
+      const persisted = JSON.parse(rows[0]!.payload);
+      expect(persisted).toMatchObject({ ...main, ...extractor });
+      expect(persisted).not.toHaveProperty("extractor_api_key");
+      expect(persisted).not.toHaveProperty("has_extractor_api_key");
+      for (const key of Object.values(keys)) {
+        expect(JSON.stringify([rows, settings])).not.toContain(key);
+      }
+
+      const models = createModelService(http, secrets);
+      await expect(models.generate(settings, "系统", "写作", undefined, "json", "writer")).resolves.toBe("主模型应答");
+      await expect(models.generate(settings, "系统", "解析", undefined, "json", "extractor")).resolves.toBe("{}");
+      const requests = http.request.mock.calls.map(([request]) => request);
+      expect(requests.map(request => request.url)).toEqual([main.base_url + "/v1/messages", extractor.extractor_base_url + "/v1/chat/completions"]);
+      const [writer, parser] = requests;
+      expect(writer!.headers["x-api-key"]).toBe(keys.api_key);
+      expect(JSON.stringify(writer)).not.toContain(keys.extractor_api_key);
+      expect(JSON.parse(writer!.body!)).toMatchObject({ model: main.model, system: "系统" });
+      expect(parser!.headers.Authorization).toBe("Bearer " + keys.extractor_api_key);
+      expect(JSON.stringify(parser)).not.toContain(keys.api_key);
+      const payload = JSON.parse(parser!.body!);
+      expect(payload).toMatchObject({ model: extractor.extractor_model, thinking: { type: "disabled" } });
+      expect(payload).not.toHaveProperty("response_format");
+    } finally { await sqlite.dispose(); }
+  });
+
+  it.each([null, ""])("clears the independent endpoint with %j and keeps same-site extraction", async clear => {
+    const http = endpoints();
+    const models = createModelService(http, secretStore());
+    const saved = await models.save(crossSite, null);
+    const edited = await models.save({ ...main, model: "writer-new" }, saved);
+    expect(edited).toMatchObject({ ...extractor, has_extractor_api_key: true });
+    const fallback = await models.save({ ...main, extractor_base_url: clear }, edited);
+    expect(fallback.extractor_base_url).toBeUndefined();
+    expect(fallback.extractor_provider).toBeUndefined();
+    expect(fallback.has_extractor_api_key).toBeFalsy();
+    await models.generate(fallback, "系统", "解析", undefined, "json", "extractor");
+    const request = http.request.mock.lastCall![0];
+    expect(request.url).toBe(main.base_url + "/v1/messages");
+    expect(request.headers["x-api-key"]).toBe(keys.api_key);
+    expect(JSON.parse(request.body!)).toMatchObject({ model: extractor.extractor_model });
+    expect(await models.test(fallback)).toEqual({ ok: true });
+    expect(http.request).toHaveBeenCalledTimes(2);
+  });
+
+  it("uses the separate key first, and allows main-key fallback only for the exact protocol and endpoint", async () => {
+    const http = endpoints();
+    const models = createModelService(http, secretStore());
+    const matched = { ...main, extractor_model: "reader", extractor_base_url: main.base_url + "/" };
+    const first = await models.save({ ...matched, ...keys }, null);
+    expect(first.extractor_provider).toBe(main.provider);
+    await models.generate(first, "系统", "解析", undefined, "json", "extractor");
+    expect(http.request.mock.lastCall![0].headers["x-api-key"]).toBe(keys.extractor_api_key);
+    const shared = await models.save({ ...matched, extractor_api_key: null }, first);
+    expect(shared.has_extractor_api_key).toBe(true);
+    await models.generate(shared, "系统", "解析", undefined, "json", "extractor");
+    expect(http.request.mock.lastCall![0].headers["x-api-key"]).toBe(keys.api_key);
+
+    for (const override of [{ ...matched, extractor_base_url: main.base_url + "/other" },
+      { ...matched, extractor_provider: "openai_compatible" as const }]) {
+      const foreign = await models.save(override, shared);
+      expect(foreign.has_extractor_api_key).toBe(false);
+      await expect(models.generate(foreign, "系统", "解析", undefined, "json", "extractor"))
+        .rejects.toMatchObject({ code: "MODEL_NOT_CONFIGURED" });
+    }
+    expect(http.request).toHaveBeenCalledTimes(2);
+  });
+
+  it("does not send a stored foreign-site credential to an edited site or reuse it after explicit removal", async () => {
+    const http = endpoints();
+    const models = createModelService(http, secretStore());
+    const saved = await models.save(crossSite, null);
+    const edit = { ...main, extractor_base_url: "https://other.test" };
+    expect(await models.test(saved, edit)).toMatchObject({ ok: false, error: { code: "MODEL_NOT_CONFIGURED" } });
+    const changed = await models.save(edit, saved);
+    expect(changed.has_extractor_api_key).toBe(false);
+    await expect(models.generate(changed, "s", "u", undefined, "json", "extractor"))
+      .rejects.toMatchObject({ code: "MODEL_NOT_CONFIGURED" });
+    const restored = await models.save(crossSite, changed);
+    const removed = await models.save({ ...main, extractor_api_key: null }, restored);
+    expect(removed).toMatchObject({ ...extractor, has_extractor_api_key: false, has_api_key: true });
+    await expect(models.generate(removed, "s", "u", undefined, "json", "extractor"))
+      .rejects.toMatchObject({ code: "MODEL_NOT_CONFIGURED" });
+    expect(http.request.mock.calls.map(([request]) => request.url)).toEqual([main.base_url + "/v1/messages"]);
+  });
+
+  it("scrubs both raw and JSON-escaped credentials from diagnostics, including overlapping values", async () => {
+    const models = createModelService(endpoints(), secretStore());
+    const key = 'test-only-"secret';
+    const longer = key + "-second";
+    const saved = await models.save({ ...crossSite, api_key: key, extractor_api_key: longer }, null);
+    const scrub = await models.diagnosticRedactor(saved);
+    const values = [key, longer, JSON.stringify(key).slice(1, -1), JSON.stringify(longer).slice(1, -1)];
+    expect(scrub(values.join(" / "))).toBe(values.map(() => "[redacted]").join(" / "));
+  });
+
+  it("tests both unsaved endpoints in order without updating credentials and identifies the failing role", async () => {
+    const http = endpoints();
+    const models = createModelService(http, secretStore());
+    expect(await models.test(null, crossSite)).toEqual({ ok: true });
+    expect(http.request.mock.calls.map(([request]) => [request.url, Object.values(request.headers)])).toEqual([
+      [main.base_url + "/v1/messages", expect.arrayContaining([keys.api_key])],
+      [extractor.extractor_base_url + "/v1/chat/completions", expect.arrayContaining(["Bearer " + keys.extractor_api_key])],
+    ]);
+    expect(await models.getPublic(crossSite)).toMatchObject({ has_api_key: false, has_extractor_api_key: false });
+    const upstream = { status: 401, headers: {}, text: JSON.stringify(keys) };
+    http.request.mockClear().mockResolvedValueOnce(upstream);
+    const writerFailure = await models.test(null, crossSite);
+    expect(writerFailure).toMatchObject({ ok: false, error: { message: expect.stringMatching(/主|作家|写作|writer/i) } });
+    expect(http.request).toHaveBeenCalledTimes(1);
+    http.request.mockClear()
+      .mockResolvedValueOnce({ status: 200, headers: {}, text: JSON.stringify(envelopes.anthropic("OK")) })
+      .mockResolvedValueOnce(upstream);
+    const extractorFailure = await models.test(null, crossSite);
+    expect(extractorFailure).toMatchObject({ ok: false, error: { message: expect.stringMatching(/解析|extractor/i) } });
+    expect(http.request).toHaveBeenCalledTimes(2);
+    for (const key of Object.values(keys)) expect(JSON.stringify([writerFailure, extractorFailure])).not.toContain(key);
+  });
+
+  it("rejects malformed independent settings before transport or credential updates", async () => {
+    const http = endpoints();
+    const models = createModelService(http, secretStore());
+    const saved = await models.save(crossSite, null);
+    for (const extractor_base_url of ["ftp://bad.test", "https://bad.test/path?key=value",
+      "https://user:password@bad.test", "https://bad.test/#frag", "not a URL"]) {
+      await expect(models.save({ ...main, extractor_base_url }, saved)).rejects.toMatchObject({ code: "INVALID_INPUT" });
+    }
+    for (const extractor_api_key of ["line\nbreak", "line\rbreak", "contains\0nul"]) {
+      await expect(models.save({ ...main, extractor_api_key }, saved)).rejects.toMatchObject({ code: "INVALID_INPUT" });
+    }
+    expect(http.request).not.toHaveBeenCalled();
+    await models.generate(saved, "系统", "解析", undefined, "json", "extractor");
+    expect(http.request.mock.lastCall![0].headers.Authorization).toBe("Bearer " + keys.extractor_api_key);
+  });
+});
+
 describe("model proposal parsing", () => {
   const sourced = { ...internalFixtures.S01.proposals[0]!, sources: [manualPath + "#第三段 偷听教学"] };
   const { blocks, ...fields } = sourced;
   const writerJson = JSON.stringify({ blocks });
   const json = JSON.stringify(fields);
-  const ctx: StoryContext = { story_version: "v20.0", campaign_id: "c", branch_id: "b", turn_id: "t", generation_attempt_id: "a",
+  const ctx: StoryContext = { story_version: STORY_VERSION, campaign_id: "c", branch_id: "b", turn_id: "t", generation_attempt_id: "a",
     state_version: 0, session_revision: 0, command: internalFixtures.S01.commands[0]!, state: internalFixtures.S01.initial_state, history: [] };
-  const index = createStoryIndex({ readText: path => readFile(resolve("哀鸿·雪落无声_v20.0", path), "utf8") });
+  const index = createStoryIndex(storySource);
 
   function response(content: string) {
     return { status: 200, headers: {}, text: JSON.stringify(envelopes.openai_compatible(content)) };
@@ -383,18 +715,18 @@ describe("model proposal parsing", () => {
     expect(outboundMessages(http).map(stage)).toEqual(["【正文生成】", "【协议提取】", "【协议提取】", "【协议提取】"]);
   });
   it.each([
-    ["short key shaped like a source", "R4", "unknown or unloaded", "named_id"],
+    ["short key shaped like a source", "CG99", "unknown or unloaded", "named_id"],
     ["unknown free text", "private-topic/api_key=secret-value\n", "unknown or unloaded", "other"],
     ["ambiguous loaded sources", "00§5.1", "ambiguous", "numbered"],
   ])("identifies %s by position, match count and digest without disclosing the value", async (_case,ref,issue,shape) => {
     const http = replies(writerJson, JSON.stringify({ ...fields, sources:[sourced.sources[0],ref] }));
     const service = createModelService(http,secretStore());
-    const settings = await service.save({...config("openai_compatible"),api_key:"R4"},null);
+    const settings = await service.save({...config("openai_compatible"),api_key:"CG99"},null);
     const failed = vi.fn(async () => {});
     const result = await createModelNarrator(service,index,async () => settings,undefined,failed).propose(ctx).catch((e:unknown) => e);
     expect(result).toBeInstanceOf(ModelError);
     if (!(result instanceof ModelError)) throw new Error("Missing narrative error");
-    expect(result.internalReason).toContain("proposal sources[1] " + issue + " matches=" + (issue === "ambiguous" ? 2 : 0));
+    expect(result.internalReason).toContain("proposal sources[1] " + issue + " matches=" + (issue === "ambiguous" ? 3 : 0));
     expect(result.internalReason).toContain("shape=" + shape);
     expect(result.internalReason).toMatch(/sha256=[a-f0-9]{16}$/);
     expect(result.internalReason).not.toContain(ref!.trim());
@@ -465,12 +797,13 @@ describe("model proposal parsing", () => {
     ["title", ["第三段 偷听教学"], sourced.sources],
     ["qualified alias", ["00§5.1 第三段"], sourced.sources],
     ["numbered chapter", ["00§1.1"], [manualPath + "#1.1 玩家授权与NPC行动"]],
+    ["Reflection R0 and R7", ["ref-r0", "01§R7"], [charactersPath + "#R0　她也认出了知宥", charactersPath + "#R7　临别才答的那一句"]],
   ] as const)("normalizes %s source references", async (_label,sources,normalized) => {
     await expect(propose(JSON.stringify({...fields,sources}))).resolves.toEqual({...sourced,sources:normalized});
   });
   it.each([
     ["invented", { ...fields, sources:["private/01#R1"] }],
-    ["unloaded", { ...fields, sources:["R4"] }],
+    ["unloaded", { ...fields, sources:["R99"] }],
     ["ambiguous", { ...fields, sources:["00§5.1"] }],
     ["private field", { ...fields, narrator_notes:"只供主持" }],
     ["forged event", { ...fields, events:[{type:"tutorial_used"}] }],
@@ -616,14 +949,16 @@ describe("model proposal parsing", () => {
     const http = replies(writerJson, json);
     const secrets = secretStore();
     const models = createModelService(http, secrets);
-    const saved = await models.save({ ...config("openai_compatible"), model: "writer-pro", extractor_model: "extractor-flash" }, null);
-    expect(saved.extractor_model).toBe("extractor-flash");
+    const saved = await models.save({ ...config("openai_compatible"), model: "writer-pro", extractor_model: "glm-5.3-flash" }, null);
+    expect(saved.extractor_model).toBe("glm-5.3-flash");
     const stages: string[] = [];
     const narrator = createModelNarrator(models, index, async () => saved);
     await expect(narrator.propose(ctx, undefined, undefined, stage => stages.push(stage))).resolves.toEqual(sourced);
     expect(stages).toEqual(["writing", "extracting"]);
-    const sentModels = http.request.mock.calls.map(([req]) => (JSON.parse(req.body!) as { model: string }).model);
-    expect(sentModels).toEqual(["writer-pro", "extractor-flash"]);
+    const [writer, extractor] = http.request.mock.calls.map(([req]) => JSON.parse(req.body!));
+    expect(writer).toMatchObject({ model: "writer-pro", response_format: { type: "json_object" } });
+    expect(extractor).toMatchObject({ model: "glm-5.3-flash", thinking: { type: "disabled" } });
+    expect(extractor).not.toHaveProperty("response_format");
 
     const cleared = await models.save({ ...config("openai_compatible"), model: "writer-pro", extractor_model: null }, saved);
     expect(cleared.extractor_model).toBeUndefined();

@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { describe, it, expect, vi } from "vitest";
@@ -5,24 +6,53 @@ import { internalFixtures } from "../../packages/contracts/src/fixtures/internal
 import { WorldEventSchema, type StoryContext } from "@xueluo/contracts/internal";
 import { buildStoryContext, createFixedNarrator, validateProposal } from "../../packages/engine/src/narrative/index.js";
 import { buildTurnPreset } from "../../packages/engine/src/narrative/turn-preset.js";
-import { charactersPath, createStoryIndex, manualPath, originalPath, sourceInventory, storyVersion } from "../../packages/engine/src/retrieval/index.js";
-import { eventChapters, locationChapters } from "../../packages/engine/src/retrieval/scene-chapters.js";
-import { npcGuidance } from "../../packages/engine/src/retrieval/story-guidance.js";
+import { charactersPath, createStoryIndex, legacyStoryReleases, manualPath, originalPath, ruleSources, sourceInventory, storyVersion, supplementRulesPath, worldbookPath } from "../../packages/engine/src/retrieval/index.js";
 import { calendarFor, storyMoment } from "../../packages/engine/src/domain/calendar.js";
+import { developmentCheckpoint } from "../../packages/engine/src/runtime/development-checkpoints.js";
 
-const root = resolve("哀鸿·雪落无声_v20.0");
+const root = resolve(`哀鸿·雪落无声_${storyVersion}`);
 const readText = (p: string) => readFile(resolve(root, p), "utf8");
+function quotedGateOpening(manual: string): string {
+  const part = manual.split(/### 第一段 队伍里\s*\r?\n/)[1]!.split(/\r?\n### 第二段 前面两人说话/)[0]!;
+  return part.split(/\r?\n/).filter(row => row.startsWith("> ")).map(row => row.slice(2)).join("\n\n");
+}
 function context(fixture: keyof typeof internalFixtures): StoryContext {
   const f = internalFixtures[fixture];
   return { story_version: storyVersion, campaign_id: "test", branch_id: "main", turn_id: "t", generation_attempt_id: "g",
     state_version: 0, session_revision: 0, state: f.initial_state, command: f.commands[0]!, history: [] };
 }
 
-describe("v20.0 author materials", () => {
+describe("v22.8 author materials", () => {
   it("verifies all 10 expanded files byte-for-byte", async () => {
     const index = createStoryIndex({ readText, readBytes: p => readFile(resolve(root, p)) });
     expect(await index.verifySourceFiles()).toEqual(sourceInventory.map(s => ({ path: s.path, matches: true })));
+    expect(createHash("sha256").update(JSON.stringify(sourceInventory.map(s => [s.path, s.size, s.sha256]))).digest("hex"))
+      .toBe("075dd581536f7d669858d469f2818b00253127bd72401a817510ee92800180ba");
   });
+  it.each(["v20.0", "v22.0"] as const)("matches the legacy %s fingerprint", async version => {
+    const release = resolve(`哀鸿·雪落无声_${version}`);
+    const inventory = await Promise.all(sourceInventory.map(async source => {
+      const bytes = await readFile(resolve(release, source.path));
+      const digest = createHash("sha256").update(bytes).digest("hex");
+      if (source.path !== manualPath && source.path !== charactersPath) expect(digest).toBe(source.sha256);
+      return [source.path, bytes.length, digest];
+    }));
+    expect(createHash("sha256").update(JSON.stringify(inventory)).digest("hex")).toBe(legacyStoryReleases[version]);
+  });
+  it("resolves original rule references and the new scene references", async () => {
+    const index = createStoryIndex({ readText });
+    for (const source of Object.values(ruleSources)) {
+      if ("path" in source) expect((await index.section(source.path, "anchor" in source ? source.anchor : source.title)).text).toBeTruthy();
+    }
+    expect(await index.section(charactersPath, "ref-r0")).toMatchObject({ title: "R0　她也认出了知宥" });
+    expect(await index.section(charactersPath, "ref-r7")).toMatchObject({ title: "R7　临别才答的那一句" });
+    expect((await index.section(manualPath, "temple-night")).title).toBe("留观期间的夜里");
+    expect((await index.section(manualPath, "theatre-14")).text).toContain("戏院唱京剧《荆轲刺秦王》");
+    expect((await index.section(manualPath, "gate-visits")).text).toContain("当天稍晚，春杏去他说的地方");
+    expect((await index.section(manualPath, "banquet-15")).text).toContain("曲终、将散与回府");
+    expect((await index.section(manualPath, "dance-15")).title).toBe("登台与献舞");
+  });
+
   it("loads verbatim public intro and source-order opening without reading the corpus", async () => {
     const track = vi.fn(readText);
     const index = createStoryIndex({ readText: track });
@@ -30,22 +60,30 @@ describe("v20.0 author materials", () => {
     const manual = await readText(manualPath);
     const source = manual.split(/### 固定导语\s*\r?\n/)[1]!.split(/\r?\n## 1\. 先读哪些/)[0]!.trim();
     expect(intro).toBe(source.split(/\r?\n/).map(s => s.replace(/^> ?/, "").replace(/^## /, "").replace(/\*\*/g, "")).join("\n"));
-    const order = ["二月初十","狮驼国","四年","扬州十日记","发热","查验桌","你想怎么做？"].map(word => narration.indexOf(word));
-    expect(order[0]).toBeGreaterThan(-1);
-    expect(order).toEqual([...order].sort((a, b) => a - b));
+    expect(narration).toBe(quotedGateOpening(manual));
     expect(track).toHaveBeenCalledTimes(1);
     expect(track).not.toHaveBeenCalledWith(originalPath);
   });
+  it.each(["v22.0", "v22.8"])("continues the delivered %s gate opening", async version => {
+    const index = createStoryIndex({ readText });
+    const ctx = context("S01");
+    ctx.command = { ...ctx.command, command_type: "player_action", payload: { text: "我端详前面的桌子。" } };
+    ctx.history = [{ block_id: "opening", turn_id: "t", candidate_id: "c", kind: "narration", seq: 0,
+      text: quotedGateOpening(await readFile(resolve(`哀鸿·雪落无声_${version}`, manualPath), "utf8")) }];
+    const { writer } = await buildStoryContext(index, ctx);
+    expect(writer.user).toContain("固定开场已经交付，从玩家当前行动接续");
+    expect(writer.user).not.toContain("让高个实际开口抱怨");
+  });
   it("retains section references and retrieves neighboring entries including a chunk boundary", async () => {
     const index = createStoryIndex({ readText });
-    expect(await index.section(manualPath,"第三段 偷听教学")).toMatchObject({ line: 855, title: "第三段 偷听教学" });
+    expect(await index.section(manualPath,"第三段 偷听教学")).toMatchObject({ line: 894, title: "第三段 偷听教学" });
     const entries = await index.originalEntry(1200);
     expect(entries.map(r => [r.id,r.chunk])).toEqual([[1199,"chunk-001"],[1200,"chunk-001"],[1201,"chunk-002"]]);
     expect(entries[1]!.text).not.toContain('<a id=');
     expect((await index.originalEntry(117621)).at(-1)?.id).toBe(117621);
     expect(await index.searchOriginal("麦穗",1)).toEqual([{ id: 4, chunk: "chunk-001" }]);
   });
-  it("loads only relevant GM sections and keeps trace free of private text", async () => {
+  it("loads complete Writer books and keeps the Extractor free of private source text", async () => {
     const track = vi.fn(readText);
     const index = createStoryIndex({ readText: track });
     const ctx = context("S02");
@@ -54,12 +92,16 @@ describe("v20.0 author materials", () => {
       text: "玩家公屏的上一句。" }];
     const { trace, writer, extractor } = await buildStoryContext(index, ctx);
     expect(track).not.toHaveBeenCalledWith(originalPath);
-    expect(writer.user).toContain("当条ai主持人回复就收在那里");
+    const privateManual = "主持人选定的本局 D0（最晚二月二十五）";
+    expect(writer.system).toContain(privateManual);
     expect(writer.user).toContain("玩家公屏的上一句");
-    expect(trace.sources.some(s => s.ref.includes("接续实际对话"))).toBe(true);
-    expect(JSON.stringify(trace)).not.toContain("当条ai主持人回复就收在那里");
+    expect(trace.sources.map(s => s.ref)).toEqual(expect.arrayContaining([manualPath, charactersPath]));
+    expect(writer.segments.find(s => s.kind === "manual")?.text === await readText(manualPath)).toBe(true);
+    expect(writer.segments.find(s => s.kind === "characters")?.text === await readText(charactersPath)).toBe(true);
+    expect(JSON.stringify(trace)).not.toContain(privateManual);
     expect(extractor.context.source_refs).toEqual(trace.sources.map(source => source.ref));
-    expect(JSON.stringify(extractor.context)).not.toMatch(/当条ai主持人回复就收在那里|玩家公屏的上一句|隔离测试的私有角色推测/u);
+    expect(JSON.stringify(extractor.context)).not.toContain(privateManual);
+    expect(JSON.stringify(extractor.context)).not.toMatch(/玩家公屏的上一句|隔离测试的私有角色推测/u);
     expect(JSON.parse(writer.user).幕后人物记忆).toMatchObject({ 她的心境: ["隔离测试的私有角色推测"] });
   });
   it("keeps the full standing prefix byte-identical when the same scene gains history and a turn-specific source", async () => {
@@ -78,15 +120,15 @@ describe("v20.0 author materials", () => {
     const a = await buildStoryContext(index, first);
     const b = await buildStoryContext(index, second);
     expect(Buffer.from(b.writer.system)).toEqual(Buffer.from(a.writer.system));
-    expect(a.writer.system.length).toBeGreaterThan(11_000);
+    expect(a.writer.system.length).toBeGreaterThan(100_000);
     const cutoff = a.writer.user.indexOf('],"当前场景"');
-    expect(cutoff).toBeGreaterThan(4096);
+    expect(cutoff).toBeGreaterThan(0);
     expect(Buffer.from(b.writer.user).subarray(0, Buffer.byteLength(a.writer.user.slice(0, cutoff))))
       .toEqual(Buffer.from(a.writer.user.slice(0, cutoff)));
     const newer = JSON.parse(b.writer.user);
     expect(newer.当前场景.时刻).toBe("14:30");
     expect(Object.keys(newer).at(-1)).toBe("本轮输入");
-    expect(newer.本轮参考).toEqual(expect.arrayContaining([expect.objectContaining({ 篇目: expect.stringContaining("四 R1") })]));
+    expect(newer).not.toHaveProperty("本轮参考");
     expect(b.extractor.system).toBe(a.extractor.system);
     const ooc = await buildStoryContext(index, { ...second,
       command: { ...second.command, command_type: "ooc_question", payload: { text: "附近能看见什么？" } },
@@ -95,111 +137,60 @@ describe("v20.0 author materials", () => {
     expect(ooc.writer.system.length).toBeLessThan(2048);
     expect(ooc.trace.sources).toEqual([]);
   });
-  it("counts standing system materials toward the total prompt limit", async () => {
-    const index = createStoryIndex({ readText });
-    const section = index.section.bind(index);
-    vi.spyOn(index, "section").mockImplementation(async (path, name) => {
-      const source = await section(path, name);
-      return name.startsWith("1.6 ") ? { ...source, text: "甲".repeat(96_000) } : source;
-    });
-    await expect(buildStoryContext(index, context("S01"))).rejects.toMatchObject({
-      code: "GENERATION_FAILED", internalReason: "narrative request exceeds context size limit",
-    });
+  it("trims history and lore under pressure and preserves mandatory material even above budget", async () => {
+    const ctx = context("S01");
+    const text = "请考据原作条目 #112919。";
+    ctx.command = { ...ctx.command, command_type: "player_action", payload: { text } };
+    ctx.history = [{ block_id: "old", turn_id: "t", candidate_id: "c", kind: "narration", seq: 0, text: "旧文".repeat(5000) }];
+    const characters = "角色".repeat(1000);
+    const supplement = "改".repeat(16_001) + "\n收尾。";
+    let manual = "手".repeat(155_000);
+    const index = createStoryIndex({ readText: path => Promise.resolve(path === manualPath ? manual : path === charactersPath
+      ? characters : path.startsWith("03") ? supplement : readText(path)) });
+    const fits = await buildStoryContext(index, ctx);
+    expect(fits.writer.system.length + fits.writer.user.length).toBeLessThanOrEqual(180_000);
+    expect(fits.trace.history_omitted).toBe(1);
+    expect(fits.writer.segments.some(segment => segment.kind === "lore_excerpt")).toBe(true);
+    manual += "规则".repeat(5_000);
+    const overflow = await buildStoryContext(index, ctx);
+    const fields = JSON.parse(overflow.writer.user);
+    expect(Object.keys(fields).slice(-2)).toEqual(["编剧补充规则", "本轮输入"]);
+    expect(fields.本轮输入).toBe(text);
+    expect(fields.编剧补充规则 === supplement).toBe(true);
+    expect(overflow.writer.segments.find(segment => segment.kind === "manual")?.text === manual).toBe(true);
+    expect(overflow.writer.segments.find(segment => segment.kind === "characters")?.text === characters).toBe(true);
+    expect(overflow.writer.segments.some(segment => segment.kind === "lore_excerpt")).toBe(false);
+    expect(overflow.repair_attempts).toHaveLength(2);
   });
   it("loads the author's full R1 question on a relevant memory and retains a pending real question", async () => {
     const ctx = context("S02");
     ctx.command = { ...ctx.command, command_type: "player_action", payload: { text:"我记得你为我送粥。" } };
     ctx.state = { ...ctx.state, response_point: { type:"npc_question_pending", question:"你还记得那天吗？" } };
     const prompt = await buildStoryContext(createStoryIndex({ readText }),ctx);
-    expect(prompt.writer.user).toContain("那你也记得，那时你怎样待我的吗？");
+    expect(prompt.writer.system.includes("那你还记得你是怎样待我的吗？")).toBe(true);
     expect(prompt.writer.user).toContain("你还记得那天吗？");
-    expect(prompt.trace.sources.some(s => s.ref.endsWith("四 R1 知宥表明自己想起了她"))).toBe(true);
+    expect(prompt.trace.sources.some(s => s.ref === charactersPath && !s.truncated)).toBe(true);
   });
-  it("resolves every hard-coded chapter against v20.0, including simultaneous retrieval conditions", async () => {
+  it("only matches selected sections for OOC and skips CG candidates when continuing across a wall", async () => {
     const index = createStoryIndex({ readText });
     const lookup = vi.spyOn(index, "section");
     const gate = context("S01");
     gate.command = { ...gate.command, command_type: "ooc_question", payload: { text: "偷听要如何判定？请查原作条目 #112919。" } };
     await buildStoryContext(index, gate);
     expect(lookup.mock.calls).toEqual([[manualPath, "2.2 一颗骰子，两种结果"]]);
+    lookup.mockClear();
 
     const talk = context("S02");
-    talk.command = { ...talk.command, command_type: "player_action", payload: {
-      text: "我记得你为我送粥，我喜欢你。我盼你停手，想和你一起活下去。我觉得你本来就值得敬重。这需要判定吗？",
-    } };
-    const courtyard = [
-      [manualPath, "1.1 玩家授权与NPC行动"], [manualPath, "1.2 事实与知识"],
-      [manualPath, "1.6 每个人都在过自己的日子（**而他们会防着你**）"],
-      ...npcGuidance.map(title => [charactersPath, title]),
-      [manualPath, "2.3 难度怎么定，什么时候才掷"], [manualPath, "2.2 一颗骰子，两种结果"],
-      [manualPath, "4.2 林翩翩"], [charactersPath, "一 1649年的起点"], [charactersPath, "二 判断这句话触到哪里"],
-      [charactersPath, "三 从她眼下的心情接话"], [charactersPath, "ref-continuity"],
-      [charactersPath, "五、林翩翩：把实时变化写成眼前的人"],
-      [manualPath, "6.2 人物意愿与外部可行性"], [manualPath, "6.3 关键交谈怎样继续"],
-      [charactersPath, "ref-r1"], [charactersPath, "ref-r2"],
-      [charactersPath, "ref-r4"], [charactersPath, "ref-r42"],
-      [charactersPath, "ref-r6"],
-    ];
-    lookup.mockClear();
     const visible = await buildStoryContext(index, talk);
-    expect(lookup.mock.calls).toEqual([...courtyard, ...locationChapters.courtyard.map(title => [manualPath, title]), [manualPath, "cg"]]);
-    expect(visible.trace.sources.map(s => s.ref)).toContain(manualPath + "#cg06");
-
-    lookup.mockClear();
+    expect(visible.extractor.context.illustration_options.some(option => option.kind === "cg06")).toBe(true);
     talk.state = { ...talk.state, location: "courtyard_outer_wall", visibility: "behind_wall" };
+    talk.command = { ...talk.command, command_type: "continue_narration", payload: {} };
     const hidden = await buildStoryContext(index, talk);
-    expect(lookup.mock.calls).toEqual([...courtyard, ...locationChapters.courtyard_outer_wall.map(title => [manualPath, title])]);
-    expect(hidden.trace.sources.map(s => s.ref)).not.toContain(manualPath + "#cg06");
+    expect(hidden.extractor.context.illustration_options.some(option => option.kind === "cg06")).toBe(false);
+    expect(hidden.writer.system === visible.writer.system).toBe(true);
+    expect(lookup).not.toHaveBeenCalled();
   });
 
-  it("loads phased v20.0 Reflection sub-sections (R4.1–R4.4, R6, and reconciliation) by story stage", async () => {
-    const index = createStoryIndex({ readText });
-    const makeCtx = (calendarOverrides: Partial<ReturnType<typeof calendarFor>>, ending?: StoryContext["state"]["ending"]) => {
-      const base = context("S02");
-      base.command = { ...base.command, command_type: "player_action", payload: { text: "我带你走，一起活下去。" } };
-      base.state = { ...base.state, calendar: { ...calendarFor(base.state), ...calendarOverrides }, ending };
-      return base;
-    };
-
-    const preAction = await buildStoryContext(index, makeCtx({ clock: storyMoment(2, 14, 14), milestones: {} }));
-    expect(preAction.trace.sources.some(s => s.ref.includes("R4.1") && !s.truncated)).toBe(true);
-    expect(preAction.writer.user).toContain("她终于听见了");
-
-    const waitingNews = await buildStoryContext(index, makeCtx({
-      clock: storyMoment(2, 20, 14),
-      milestones: { pianpian_original_action_completed: storyMoment(2, 15, 20) },
-    }));
-    expect(waitingNews.trace.sources.some(s => s.ref.includes("R4.2") && !s.truncated)).toBe(true);
-
-    const heardIllness = await buildStoryContext(index, makeCtx({
-      clock: storyMoment(3, 8, 14),
-      milestones: { pianpian_original_action_completed: storyMoment(2, 15, 20), doduo_onset: storyMoment(3, 6, 8) },
-    }));
-    expect(heardIllness.trace.sources.some(s => s.ref.includes("R4.3") && !s.truncated)).toBe(true);
-
-    const tightened = await buildStoryContext(index, makeCtx({
-      clock: storyMoment(3, 14, 14),
-      milestones: {
-        pianpian_original_action_completed: storyMoment(2, 15, 20),
-        doduo_onset: storyMoment(3, 6, 8),
-        courtyard_rules_enforced: storyMoment(3, 14, 7),
-      },
-    }));
-    expect(tightened.trace.sources.some(s => s.ref.includes("R4.4") && !s.truncated)).toBe(true);
-
-    const reconcile = await buildStoryContext(index, makeCtx({ clock: storyMoment(3, 20, 14), milestones: {} }, {
-      health: "risk_resolved", left_estate: true, departed_via: "gate", together: true, zhiyou_alive: true,
-      duoduo: "illness", duoduo_news_known: true, closure_ready: true, safe_reunion: true,
-      reconciliation: "unspoken", reconciliation_notes: [], outcome: "HE", phase: "reconciliation",
-    }));
-    expect(reconcile.trace.sources.some(s => s.ref.includes("十一 融化坚冰与和解") && !s.truncated)).toBe(true);
-    expect(reconcile.trace.sources.some(s => s.ref.includes("十 生命力逐渐回来后的简要提示") && !s.truncated)).toBe(true);
-
-    const oldLin = context("S02");
-    oldLin.command = { ...oldLin.command, command_type: "player_action", payload: { text: "我去火德观找老林头问问香囊的事。" } };
-    const linPrompt = await buildStoryContext(index, oldLin);
-    expect(linPrompt.trace.sources.some(s => s.ref.includes("老林头运行附件") && !s.truncated)).toBe(true);
-  });
   it.each([
     "我强装镇定，支撑自己没有发热的迹象，往官差那里走",
     "我走向当差。",
@@ -215,13 +206,10 @@ describe("v20.0 author materials", () => {
     const ctx = context("S01");
     ctx.command = { ...ctx.command, command_type: "player_action", payload: { text } };
     const prompt = await buildStoryContext(createStoryIndex({ readText: track }), ctx);
-    const gateRef = manualPath + "#" + eventChapters.gate;
-    expect(prompt.trace.sources.map(({ ref }) => ref)).toContain(gateRef);
-    expect(prompt.writer.user).toContain("需要问名字或来历，直接把问话交给知宥答");
-    expect(prompt.trace.sources.map(({ ref }) => ref)).not.toContain(manualPath + "#5.2 转送、观察与城中住宿");
+    expect(prompt.writer.system.includes("第四段 临到城门")).toBe(true);
+    expect(prompt.writer.system).toContain("问姓名、从哪儿来，停下来听他回答");
     expect(track).not.toHaveBeenCalledWith(originalPath);
     expect(track).toHaveBeenCalledWith(charactersPath);
-    expect(prompt.trace.sources.map(({ ref }) => ref)).not.toContain(charactersPath + "#一 1649年的起点");
   });
 
   it("retains the gate source while answering and provides exact transfer events on authorized movement", async () => {
@@ -230,15 +218,13 @@ describe("v20.0 author materials", () => {
     ctx.command = { ...ctx.command, command_type: "player_action", payload: { text: "方，方知宥。秀才。路上冻的。" } };
     const index = createStoryIndex({ readText });
     const reply = await buildStoryContext(index, ctx);
-    expect(reply.trace.sources.map(s => s.ref)).toContain(manualPath + "#" + eventChapters.gate);
+    expect(reply.writer.system.includes("第四段 临到城门")).toBe(true);
     expect(reply.extractor.context.turn_preset).toMatchObject({ scene_contacts: [] });
     expect(reply.extractor.context.turn_preset).not.toHaveProperty("eavesdropping_decision");
 
     ctx.command = { ...ctx.command, payload: { text: "我同意转送，跟车夫去观察院。" } };
     const transfer = await buildStoryContext(index, ctx);
-    expect(transfer.trace.sources.map(s => s.ref)).toEqual(expect.arrayContaining([
-      manualPath + "#板车行到庙门", manualPath + "#抵达与值守",
-    ]));
+    expect(transfer.writer.system === reply.writer.system).toBe(true);
     const options = transfer.extractor.context.turn_preset.scene_moves;
     expect(options).toContainEqual({ type: "scene_moved", location: "observation_ward", method: "observation_transfer" });
     expect(options).not.toContainEqual({ type: "scene_moved", location: "courtyard", method: "courtyard_authorized" });
@@ -250,17 +236,17 @@ describe("v20.0 author materials", () => {
     const gate = context("S01");
     gate.command = { ...gate.command, command_type: "player_action", payload: { text: "我走到官差面前。" } };
     const opening = await buildStoryContext(index, gate);
-    expect(opening.extractor.system).toContain("scene_moves");
+    expect(opening.extractor.system).toContain("scene_moved");
     expect(opening.extractor.system).toContain("action_time_limit_minutes");
     expect(opening.extractor.context.action_time_limit_minutes).toBe(1440);
     const openingContext = opening.extractor.context;
     expect(openingContext.calendar).toMatchObject({ clock: expect.any(Object), scene_locations: { yongding_gate: "永定门外" } });
     expect(openingContext.calendar).not.toHaveProperty("milestone_ids");
     expect(openingContext).not.toHaveProperty("ending");
-    for (const lateRule of ["gate_eavesdropping", "inquiry_verified", "sachet_transfer", "pianpian_departed", "pianpian_expression"]) {
+    for (const lateRule of ["gate_eavesdropping", "inquiry_verified", "sachet_transfer", "pianpian_departed"]) {
       expect(opening.extractor.system).not.toContain(lateRule);
     }
-    expect(opening.writer.system + opening.writer.user).not.toMatch(/events|scene_moved|calendar_milestone|turn_preset|evidence_from_block/u);
+    expect(opening.writer.user).not.toMatch(/events|scene_moved|calendar_milestone|turn_preset|evidence_from_block/u);
 
     gate.command = { ...gate.command, payload: { text: "我侧耳细听前面两人说话。" } };
     expect((await buildStoryContext(index, gate)).extractor.system).toContain("gate_eavesdropping");
@@ -290,36 +276,13 @@ describe("v20.0 author materials", () => {
     });
   });
 
-  it.each([
-    { fixture: "S02", text: "我强装镇定，支撑自己没有发热的迹象，往官差那里走" },
-    { fixture: "S01", text: "我侧耳听听前面两人说话。" },
-  ] as const)("keeps the gate checkpoint out of unrelated prompts ($fixture)", async ({ fixture, text }) => {
-    const track = vi.fn(readText);
-    const ctx = context(fixture);
-    ctx.command = { ...ctx.command, command_type: "player_action", payload: { text } };
-    const prompt = await buildStoryContext(createStoryIndex({ readText: track }), ctx);
-    expect(prompt.trace.sources.map(({ ref }) => ref)).not.toContain(manualPath + "#" + eventChapters.gate);
-    expect(prompt.writer.user).not.toContain("需要问名字或来历，直接把问话交给知宥答");
-    expect(track).not.toHaveBeenCalledWith(originalPath);
-  });
-  it("resolves every dynamic location and event section from the unmodified source", async () => {
-    const index = createStoryIndex({ readText });
-    const titles = new Set([...Object.values(eventChapters), ...Object.values(locationChapters).flat()]);
-    for (const title of titles) {
-      const chapter = await index.section(manualPath, title);
-      expect(chapter.title).toBe(title);
-      expect(chapter.text.length).toBeGreaterThan(title.length);
-    }
-  });
-  it("switches private chapters on actual D0 and orders; current candidates never replace established facts", async () => {
+  it("keeps the full prefix across actual D0 and orders while supplying only current calendar facts", async () => {
     const index = createStoryIndex({ readText });
     const ctx = context("S02");
     const calendar = calendarFor(ctx.state);
     const at = storyMoment(3,12,14);
     ctx.state = { ...ctx.state,calendar:{ ...calendar,clock:at,milestones:{ doduo_onset:storyMoment(3,8,9) } } };
     const first = await buildStoryContext(index,ctx);
-    expect(first.trace.sources.map(s => s.ref)).toContain(manualPath+"#"+eventChapters.onset);
-    expect(first.trace.sources.map(s => s.ref)).not.toContain(manualPath+"#"+eventChapters.security);
     const actual = first.extractor.context.calendar;
     expect(actual).toHaveProperty("established", { doduo_onset: storyMoment(3,8,9) });
     expect(actual.scene_locations).toHaveProperty("courtyard","偏院门边");
@@ -327,7 +290,6 @@ describe("v20.0 author materials", () => {
       ...ctx.state.calendar!.milestones,return_order_received:at,
     }} };
     const ordinary = await buildStoryContext(index,ctx);
-    expect(ordinary.trace.sources.map(s => s.ref)).not.toContain(manualPath+"#"+eventChapters.security);
     expect(ordinary.extractor.context.calendar).toHaveProperty("milestone_ids", expect.arrayContaining([
       "pianpian_plan_paused", "pianpian_plan_resumed", "laolintou_received_funds", "inquiry_order_received",
     ]));
@@ -336,14 +298,92 @@ describe("v20.0 author materials", () => {
       milestones:{ ...ctx.state.calendar!.milestones, inquiry_order_received: at },
     } };
     const ordered = await buildStoryContext(index,ctx);
-    expect(ordered.trace.sources.map(s => s.ref)).toContain(manualPath+"#"+eventChapters.security);
-    expect(ordered.trace.sources.map(s => s.ref)).not.toContain(manualPath+"#"+eventChapters.onset);
+    expect(ordered.writer.system === first.writer.system && ordinary.writer.system === first.writer.system).toBe(true);
+    expect(ordered.extractor.context.calendar).toMatchObject({ established: { inquiry_order_received: at } });
+  });
+  it("injects only the global and current stage sections at the user tail", async () => {
+    const stages = [
+      "W01_FIRST_NIGHT", "W02_POX_TEMPLE_DAY11", "W03_POX_TEMPLE_DAY12_TALK", "W04_HUODE_OLD_LIN",
+      "W05_CITY_SHOP_INVESTIGATION", "W06_DAY15_BANQUET", "W07_COURTYARD_DAILY", "W08_COURTYARD_WALL_SACHET",
+      "W09_INQUIRY_TIGHTENED", "W10_DEPARTURE_FERRY_FATE", "W11_RECONCILIATION",
+    ] as const;
+    const global = "全局通用：每句须有来处。";
+    const raw = ["# 编剧札记", "这段是文件前言。",
+      ...stages.map(id => `## [stage:${id}] 节点备注\r\n${id} 对应叮嘱。`),
+      "## [global] 全局通用", global,
+    ].join("\r\n");
+    const index = createStoryIndex({ readText: path => path === supplementRulesPath ? Promise.resolve(raw) : readText(path) });
+    const base = context("S02");
+    const ctx: StoryContext = { ...base, command: { ...base.command, command_type: "player_action", payload: { text: "我望向门边。" } } };
+    let prefix: string | undefined;
+    async function assertScope(state: StoryContext["state"], id: typeof stages[number]) {
+      const { writer, trace } = await buildStoryContext(index, { ...ctx, state });
+      const expected = global + "\n\n" + id + " 对应叮嘱。";
+      expect(Object.keys(JSON.parse(writer.user)).slice(-2)).toEqual(["编剧补充规则", "本轮输入"]);
+      expect(JSON.parse(writer.user).编剧补充规则).toBe(expected);
+      expect(writer.segments.find(segment => segment.kind === "supplement")).toMatchObject({
+        label: `${supplementRulesPath}（全局 + ${id.slice(0, 3)}）`, role: "user", text: expected,
+      });
+      expect(trace.sources).toContainEqual({ ref: supplementRulesPath, characters: expected.length, truncated: false });
+      prefix ??= writer.system;
+      expect(writer.system === prefix).toBe(true);
+    }
+    for (const id of stages) {
+      const { state } = developmentCheckpoint(id);
+      await assertScope(state, id);
+    }
+    const court = developmentCheckpoint("W07_COURTYARD_DAILY").state;
+    const calendar = calendarFor(court);
+    await assertScope({ ...court, calendar: { ...calendar, clock: storyMoment(3, 19, 14) } }, "W07_COURTYARD_DAILY");
+    const onset = storyMoment(2, 16, 8);
+    await assertScope({ ...court, calendar: { ...calendar, clock: storyMoment(2, 23, 14),
+      milestones: { doduo_onset: onset } } }, "W07_COURTYARD_DAILY");
+    await assertScope({ ...court, calendar: { ...calendar, clock: storyMoment(2, 24, 14),
+      milestones: { doduo_onset: onset } } }, "W09_INQUIRY_TIGHTENED");
+    await assertScope({ ...court, calendar: { ...calendar, clock: storyMoment(2, 23, 14),
+      milestones: { doduo_onset: onset, inquiry_order_received: storyMoment(2, 23, 9) } } }, "W09_INQUIRY_TIGHTENED");
+    const temple = developmentCheckpoint("W03_POX_TEMPLE_DAY12_TALK").state;
+    await assertScope({ ...temple, location: "city_street" }, "W03_POX_TEMPLE_DAY12_TALK");
+    const departure = developmentCheckpoint("W11_RECONCILIATION").state;
+    await assertScope({ ...departure, ending: { ...departure.ending!, phase: "afterword" } }, "W11_RECONCILIATION");
+  });
+
+  it("preserves an unscoped legacy supplement verbatim", async () => {
+    const legacy = "  # 编剧旧札\r\n\r\n<!-- 留原样 -->\r\n## 普通二级标题\r\n留一寸话。\r\n  ";
+    const index = createStoryIndex({ readText: path => path === supplementRulesPath ? Promise.resolve(legacy) : readText(path) });
+    const { writer } = await buildStoryContext(index, context("S02"));
+    expect(JSON.parse(writer.user).编剧补充规则).toBe(legacy);
+    expect(writer.segments.find(segment => segment.kind === "supplement")).toMatchObject({
+      label: `${supplementRulesPath}（全局）`, role: "user", text: legacy, truncated: false,
+    });
+    expect(writer.system.includes(legacy)).toBe(false);
+  });
+
+  it("skips disabled, unusable, missing and malformed worldbook entries", async () => {
+    const entry = { id: "sachet", title: "香囊细节", enabled: false, keywords: ["香囊"], content: "这段不应进入正文上下文。" };
+    let raw: string | undefined = JSON.stringify({ version: 1, entries: [
+      entry, { ...entry, id: "blank", enabled: true, keywords: ["  "] }, { ...entry, enabled: true, keywords: "香囊" },
+    ] });
+    const index = createStoryIndex({ readText: async path => {
+      if (path !== worldbookPath) return readText(path);
+      if (raw === undefined) throw new Error("ENOENT");
+      return raw;
+    } });
+    const ctx = context("S02");
+    ctx.command = { ...ctx.command, command_type: "player_action", payload: { text: "我看看香囊。" } };
+    for (const contents of [raw, undefined, "{bad json", '{"version":2,"entries":[]}']) {
+      raw = contents;
+      const { writer } = await buildStoryContext(index, ctx);
+      expect(writer.segments.some(segment => segment.kind === "lore_excerpt")).toBe(false);
+    }
   });
   it("loads adjacent original entries on an explicit out-of-character reference", async () => {
     const ctx = context("S01");
     ctx.command = { ...ctx.command, command_type:"ooc_question", payload:{ text:"原作条目 #112919 写的什么？" } };
     const prompt = await buildStoryContext(createStoryIndex({ readText }),ctx);
     expect(prompt.trace.sources.map(s => s.ref).filter(r => r.startsWith("02#"))).toEqual(["02#112918","02#112919","02#112920"]);
+    expect(prompt.writer.segments.filter(segment => segment.kind === "lore_excerpt").map(segment => segment.id))
+      .toEqual(["02#112918", "02#112919", "02#112920"]);
     expect(prompt.writer.user.length).toBeLessThan(24000);
   });
   it("does not allow out-of-character questions or unknown-voice text to change the scene or reveal the speaker", async () => {

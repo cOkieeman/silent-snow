@@ -1,12 +1,14 @@
+import { canShowSuggestedAction } from "../domain/narrative.js";
 import { PendingDecisionSchema, PlayerSnapshotSchema, TurnDetailSchema, RuntimeErrorSchema } from "@xueluo/contracts";
 import type { CommandType, PendingDecision, RuntimeErrorDto, PlayerSnapshot, TurnDetail } from "@xueluo/contracts";
+import type { WorldState } from "@xueluo/contracts/internal";
 import type { StoryTransaction } from "../storage/index.js";
 import type { BranchRow, CampaignRow, CandidateRow, DecisionRow, JobRow, TurnRow } from "./records.js";
 import { projectStage } from "../domain/stage.js";
 import { displayBlocks, displayResponsePoint } from "../domain/expression.js";
 import { fateCommands, publicFate } from "./fate.js";
 
-import { canFastForward } from "../domain/fast-forward.js";
+import { fastForwardBudget } from "../domain/fast-forward.js";
 
 const messages: Record<RuntimeErrorDto["code"], string> = {
   STATE_CONFLICT: "存档已更新，请同步本局进度。", TURN_IN_PROGRESS: "当前回合还有待处理事项。",
@@ -66,41 +68,52 @@ export function decisionView(row: DecisionRow): PendingDecision {
   return PendingDecisionSchema.parse(result);
 }
 
-const normal: CommandType[] = ["player_action", "ooc_question"];
-function allowed(branch: BranchRow, turn: TurnRow | null, decision: DecisionRow | null): CommandType[] {
-  if (branch.pending_turn_id && turn) {
-    if (turn.fate) return fateCommands(turn);
-    if (turn.phase === "needs_character_setup") return ["select_specialty", "player_action"];
-    if (turn.phase === "awaiting_decision_confirmation") {
-      return decision?.status === "awaiting_player_roll" ? ["submit_player_roll", "cancel_decision"] :
-        ["confirm_decision_gm_roll", "choose_player_self_roll", "submit_player_roll", "cancel_decision", "player_action"];
-    }
-    if (turn.phase === "failed" || turn.phase === "stopped") {
-      const recovery: CommandType[] = ["regenerate_latest", "backtrack_to_turn", "activate_branch"];
-      if (!decision || decision.raw_roll === null) recovery.push("player_action");
-      return recovery;
-    }
-    return ["stop_generation", "backtrack_to_turn", "activate_branch"];
+export const isGenerating = (turn: TurnRow) =>
+  turn.phase === "accepted" || turn.phase === "generating" || turn.phase === "decision_locked_pending_narration";
+const canRecover = (turn: TurnRow) => turn.phase === "failed" || turn.phase === "stopped";
+export const canRegenerateTurn = (branch: BranchRow, turn: TurnRow) => turn.branch_id === branch.branch_id &&
+  ["player_action", "ooc_question", "continue_narration", "fast_forward"].includes(turn.command.command_type) &&
+  (branch.pending_turn_id === null || canRecover(turn));
+export const canReplacePendingTurn = (turn: TurnRow, decision: DecisionRow | null) => !turn.fate &&
+  (decision?.status === "proposed" || (!decision && canRecover(turn)));
+
+type NarrationCommand = Extract<CommandType, "player_action" | "ooc_question" | "continue_narration">;
+export function canNarrate(state: WorldState, command: NarrationCommand): boolean {
+  if (command === "ooc_question") return true;
+  const ending = state.ending;
+  if (ending?.outcome) {
+    return command === "player_action"
+      ? ending.zhiyou_alive && (ending.phase === "reconciliation" || ending.phase === "announced")
+      : ending.phase === "afterword" || ending.phase === "announced";
   }
-  if (branch.state.ending?.outcome) {
-    const phase = branch.state.ending.phase;
-    const actions: CommandType[] = ["ooc_question", "backtrack_to_turn", "activate_branch", "edit_fact", "revise_expression"];
-    if (turn?.fate && turn.branch_id === branch.branch_id) actions.push("regenerate_latest");
-    if (phase === "reconciliation" || phase === "announced" && branch.state.ending.zhiyou_alive) actions.unshift("player_action");
-    if (phase === "afterword" || phase === "announced") actions.unshift("continue_narration");
+  if (ending?.zhiyou_alive === false) return command === "continue_narration";
+  if (state.intro_pending) return command === "player_action";
+  if (state.response_point.type === "ended_or_epilogue") return false;
+  return command === "player_action" || state.response_point.type === "continue_allowed";
+}
+
+const narrationCommands: NarrationCommand[] = ["player_action", "ooc_question", "continue_narration"];
+function allowed(branch: BranchRow, turn: TurnRow | null, decision: DecisionRow | null): CommandType[] {
+  const navigation: CommandType[] = branch.history.length ? ["backtrack_to_turn", "activate_branch"] : ["activate_branch"];
+  if (branch.pending_turn_id && turn) {
+    if (turn.fate) return fateCommands(turn).filter(type => type !== "backtrack_to_turn" || branch.history.length);
+    if (turn.phase === "needs_character_setup") return ["select_specialty", "player_action", ...navigation];
+    if (turn.phase === "awaiting_decision_confirmation") {
+      return decision?.status === "awaiting_player_roll" ? ["submit_player_roll", "cancel_decision", ...navigation] :
+        ["confirm_decision_gm_roll", "choose_player_self_roll", "submit_player_roll", "cancel_decision", "player_action", ...navigation];
+    }
+    const actions = [...navigation];
+    if (isGenerating(turn)) actions.unshift("stop_generation");
+    if (canRegenerateTurn(branch, turn)) actions.unshift("regenerate_latest");
+    if (canReplacePendingTurn(turn, decision) && canNarrate(branch.state, "player_action")) actions.push("player_action");
     return actions;
   }
-  if (branch.state.ending?.zhiyou_alive === false) return ["continue_narration", "ooc_question", "backtrack_to_turn", "activate_branch"];
-  if (branch.state.intro_pending) return ["confirm_intro", "skip_intro", ...normal];
-  if (branch.state.response_point.type === "ended_or_epilogue") return ["ooc_question", "backtrack_to_turn", "activate_branch"];
-  const actions = [...normal];
-  if (canFastForward(branch.state)) actions.push("fast_forward");
-  if (branch.state.response_point.type === "continue_allowed") actions.push("continue_narration");
-  if (branch.head_turn_id) {
-    if (turn?.branch_id === branch.branch_id && ["player_action", "ooc_question", "continue_narration", "fast_forward"].includes(turn.command.command_type)) {
-      actions.push("regenerate_latest");
-    }
-    actions.push("adopt_candidate", "backtrack_to_turn", "activate_branch", "edit_fact", "revise_expression");
+  const actions: CommandType[] = narrationCommands.filter(type => canNarrate(branch.state, type));
+  if (branch.state.intro_pending) return ["confirm_intro", "skip_intro", ...actions];
+  if (fastForwardBudget(branch.state, 1) > 0) actions.push("fast_forward");
+  if (turn && canRegenerateTurn(branch, turn)) actions.push("regenerate_latest");
+  if (branch.history.length) {
+    actions.push("adopt_candidate", ...navigation, "edit_fact", "revise_expression");
   }
   return actions;
 }
@@ -133,6 +146,8 @@ export async function snapshot(tx: StoryTransaction, campaign: CampaignRow, bran
     intro_pending: branch.state.intro_pending, specialty: branch.state.player_specialty,
     pending_decision: decision && turn?.phase !== "needs_character_setup" ? decisionView(decision) : null,
     ...(fate ? { pending_fate: fate } : {}),
+    ...(!branch.pending_turn_id && branch.state.ending?.phase !== "finished" && latest?.suggested_actions !== undefined
+      ? { suggested_actions: latest.suggested_actions.filter(action => canShowSuggestedAction(action, branch.state)) } : {}),
     allowed_commands: allowed(branch, turn, decision), latest_blocks: preview?.blocks ?? (latest ? displayBlocks(branch,latest) : []),
     ...(branch.state.ending?.outcome && branch.state.ending.phase !== "playing"
       ? { ending: { outcome: branch.state.ending.outcome, phase: branch.state.ending.phase } } : {}),
@@ -153,7 +168,7 @@ export async function turnDetail(tx: StoryTransaction, campaign: CampaignRow, tu
     campaign_id: campaignId, branch_id: turn.branch_id, turn_id: turn.turn_id, phase: turn.phase,
     job_status: job?.status ?? null, decision: decision && turn.phase !== "needs_character_setup" ? decisionView(decision) : null,
     ...(turn.fate && turn.phase !== "committed" ? { pending_fate: publicFate(turn) } : {}),
-    candidates: rows.filter((row) => row.kind === "result" || turn.phase !== "needs_character_setup")
+    candidates: rows.filter((row) => row.kind === "result" && row.result_state !== null)
       .map((row) => ({ candidate_id: row.candidate_id, adopted: branch.history.includes(row.candidate_id), blocks: displayBlocks(branch,row) })),
     response_point: await readingResponse(tx, branch, adopted ? [...turn.parent_history,adopted.candidate_id] : turn.parent_history, adopted ?? null,
       turn.phase === "committed" && adopted?.result_state ? adopted.result_state.response_point : turn.response_point),

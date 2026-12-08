@@ -144,7 +144,7 @@ it("inherits only visible historical revisions at a fork and clamps a reader to 
 });
 
 it("keeps old candidate versions when switching candidates and restores their displayed reading lengths", async () => {
-  const { game,start } = await boot(prose("灯还亮着。"),prose("窗前的灯映亮了照壁。"));
+  const { game,start,repo } = await boot(prose("灯还亮着。"),prose("窗前的灯映亮了照壁。"));
   const state = await act(game,start,"我看着窗前。");
   const cid = state.campaign_id;
   const original = state.latest_blocks.at(-1)!;
@@ -158,9 +158,15 @@ it("keeps old candidate versions when switching candidates and restores their di
   await game.saveReadingCursor(cid,"reader",{ branch_id: state.branch_id, block_id: other.blocks.at(-1)!.block_id, block_offset: longer.length });
   const archivedOther = await game.importSaveArchive(await game.exportSaveArchive(cid));
   expect(archivedOther.ok).toBe(true);
-  await submit(game,move.snapshot,{ command_type: "adopt_candidate", payload: { candidate_id: original.candidate_id } });
+  const restored = await submit(game,move.snapshot,{ command_type: "adopt_candidate", payload: { candidate_id: original.candidate_id } });
   expect(await game.getPlayerState(cid,"reader")).toMatchObject({ reading_cursor: { block_id: original.block_id, block_offset: longer.length } });
   expect((await game.getPlayerState(cid)).latest_blocks.at(-1)).toEqual({ ...original, text: longer });
+  const again = await submit(game,restored.snapshot,{ command_type: "adopt_candidate", payload: { candidate_id: other.candidate_id } });
+  const rows = (await repo.exportData(cid)).tables.events.map(row => row.value as { turn_id: string; candidate_id: string; state_version: number });
+  const byTurn = rows.filter(row => row.turn_id === state.turn_id);
+  expect(byTurn.map(row => row.candidate_id)).toEqual([original.candidate_id, other.candidate_id]);
+  expect(byTurn.map(row => row.state_version)).toEqual([restored.snapshot.state_version, again.snapshot.state_version]);
+  expect((await game.importSaveArchive(await game.exportSaveArchive(cid))).ok).toBe(true);
 });
 
 it.each([["门外有12个人。","门外有1 2个人。"],["她会来吗？","她会来吗。"]])("sends a changed number or question to a real new fact-edit branch", async (original, replacement) => {

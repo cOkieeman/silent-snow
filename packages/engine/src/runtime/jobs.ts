@@ -1,19 +1,21 @@
+import type { TurnRepairAttempt, TurnSourceTrace } from "./development-checkpoints.js";
 import { ZodError } from "zod";
 import type { GameRuntimePort, StreamEvent } from "@xueluo/contracts";
 import type { GenerationStage, NarrativeProposal, StoryContext, Narrator, WorldEvent } from "@xueluo/contracts/internal";
+import type { SqliteDriver } from "@xueluo/contracts/ports";
 import type { SqliteRepository, StoryTransaction } from "../storage/index.js";
 import { approveNarrative, InvalidProposal, lockedTutorialProposal, projectBlocks } from "../domain/narrative.js";
 import { approveCues } from "../domain/presentation.js";
 import { displayBlocks } from "../domain/expression.js";
-import { reduceEvents } from "../domain/reducer.js";
-import { makeDecision, resolveFateRoll } from "../domain/rules.js";
+import { reduceEvent, reduceEvents } from "../domain/reducer.js";
+import { GATE_RULE, makeDecision, resolveFateRoll } from "../domain/rules.js";
 import { finalizeEndingTurn } from "../domain/ending-turn.js";
 import { ModelError } from "../providers/index.js";
 import { summarizeZodIssues } from "../narrative/diagnostics.js";
 import { storyHistoryCharacters } from "../narrative/writer.js";
 import { ensureFateChoice } from "./fate.js";
 import { decisionView, failure, GameRuntimeError, loadBranch, loadCandidate, loadDecision, loadTurn, readingResponse } from "./projection.js";
-import { newId } from "./records.js";
+import { canonicalJson, newId } from "./records.js";
 import type { AttemptRow, BranchRow, CampaignRow, CandidateRow, DecisionRow, JobRow, TurnRow } from "./records.js";
 import { emit, invalidateJob, queueJob, updateBranch, writeDomainEvents } from "./transitions.js";
 
@@ -31,6 +33,15 @@ interface Listener {
   busy: boolean;
   dirty: boolean;
 }
+
+interface LiveJobs {
+  claims: Map<string, { token: string; controller: AbortController }>;
+  listeners: Set<Listener>;
+}
+
+// A host can rebuild its story runtime while keeping the same open connection.
+// A different connection still uses durable recovery and the SQLite claim token.
+const liveJobsByDriver = new WeakMap<SqliteDriver, LiveJobs>();
 
 function appendAttemptReason(attempt: AttemptRow, reason: string): string {
   const summary = reason.slice(0, 600);
@@ -57,27 +68,30 @@ export async function recordRejectedProposal(repo: SqliteRepository, context: St
 }
 
 export class JobRunner {
-  private readonly controllers = new Map<string, AbortController>();
-  private readonly listeners = new Set<Listener>();
+  private readonly live: LiveJobs;
 
-  constructor(private readonly repo: SqliteRepository, private readonly narrator: Narrator) {}
+  constructor(private readonly repo: SqliteRepository, private readonly narrator: Narrator, driver: SqliteDriver,
+    private readonly tracePrompts = false) {
+    this.live = liveJobsByDriver.get(driver) ?? { claims: new Map(), listeners: new Set() };
+    liveJobsByDriver.set(driver, this.live);
+  }
 
   subscribe: GameRuntimePort["subscribeEvents"] = (campaignId, afterCursor, notify) => {
     const listener = { campaignId, cursor: afterCursor, notify, active: true, busy: false, dirty: false };
-    this.listeners.add(listener);
+    this.live.listeners.add(listener);
     this.wake(campaignId);
     // Separate engine instances can share the same local database. Poll the durable local outbox
     // while subscribed so a peer's commit can also be observed.
     const timer = globalThis.setInterval(() => this.wake(campaignId), 250);
     return () => {
       listener.active = false;
-      this.listeners.delete(listener);
+      this.live.listeners.delete(listener);
       globalThis.clearInterval(timer);
     };
   };
 
   wake(campaignId: string): void {
-    for (const listener of this.listeners) {
+    for (const listener of this.live.listeners) {
       if (listener.campaignId !== campaignId) continue;
       listener.dirty = true;
       if (!listener.busy) void this.deliver(listener);
@@ -86,7 +100,7 @@ export class JobRunner {
 
   private notifyStage(claim: ClaimedJob, stage: GenerationStage): void {
     const { campaign_id, branch_id, turn_id, anchor_state, anchor_session } = claim.job;
-    for (const listener of this.listeners) {
+    for (const listener of this.live.listeners) {
       if (!listener.active || listener.campaignId !== campaign_id) continue;
       try {
         listener.notify({
@@ -121,7 +135,7 @@ export class JobRunner {
   }
 
   cancel(campaignId: string, turnId: string): void {
-    this.controllers.get(campaignId + ":" + turnId)?.abort();
+    this.live.claims.get(campaignId + ":" + turnId)?.controller.abort();
   }
 
   schedule(campaignId: string, turnId: string): void {
@@ -140,7 +154,11 @@ export class JobRunner {
         if (!turnId) continue;
         const job = await tx.get<JobRow>("jobs", campaign.campaign_id, turnId);
         if (!job || !["queued", "running", "needs_recovery"].includes(job.status)) continue;
-        if (job.status === "running") await invalidateJob(tx, await loadTurn(tx, campaign.campaign_id, turnId), "needs_recovery");
+        if (job.status === "running") {
+          const local = this.live.claims.get(campaign.campaign_id + ":" + turnId);
+          if (local?.token === job.token) continue;
+          await invalidateJob(tx, await loadTurn(tx, campaign.campaign_id, turnId), "needs_recovery");
+        }
         result.push([campaign.campaign_id, turnId]);
       }
       return result;
@@ -148,7 +166,7 @@ export class JobRunner {
     for (const [cid, tid] of work) this.schedule(cid, tid);
   }
 
-  private async claim(campaignId: string, turnId: string): Promise<ClaimedJob | null> {
+  private async claim(campaignId: string, turnId: string, controller: AbortController): Promise<ClaimedJob | null> {
     return this.repo.transaction(async (tx) => {
       const campaign = await tx.getCampaign<CampaignRow>(campaignId);
       const job = await tx.get<JobRow>("jobs", campaignId, turnId);
@@ -159,12 +177,16 @@ export class JobRunner {
       const turn = await loadTurn(tx, campaignId, turnId);
       const generation_attempt_id = newId("attempt_");
       const attempt: AttemptRow = { campaign_id: campaignId, generation_attempt_id, job_id: job.job_id, turn_id: turnId, status: "running" };
+      if (this.tracePrompts) attempt.prompt_trace = {
+        turn_id: turnId, branch_id: branch.branch_id, status: "generating", created_at: new Date().toISOString(),
+        sources: [], history_omitted: 0, repair_attempts: [],
+      };
       const decision = await loadDecision(tx, campaignId, turn);
       const history: StoryContext["history"] = [];
       const previousId = turn.parent_history.at(-1);
       const previous = previousId ? await loadCandidate(tx, campaignId, previousId) : null;
       let remaining = storyHistoryCharacters;
-      for (let i = turn.parent_history.length - 1, oldest = Math.max(0, i - 31); i >= oldest && remaining > 0; i--) {
+      for (let i = turn.parent_history.length - 1; i >= 0 && remaining > 0; i--) {
         const candidate = i === turn.parent_history.length - 1 ? previous! : await loadCandidate(tx, campaignId, turn.parent_history[i]!);
         const blocks = displayBlocks(branch, candidate);
         remaining -= blocks.reduce((total, block) => total + block.text.length, 0);
@@ -177,6 +199,8 @@ export class JobRunner {
       job.attempt_id = generation_attempt_id;
       job.token = newId("claim_");
       job.status = "running";
+      // Register before the transaction commits so a concurrent hot reload sees its live owner.
+      this.live.claims.set(campaignId + ":" + turnId, { token: job.token, controller });
       if (turn.phase === "accepted") turn.phase = "generating";
       // Claiming changes the displayed phase but leaves the same player controls valid.
       await tx.put("jobs", campaignId, job.job_id, job);
@@ -214,19 +238,32 @@ export class JobRunner {
   }
 
   private async perform(campaignId: string, turnId: string): Promise<void> {
-    const claim = await this.claim(campaignId, turnId);
-    if (!claim) return;
-    this.wake(campaignId);
     const key = campaignId + ":" + turnId;
     const controller = new AbortController();
-    this.controllers.set(key, controller);
+    const release = () => {
+      if (this.live.claims.get(key)?.controller === controller) this.live.claims.delete(key);
+    };
+    const claim = await this.claim(campaignId, turnId, controller).catch((error: unknown) => {
+      release();
+      throw error;
+    });
+    if (!claim) return;
+    this.wake(campaignId);
+    const warnings: TurnRepairAttempt[] = [];
+    const amendTrace = (attempt: AttemptRow, patch: Partial<TurnSourceTrace>) => {
+      if (!attempt.prompt_trace) return;
+      attempt.prompt_trace = { ...attempt.prompt_trace, ...patch,
+        repair_attempts: [...(attempt.prompt_trace.repair_attempts ?? []), ...warnings] };
+    };
     try {
       const candidateId = newId("result_");
-      const prepare = (proposal: NarrativeProposal) => {
-        const planned = finalizeEndingTurn(claim.context, approveNarrative(claim.context, proposal));
+      const prepare = (proposal: NarrativeProposal, warn?: (reason: string) => void) => {
+        const planned = finalizeEndingTurn(claim.context, approveNarrative(claim.context, proposal, warn ?? (reason => {
+          if (!warnings.some(entry => entry.reason === reason)) warnings.push({ attempt: 0, stage: "validating", reason });
+        })));
         if (claim.previewOnly && planned.proposal.decision) throw new InvalidProposal("Regeneration cannot reopen a committed decision");
         const resultState = reduceEvents(claim.context.state, planned.events);
-        const blocks = projectBlocks(planned.proposal, claim.context, candidateId, resultState);
+        const blocks = projectBlocks(planned.proposal, claim.context, candidateId, resultState, planned.events);
         return { proposal, planned, blocks };
       };
       const checked: { result?: ReturnType<typeof prepare> } = {};
@@ -239,16 +276,22 @@ export class JobRunner {
           events: [], sources: ["00§2.5"], response_point: { type: "free_action" },
         } : tutorial ?? await this.narrator.propose({
           ...claim.context, state: { ...claim.context.state, response_point: claim.displayedResponse },
-        }, controller.signal, proposal => { checked.result = prepare(proposal); }, stage => this.notifyStage(claim, stage));
+        }, controller.signal, (proposal, warn) => { checked.result = prepare(proposal, warn); }, stage => this.notifyStage(claim, stage));
         // Fixed or injected narrators may not call the validation hook.
         accepted = checked.result?.proposal === proposed ? checked.result : prepare(proposed);
       } catch (error) {
-        await this.failJob(claim, error, "Narration");
+        await this.failJob(claim, error, "Narration", amendTrace);
         return;
       }
       const { planned, blocks } = accepted;
       let resumeLockedDecision = false;
       await this.withClaim(claim, async (tx, campaign, branch, turn, job, attempt) => {
+        amendTrace(attempt, {
+          status: "completed", error_message: null,
+          assistant_blocks: blocks.filter(block => !["player_action", "ooc_question"].includes(block.kind)).map(({ kind, text, speaker }) => ({
+            kind, text, ...(speaker ? { speaker: speaker.display_name } : {}),
+          })),
+        });
         if (planned.proposal.decision) {
           const raw = planned.proposal.decision;
           const row: DecisionRow = {
@@ -285,18 +328,45 @@ export class JobRunner {
           return;
         }
         const previewOnly = claim.previewOnly;
-        const resultState = reduceEvents(turn.parent_state, planned.events);
+        let resultState = reduceEvents(turn.parent_state, planned.events);
         const cueVersion = branch.state_version + (planned.events.length > 0 ? 1 : 0);
+        // A receipt can arrive while the model is running. Check again inside the commit.
+        const exposed = new Set(await tx.listExposures(campaignId));
+        const cues = approveCues(planned.proposal, claim.context, blocks, cueVersion, resultState, exposed, approval => {
+          if (attempt.prompt_trace) attempt.prompt_trace.cg = {
+            candidates: attempt.prompt_trace.cg?.candidates ?? [], ...approval,
+          };
+        });
+        const expression = cues.find(cue => cue.channel === "character_stage")?.asset_id;
+        const events = [...planned.events];
+        if (expression && expression !== resultState.active_stage) {
+          const stageEvent = { type: "stage_expression_set", asset_id: expression } as const;
+          resultState = reduceEvent(resultState, stageEvent);
+          events.push(stageEvent);
+        }
+        // The authored tutorial is deterministic after the die is locked. Avoid
+        // creating another adoptable copy of the same prose and event batch.
+        if (previewOnly && turn.adopted_id && !turn.fact_edit && claim.context.decision?.rule_ref === GATE_RULE) {
+          const prior = await loadCandidate(tx, campaignId, turn.adopted_id);
+          const prose = (items: CandidateRow["blocks"]) => items.map(({ kind, text, speaker }) => ({ kind, text, speaker }));
+          if (canonicalJson(prose(prior.blocks)) === canonicalJson(prose(blocks)) &&
+              canonicalJson(prior.events) === canonicalJson(events) && prior.cues.length === 0 && cues.length === 0) {
+            branch.pending_turn_id = null;
+            turn.phase = "committed";
+            await this.finish(tx, campaign, branch, turn, job, attempt, "turn_status");
+            return;
+          }
+        }
         const candidate: CandidateRow = {
           campaign_id: campaignId, branch_id: branch.branch_id, turn_id: turnId, candidate_id: candidateId,
-          blocks, cues: approveCues(planned.proposal, claim.context, blocks, cueVersion, resultState),
-          events: planned.events, result_state: resultState, kind: "result", ever_adopted: !previewOnly,
+          blocks, cues, events, result_state: resultState, kind: "result", ever_adopted: !previewOnly,
+          ...(planned.suggested_actions === undefined ? {} : { suggested_actions: planned.suggested_actions }),
         };
         await tx.put("candidates", campaignId, candidateId, candidate);
         branch.pending_turn_id = null;
         turn.phase = "committed";
         if (!previewOnly) {
-          if (planned.events.length) branch.state_version++;
+          if (events.length) branch.state_version++;
           branch.state = resultState;
           branch.head_turn_id = turnId;
           branch.history = [...turn.parent_history, candidateId];
@@ -307,7 +377,7 @@ export class JobRunner {
             decision.status = "resolved";
             await tx.put("decisions", campaignId, decision.decision_id, decision);
           }
-          await writeDomainEvents(tx, branch, turn, candidate, planned.events);
+          await writeDomainEvents(tx, branch, turn, candidate, events);
         }
         await this.finish(tx, campaign, branch, turn, job, attempt, previewOnly ? "turn_status" : "turn_committed");
         if (!previewOnly) await ensureFateChoice(tx, campaign, branch);
@@ -316,9 +386,9 @@ export class JobRunner {
     } catch (error) {
       // If the transaction failed before COMMIT, expose a recoverable failure. After COMMIT
       // the token is already retired, so failJob leaves the committed result in place.
-      await this.failJob(claim, error, "Commit");
+      await this.failJob(claim, error, "Commit", amendTrace);
     } finally {
-      if (this.controllers.get(key) === controller) this.controllers.delete(key);
+      release();
       this.wake(campaignId);
     }
   }
@@ -332,7 +402,8 @@ export class JobRunner {
     await this.persistFinish(tx, campaign, branch, turn, job, attempt, notice);
   }
 
-  private async failJob(claim: ClaimedJob, error: unknown, stage: "Narration" | "Commit"): Promise<void> {
+  private async failJob(claim: ClaimedJob, error: unknown, stage: "Narration" | "Commit",
+    amendTrace: (attempt: AttemptRow, patch: Partial<TurnSourceTrace>) => void): Promise<void> {
     const external = error && typeof error === "object" && "code" in error ? error.code : undefined;
     const code = error instanceof GameRuntimeError ? error.detail.code :
       error instanceof InvalidProposal || external === "INVALID_PROPOSAL" ? "INVALID_PROPOSAL" :
@@ -355,6 +426,8 @@ export class JobRunner {
       job.status = "failed";
       job.token = null;
       attempt.status = "failed";
+      amendTrace(attempt, { status: "failed", error_message:
+        (error instanceof ModelError ? error.internalReason : undefined) ?? summary ?? code });
       await this.persistFinish(tx, campaign, branch, turn, job, attempt, "turn_status");
     });
     if (summary) warnAttempt(claim.context.generation_attempt_id, code, summary);

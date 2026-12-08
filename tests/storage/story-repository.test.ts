@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { STORY_VERSION } from "@xueluo/contracts";
 
 import { internalFixtures } from "../../packages/contracts/src/fixtures/internal.js";
 import { SqliteRepository } from "../../packages/engine/src/storage/index.js";
@@ -12,7 +13,7 @@ async function seed(repository: SqliteRepository) {
   await repository.transaction(async (tx) => {
     await tx.putCampaign(campaignId, {
       campaign_id: campaignId,
-      story_version: "v20.0",
+      story_version: STORY_VERSION,
       title: "存档测试",
       active_branch_id: branchId,
       session_revision: 0,

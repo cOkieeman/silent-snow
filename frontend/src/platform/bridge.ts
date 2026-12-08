@@ -78,6 +78,8 @@ export type ShellMode = 'desktop' | 'mobile';
 
 export interface PlatformInfo {
   isNativeAndroid: boolean;
+  isNativeIos: boolean;
+  isNativeMobile: boolean;
   isNativePlatform: boolean;
   platformName: string;
   deviceId: string;
@@ -101,8 +103,12 @@ export function getOrCreateDeviceId(): string {
 export function getPlatformInfo(): PlatformInfo {
   const isNative = Capacitor.isNativePlatform();
   const platformName = Capacitor.getPlatform();
+  const isNativeAndroid = isNative && platformName === 'android';
+  const isNativeIos = isNative && platformName === 'ios';
   return {
-    isNativeAndroid: isNative && platformName === 'android',
+    isNativeAndroid,
+    isNativeIos,
+    isNativeMobile: isNativeAndroid || isNativeIos,
     isNativePlatform: isNative,
     platformName,
     deviceId: getOrCreateDeviceId()
@@ -204,13 +210,15 @@ export function subscribeKeyboardState(onChange: (state: KeyboardState) => void)
     }
 
     // Zero double-lift: if Android adjustResize already shrunk window.innerHeight, overlay inset stays 0.
+    // On iOS (Keyboard resize: 'none'), window.innerHeight stays full height, so lift immediately on keyboardWillShow.
+    const isIosNative = Capacitor.isNativePlatform() && Capacitor.getPlatform() === 'ios';
     let overlayInsetPx = 0;
     if (open) {
       if (layoutShrink >= 90) {
         overlayInsetPx = 0;
       } else if (visualOverlap > 100) {
         overlayInsetPx = Math.round(visualOverlap);
-      } else if (nativeKbOpen && nativeKbDidShow && nativeKbHeight > 100) {
+      } else if (nativeKbOpen && (isIosNative || nativeKbDidShow) && nativeKbHeight > 100) {
         overlayInsetPx = Math.round(nativeKbHeight);
       }
     }

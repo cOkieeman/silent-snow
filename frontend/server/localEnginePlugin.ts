@@ -14,6 +14,21 @@ import {
 } from './builtinModelLoader.mjs';
 import { collectSqliteCampaignDiagnostics } from './diagnosticsCollector.mjs';
 import { fetchAvailableModels } from './modelListFetcher.mjs';
+import {
+  ALLOWED_OVERRIDE_FILES,
+  createOverlayStoryLoader,
+  inspectStoryOverrideStatus,
+  listBookChapters,
+  loadStoryOverrideConfig,
+  readSectionBody,
+  readSupplementRule,
+  readWorldbook,
+  saveStoryOverrideConfig,
+  writeSectionBody,
+  writeStageDirectorNote,
+  writeSupplementRule,
+  writeWorldbook
+} from './storyOverrideLoader.mjs';
 
 interface SqliteTx {
   exec(sql: string): Promise<void>;
@@ -234,6 +249,9 @@ const ALLOWED_RPC_METHODS = new Set([
   'renameCampaign',
   'deleteCampaign',
   'createCheckpointCampaign',
+  'createCustomCheckpointCampaign',
+  'listWriterCheckpoints',
+  'getLastTurnTrace',
   'getPlayerState',
   'getHistory',
   'getTurn',
@@ -259,57 +277,74 @@ export function localEngineHostPlugin(repoRoot: string): Plugin {
   const dataDir = path.join(repoRoot, 'frontend', '.local-data');
   const dbPath = path.join(dataDir, 'xueluo.sqlite');
   const secretsPath = path.join(dataDir, 'secrets.json');
-  const storyRoot = path.join(repoRoot, '哀鸿·雪落无声_v20.0');
+  const storyOverridePath = path.join(dataDir, 'story-override.json');
+  const storyRoot = path.join(repoRoot, '哀鸿·雪落无声_v22.8');
+  const defaultWorldbookPath = path.join(repoRoot, 'frontend', 'public', 'default-worldbook.json');
 
   return {
     name: 'xueluo-local-engine-host',
     configureServer(server: ViteDevServer) {
       let sqliteDriver: LocalNodeSqliteDriver | null = null;
       const secretStore = new LocalFileSecretStore(secretsPath);
+      let storyOverrideConfig = loadStoryOverrideConfig(storyOverridePath);
       let runtimePromise: Promise<Record<string, (...args: unknown[]) => unknown>> | null = null;
+      let engineModCache: {
+        createDevelopmentGameRuntime: (opts: unknown) => Promise<Record<string, (...args: unknown[]) => unknown>>;
+      } | null = null;
 
-      const getRuntime = () => {
+      const getRuntime = (forceRebuild = false) => {
+        if (forceRebuild) {
+          runtimePromise = null;
+        }
         if (!runtimePromise) {
           runtimePromise = (async () => {
             fs.mkdirSync(dataDir, { recursive: true });
-            const bundleOut = path.join(dataDir, '.engine-bundle.mjs');
-            const engineEntry = path.join(repoRoot, 'packages', 'engine', 'src', 'index.ts');
-            const contractMap: Record<string, string> = {
-              '@xueluo/contracts': path.join(repoRoot, 'packages', 'contracts', 'src', 'public.ts'),
-              '@xueluo/contracts/public': path.join(repoRoot, 'packages', 'contracts', 'src', 'public.ts'),
-              '@xueluo/contracts/ports': path.join(repoRoot, 'packages', 'contracts', 'src', 'ports.ts'),
-              '@xueluo/contracts/internal': path.join(repoRoot, 'packages', 'contracts', 'src', 'internal.ts'),
-              '@xueluo/contracts/fixtures': path.join(repoRoot, 'packages', 'contracts', 'src', 'fixtures', 'public.ts')
-            };
-            await esbuild({
-              entryPoints: [engineEntry],
-              bundle: true,
-              platform: 'node',
-              format: 'esm',
-              target: 'node22',
-              outfile: bundleOut,
-              nodePaths: [path.join(repoRoot, 'node_modules')],
-              plugins: [
-                {
-                  name: 'xueluo-contracts-resolver',
-                  setup(build) {
-                    build.onResolve({ filter: /^@xueluo\/contracts(\/.*)?$/ }, (args) => {
-                      const target = contractMap[args.path];
-                      return target ? { path: target } : null;
-                    });
+            if (!engineModCache) {
+              const bundleOut = path.join(dataDir, '.engine-bundle.mjs');
+              const engineEntry = path.join(repoRoot, 'packages', 'engine', 'src', 'index.ts');
+              const contractMap: Record<string, string> = {
+                '@xueluo/contracts': path.join(repoRoot, 'packages', 'contracts', 'src', 'public.ts'),
+                '@xueluo/contracts/public': path.join(repoRoot, 'packages', 'contracts', 'src', 'public.ts'),
+                '@xueluo/contracts/ports': path.join(repoRoot, 'packages', 'contracts', 'src', 'ports.ts'),
+                '@xueluo/contracts/internal': path.join(repoRoot, 'packages', 'contracts', 'src', 'internal.ts'),
+                '@xueluo/contracts/fixtures': path.join(repoRoot, 'packages', 'contracts', 'src', 'fixtures', 'public.ts')
+              };
+              await esbuild({
+                entryPoints: [engineEntry],
+                bundle: true,
+                platform: 'node',
+                format: 'esm',
+                target: 'node22',
+                outfile: bundleOut,
+                nodePaths: [path.join(repoRoot, 'node_modules')],
+                plugins: [
+                  {
+                    name: 'xueluo-contracts-resolver',
+                    setup(build) {
+                      build.onResolve({ filter: /^@xueluo\/contracts(\/.*)?$/ }, (args) => {
+                        const target = contractMap[args.path];
+                        return target ? { path: target } : null;
+                      });
+                    }
                   }
-                }
-              ]
-            });
-            const engineMod = (await import(`${pathToFileURL(bundleOut).href}?t=${Date.now()}`)) as {
-              createDevelopmentGameRuntime: (opts: unknown) => Promise<Record<string, (...args: unknown[]) => unknown>>;
-            };
-            sqliteDriver = new LocalNodeSqliteDriver(dbPath);
-            const rt = await engineMod.createDevelopmentGameRuntime({
+                ]
+              });
+              engineModCache = (await import(`${pathToFileURL(bundleOut).href}?t=${Date.now()}`)) as {
+                createDevelopmentGameRuntime: (opts: unknown) => Promise<Record<string, (...args: unknown[]) => unknown>>;
+              };
+            }
+            if (!sqliteDriver) {
+              sqliteDriver = new LocalNodeSqliteDriver(dbPath);
+            }
+            const rt = await engineModCache.createDevelopmentGameRuntime({
               sqlite: sqliteDriver,
               http: createLocalHttpTransport(),
               secrets: secretStore,
-              storySource: createReadOnlyStoryLoader(storyRoot)
+              storySource: createOverlayStoryLoader(
+                storyRoot,
+                () => storyOverrideConfig,
+                defaultWorldbookPath
+              )
             });
             const builtin = resolveBuiltinProfile(
               loadBuiltinProfiles(path.join(repoRoot, 'frontend'))
@@ -464,6 +499,191 @@ export function localEngineHostPlugin(repoRoot: string): Plugin {
               error: err instanceof Error ? err.message : 'Diagnostics query failed'
             });
           }
+        }
+
+        // 1.6 Writer Workbench: non-destructive story override & hot-reload endpoints
+        if (parsedUrl.pathname === '/_local-engine/story-override/status' && req.method === 'GET') {
+          const status = await inspectStoryOverrideStatus(storyRoot, storyOverrideConfig);
+          return sendJson(res, 200, status);
+        }
+
+        if (parsedUrl.pathname === '/_local-engine/story-override/set-folder' && req.method === 'POST') {
+          try {
+            const body = (await readJsonBody(req)) as { folderPath?: string };
+            const dir = typeof body?.folderPath === 'string' ? body.folderPath.trim() : '';
+            if (!dir || !fs.existsSync(dir)) {
+              return sendJson(res, 400, { ok: false, message: '目录不存在或无法访问' });
+            }
+            storyOverrideConfig = {
+              enabled: true,
+              mode: 'folder',
+              folderPath: dir,
+              files: {},
+              updatedAt: new Date().toISOString()
+            };
+            await saveStoryOverrideConfig(storyOverridePath, storyOverrideConfig);
+            await getRuntime(true);
+            const status = await inspectStoryOverrideStatus(storyRoot, storyOverrideConfig);
+            return sendJson(res, 200, { ok: true, status });
+          } catch (err) {
+            return sendJson(res, 500, {
+              ok: false,
+              message: err instanceof Error ? err.message : '设置目录失败'
+            });
+          }
+        }
+
+        if (parsedUrl.pathname === '/_local-engine/story-override/set-files' && req.method === 'POST') {
+          try {
+            const body = (await readJsonBody(req)) as { files?: Record<string, string> };
+            const nextFiles: Record<string, string> =
+              storyOverrideConfig.mode === 'files' && storyOverrideConfig.files
+                ? { ...storyOverrideConfig.files }
+                : {};
+            if (body?.files && typeof body.files === 'object') {
+              for (const [name, content] of Object.entries(body.files)) {
+                if (ALLOWED_OVERRIDE_FILES.has(name) && typeof content === 'string') {
+                  nextFiles[name] = content;
+                }
+              }
+            }
+            storyOverrideConfig = {
+              enabled: Object.keys(nextFiles).length > 0,
+              mode: Object.keys(nextFiles).length > 0 ? 'files' : 'builtin',
+              folderPath: null,
+              files: nextFiles,
+              updatedAt: new Date().toISOString()
+            };
+            await saveStoryOverrideConfig(storyOverridePath, storyOverrideConfig);
+            await getRuntime(true);
+            const status = await inspectStoryOverrideStatus(storyRoot, storyOverrideConfig);
+            return sendJson(res, 200, { ok: true, status });
+          } catch (err) {
+            return sendJson(res, 500, {
+              ok: false,
+              message: err instanceof Error ? err.message : '导入模组文件失败'
+            });
+          }
+        }
+
+        if (parsedUrl.pathname === '/_local-engine/story-override/supplement' && req.method === 'GET') {
+          const text = await readSupplementRule(storyRoot, storyOverrideConfig);
+          return sendJson(res, 200, { ok: true, text });
+        }
+
+        if (parsedUrl.pathname === '/_local-engine/story-override/supplement' && req.method === 'POST') {
+          try {
+            const body = (await readJsonBody(req)) as { text?: string };
+            storyOverrideConfig = await writeSupplementRule(
+              storyOverridePath,
+              storyOverrideConfig,
+              typeof body?.text === 'string' ? body.text : ''
+            );
+            await getRuntime(true);
+            const status = await inspectStoryOverrideStatus(storyRoot, storyOverrideConfig);
+            return sendJson(res, 200, { ok: true, status });
+          } catch (err) {
+            return sendJson(res, 500, {
+              ok: false,
+              message: err instanceof Error ? err.message : '保存补充规则失败'
+            });
+          }
+        }
+
+        if (parsedUrl.pathname === '/_local-engine/story-override/worldbook') {
+          try {
+            if (req.method === 'POST') {
+              const body = (await readJsonBody(req)) as { doc?: unknown };
+              storyOverrideConfig = await writeWorldbook(
+                storyRoot,
+                storyOverridePath,
+                storyOverrideConfig,
+                body?.doc ?? { version: 1, entries: [] }
+              );
+              await getRuntime(true);
+              const status = await inspectStoryOverrideStatus(storyRoot, storyOverrideConfig);
+              return sendJson(res, 200, { ok: true, status });
+            }
+            const doc = await readWorldbook(storyRoot, storyOverrideConfig, defaultWorldbookPath);
+            return sendJson(res, 200, { ok: true, doc });
+          } catch (err) {
+            return sendJson(res, 400, {
+              ok: false,
+              message: err instanceof Error ? err.message : '世界书读写失败'
+            });
+          }
+        }
+
+        if (parsedUrl.pathname === '/_local-engine/story-override/section' && req.method === 'POST') {
+          try {
+            const body = (await readJsonBody(req)) as {
+              action?: 'read' | 'save' | 'director_note' | 'list';
+              fileName?: string;
+              target?: string;
+              newBody?: string;
+              noteText?: string;
+            };
+            const fileName = String(body?.fileName || '');
+            const target = String(body?.target || '');
+            if (body?.action === 'list') {
+              const chapters = await listBookChapters(storyRoot, storyOverrideConfig, fileName);
+              return sendJson(res, 200, { ok: true, chapters });
+            }
+            if (body?.action === 'save') {
+              storyOverrideConfig = await writeSectionBody(
+                storyRoot,
+                storyOverridePath,
+                storyOverrideConfig,
+                fileName,
+                target,
+                String(body?.newBody ?? '')
+              );
+              await getRuntime(true);
+              const status = await inspectStoryOverrideStatus(storyRoot, storyOverrideConfig);
+              return sendJson(res, 200, { ok: true, status });
+            }
+            if (body?.action === 'director_note') {
+              storyOverrideConfig = await writeStageDirectorNote(
+                storyRoot,
+                storyOverridePath,
+                storyOverrideConfig,
+                fileName,
+                target,
+                String(body?.noteText ?? '')
+              );
+              await getRuntime(true);
+              const status = await inspectStoryOverrideStatus(storyRoot, storyOverrideConfig);
+              return sendJson(res, 200, { ok: true, status });
+            }
+            const data = await readSectionBody(storyRoot, storyOverrideConfig, fileName, target);
+            return sendJson(res, 200, { ok: true, data });
+          } catch (err) {
+            return sendJson(res, 400, {
+              ok: false,
+              message: err instanceof Error ? err.message : '章节读写失败'
+            });
+          }
+        }
+
+        if (parsedUrl.pathname === '/_local-engine/story-override/reload' && req.method === 'POST') {
+          storyOverrideConfig = loadStoryOverrideConfig(storyOverridePath);
+          await getRuntime(true);
+          const status = await inspectStoryOverrideStatus(storyRoot, storyOverrideConfig);
+          return sendJson(res, 200, { ok: true, status });
+        }
+
+        if (parsedUrl.pathname === '/_local-engine/story-override/clear' && req.method === 'POST') {
+          storyOverrideConfig = {
+            enabled: false,
+            mode: 'builtin',
+            folderPath: null,
+            files: {},
+            updatedAt: new Date().toISOString()
+          };
+          await saveStoryOverrideConfig(storyOverridePath, storyOverrideConfig);
+          await getRuntime(true);
+          const status = await inspectStoryOverrideStatus(storyRoot, storyOverrideConfig);
+          return sendJson(res, 200, { ok: true, status });
         }
 
         // 2. Live SSE Event stream from Codex's JobRunner outbox

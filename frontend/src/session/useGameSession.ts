@@ -27,6 +27,11 @@ import type {
   SpecialtyKey,
   StoryBlock
 } from '../contracts/public';
+import {
+  resolveEffectiveReducedMotion,
+  useSystemReducedMotion,
+  type MotionPreference
+} from '../design/motion';
 import { getPlatformInfo, subscribeAppLifecycle } from '../platform/bridge';
 import {
   buildFullDiagnosticReport,
@@ -34,11 +39,21 @@ import {
   formatDiagnosticMarkdown,
   recordDiagnosticEvent
 } from '../platform/diagnosticLog';
+import { resolveSceneBgmAsset } from '../presentation/AudioBar';
 import { audioEngine } from '../presentation/audioEngine';
+import { usePresentationDirector } from '../presentation/director';
 
 export type NavSection = 'title' | 'play' | 'archive' | 'settings';
 export type ThemeMode = 'paper' | 'ink';
 export type ReaderFontStyle = 'serif' | 'kai' | 'sans';
+export type UiScalePreset = 'compact' | 'standard' | 'large' | 'xlarge';
+
+export const UI_SCALE_FACTORS: Record<UiScalePreset, number> = {
+  compact: 0.92,
+  standard: 1,
+  large: 1.12,
+  xlarge: 1.24
+};
 
 export interface PendingUserInput {
   mode: 'action' | 'ooc';
@@ -49,12 +64,18 @@ export interface PendingUserInput {
 export interface UiPreferences {
   theme: ThemeMode;
   readerFont: ReaderFontStyle;
+  uiScale: UiScalePreset;
   fontSizePx: number;
   lineHeight: number;
   reducedMotion: boolean;
+  motionPreference: MotionPreference;
+  sceneTransition: boolean;
   typewriterReveal: boolean;
   audioMuted: boolean;
   audioVolume: number;
+  audioBgmVolume: number;
+  audioAmbienceVolume: number;
+  audioSfxVolume: number;
   stageVisibleDesktop: boolean;
   desktopStageWidthPx: number;
   developerMode: boolean;
@@ -67,12 +88,18 @@ const PENDING_EXPOSURE_KEY = 'xueluo_pending_cg_exposures_v1';
 const DEFAULT_PREFS: UiPreferences = {
   theme: 'paper',
   readerFont: 'serif',
+  uiScale: 'standard',
   fontSizePx: 17.5,
   lineHeight: 1.88,
   reducedMotion: false,
+  motionPreference: 'system',
+  sceneTransition: true,
   typewriterReveal: true,
   audioMuted: false,
   audioVolume: 0.55,
+  audioBgmVolume: 1,
+  audioAmbienceVolume: 0.8,
+  audioSfxVolume: 0.9,
   stageVisibleDesktop: true,
   desktopStageWidthPx: 0,
   developerMode: false
@@ -81,7 +108,13 @@ const DEFAULT_PREFS: UiPreferences = {
 function loadPrefs(): UiPreferences {
   try {
     const raw = localStorage.getItem(PREFS_KEY);
-    return raw ? { ...DEFAULT_PREFS, ...(JSON.parse(raw) as Partial<UiPreferences>) } : DEFAULT_PREFS;
+    if (!raw) return DEFAULT_PREFS;
+    const parsed = JSON.parse(raw) as Partial<UiPreferences>;
+    const merged: UiPreferences = { ...DEFAULT_PREFS, ...parsed };
+    if (!parsed.motionPreference && parsed.reducedMotion === true) {
+      merged.motionPreference = 'reduced';
+    }
+    return merged;
   } catch {
     return DEFAULT_PREFS;
   }
@@ -120,6 +153,12 @@ export function useGameSession() {
   });
 
   const [prefs, setPrefs] = useState<UiPreferences>(loadPrefs);
+  const systemPrefersReduced = useSystemReducedMotion();
+  const effectiveReducedMotion = resolveEffectiveReducedMotion(
+    prefs.motionPreference,
+    prefs.reducedMotion,
+    systemPrefersReduced
+  );
   const [draft, setDraft] = useState('');
   const [composerMode, setComposerMode] = useState<'action' | 'ooc'>('action');
   const [busy, setBusy] = useState(false);
@@ -129,14 +168,33 @@ export function useGameSession() {
   const [errorBanner, setErrorBanner] = useState<RuntimeErrorPayload | null>(null);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
 
-  const [activeCgCue, setActiveCgCue] = useState<PresentationCue | null>(null);
   const [galleryCgAssetId, setGalleryCgAssetId] = useState<string | null>(null);
   const [audioPlaying, setAudioPlaying] = useState(false);
   const [composerFocusSeq, setComposerFocusSeq] = useState(0);
 
   const lastRetryableCmdRef = useRef<PlayerCommand | null>(null);
-  const shownCueIdsRef = useRef<Set<string>>(new Set());
   const lastSubmittedInputRef = useRef<{ mode: 'action' | 'ooc'; text: string } | null>(null);
+  const pendingBranchSeedRef = useRef<string | null>(null);
+  const refreshSeqRef = useRef(0);
+  const recordCgExposureRef = useRef<(cue: PresentationCue) => Promise<void>>(async () => undefined);
+
+  const activeRouteKey = snapshot ? `${snapshot.campaign_id}:${snapshot.branch_id}` : '';
+  const director = usePresentationDirector({
+    routeKey: activeRouteKey,
+    manifest,
+    blocks,
+    onRecordCgExposure: (cue) => recordCgExposureRef.current(cue)
+  });
+  const {
+    activeCgCue,
+    setActiveCgCue,
+    seedHistoricalCues,
+    enqueueApprovedCues,
+    handleReadingSignal,
+    markCgDisplayed,
+    dismissActiveCg,
+    resetAll: resetDirector
+  } = director;
 
   const showToast = useCallback((msg: string) => {
     setToastMessage(msg);
@@ -148,13 +206,17 @@ export function useGameSession() {
     return () => window.clearTimeout(t);
   }, [toastMessage]);
 
-  // Apply theme, typography & reduced motion CSS vars cleanly
+  // Apply theme, typography, UI scale & unified reduced-motion CSS vars cleanly
   useEffect(() => {
     const root = document.documentElement;
+    const scaleFactor = UI_SCALE_FACTORS[prefs.uiScale] ?? 1;
     root.setAttribute('data-theme', prefs.theme);
     root.setAttribute('data-reader-font', prefs.readerFont);
-    root.setAttribute('data-reduced-motion', String(prefs.reducedMotion));
-    root.style.setProperty('--reader-font-size', `${prefs.fontSizePx}px`);
+    root.setAttribute('data-ui-scale', prefs.uiScale);
+    root.setAttribute('data-reduced-motion', String(effectiveReducedMotion));
+    root.style.setProperty('--ui-scale', String(scaleFactor));
+    // Compensate html zoom so novel prose fontSizePx stays completely independent of UI scale
+    root.style.setProperty('--reader-font-size', `${(prefs.fontSizePx / scaleFactor).toFixed(2)}px`);
     root.style.setProperty('--reader-line-height', String(prefs.lineHeight));
     const metaTheme = document.querySelector('meta[name="theme-color"]');
     if (metaTheme) {
@@ -165,22 +227,40 @@ export function useGameSession() {
     } catch {
       // ignore
     }
-  }, [prefs]);
+  }, [prefs, effectiveReducedMotion]);
 
   const updatePrefs = useCallback((patch: Partial<UiPreferences>) => {
-    setPrefs((prev) => ({ ...prev, ...patch }));
+    setPrefs((prev) => {
+      const next: UiPreferences = { ...prev, ...patch };
+      if (patch.motionPreference !== undefined) {
+        next.reducedMotion = patch.motionPreference === 'reduced';
+      } else if (patch.reducedMotion !== undefined) {
+        next.motionPreference = patch.reducedMotion ? 'reduced' : 'full';
+      }
+      return next;
+    });
   }, []);
 
-  // Load saved draft for active campaign/branch (clear stale draft when switching saves)
+  // Load saved draft for active campaign/branch (honor pending backtrack seed before falling back to saved draft)
   useEffect(() => {
     if (!snapshot) {
       setDraft('');
       return;
     }
+    const key = `${DRAFT_KEY_PREFIX}${snapshot.campaign_id}_${snapshot.branch_id}`;
+    if (pendingBranchSeedRef.current !== null) {
+      const seeded = pendingBranchSeedRef.current;
+      pendingBranchSeedRef.current = null;
+      setDraft(seeded);
+      try {
+        localStorage.setItem(key, seeded);
+      } catch {
+        // ignore
+      }
+      return;
+    }
     try {
-      const saved = localStorage.getItem(
-        `${DRAFT_KEY_PREFIX}${snapshot.campaign_id}_${snapshot.branch_id}`
-      );
+      const saved = localStorage.getItem(key);
       setDraft(saved ?? '');
     } catch {
       setDraft('');
@@ -229,27 +309,29 @@ export function useGameSession() {
     []
   );
 
-  const inspectAndRevealCg = useCallback((nextCues: PresentationCue[]) => {
-    const pendingCg = nextCues.find(
-      (c) =>
-        c.channel === 'cg' &&
-        c.action === 'show' &&
-        !shownCueIdsRef.current.has(c.cue_id)
-    );
-    if (pendingCg) {
-      shownCueIdsRef.current.add(pendingCg.cue_id);
-      setActiveCgCue(pendingCg);
-    }
-  }, []);
+  const inspectAndRevealCg = useCallback(
+    (forRouteKey: string, nextCues: PresentationCue[]) => {
+      enqueueApprovedCues(forRouteKey, nextCues);
+    },
+    [enqueueApprovedCues]
+  );
 
   const refreshActiveCampaign = useCallback(
-    async (rt: GameRuntimePort, campaignId: string, surfaceTurnError = false) => {
+    async (
+      rt: GameRuntimePort,
+      campaignId: string,
+      surfaceTurnError = false,
+      seedExistingCues = false
+    ) => {
+      const seq = ++refreshSeqRef.current;
       const [snap, brList, list] = await Promise.all([
         rt.getPlayerState(campaignId, platform.deviceId),
         rt.listBranches(campaignId),
         rt.listCampaigns()
       ]);
       const hist = await rt.getHistory(campaignId, snap.branch_id);
+      // Drop stale out-of-order responses so SSE / fallback poll never clobbers newer state
+      if (seq !== refreshSeqRef.current) return snap;
       setSnapshot(snap);
       setBlocks(hist.blocks);
       const effectiveCues = snap.approved_cues ?? hist.cues;
@@ -267,8 +349,15 @@ export function useGameSession() {
         setGenerationStage(null);
       }
 
-      if (snap.turn_phase === 'committed') {
-        inspectAndRevealCg(effectiveCues);
+      const nextRouteKey = `${snap.campaign_id}:${snap.branch_id}`;
+      if (seedExistingCues) {
+        seedHistoricalCues(nextRouteKey, effectiveCues);
+      } else if (snap.turn_phase === 'committed') {
+        const seenSet = new Set(snap.seen_cg_asset_ids);
+        const unseenCues = effectiveCues.filter(
+          (c) => c.channel !== 'cg' || !seenSet.has(c.asset_id)
+        );
+        inspectAndRevealCg(nextRouteKey, unseenCues);
       }
 
       if (surfaceTurnError && (snap.turn_phase === 'failed' || snap.turn_phase === 'stopped')) {
@@ -283,7 +372,7 @@ export function useGameSession() {
       }
       return snap;
     },
-    [platform.deviceId, inspectAndRevealCg]
+    [platform.deviceId, inspectAndRevealCg, seedHistoricalCues]
   );
 
   const initializeWithRuntime = useCallback(
@@ -295,7 +384,7 @@ export function useGameSession() {
       setRuntime(rt);
       setEngineKind(kind);
       setErrorBanner(null);
-      setActiveCgCue(null);
+      resetDirector();
       setGeneratingTurnId(null);
       setPendingUserInput(null);
 
@@ -314,11 +403,12 @@ export function useGameSession() {
           rt.getHistory(list[0].campaign_id, snap.branch_id),
           rt.listBranches(list[0].campaign_id)
         ]);
+        const effectiveCues = snap.approved_cues ?? hist.cues;
         setSnapshot(snap);
         setBlocks(hist.blocks);
-        setCues(snap.approved_cues ?? hist.cues);
+        setCues(effectiveCues);
         setBranches(brs);
-        shownCueIdsRef.current = new Set((snap.approved_cues ?? hist.cues).map((c) => c.cue_id));
+        seedHistoricalCues(`${snap.campaign_id}:${snap.branch_id}`, effectiveCues);
       } else {
         setSnapshot(null);
         setBlocks([]);
@@ -383,17 +473,67 @@ export function useGameSession() {
 
   // Safety fallback poll while an async generation job is active (in case SSE wakes late)
   useEffect(() => {
-    if (!generatingTurnId || !snapshot || !runtime.isRealEngine) return;
+    const activeCampaignId = snapshot?.campaign_id;
+    if (!generatingTurnId || !activeCampaignId || !runtime.isRealEngine) return;
     const timer = window.setInterval(() => {
-      void refreshActiveCampaign(runtime, snapshot.campaign_id, true);
+      void refreshActiveCampaign(runtime, activeCampaignId, true);
     }, 1500);
     return () => window.clearInterval(timer);
-  }, [generatingTurnId, snapshot, runtime, refreshActiveCampaign]);
+  }, [generatingTurnId, snapshot?.campaign_id, runtime, refreshActiveCampaign]);
 
-  // Re-sync authoritative state on app resume (never advances story time!)
+  // Default BGM ON: auto-start soundtrack on boot (immediately in Electron; on first tap/key in WebView/browser)
+  // while strictly honoring explicit user mute preference (`prefs.audioMuted`).
+  useEffect(() => {
+    if (!manifest || prefs.audioMuted || prefs.audioVolume <= 0.01 || audioPlaying) return;
+    let cancelled = false;
+    const resolved = resolveSceneBgmAsset(
+      manifest,
+      snapshot?.active_stage.bgm_asset_id,
+      snapshot?.scene.location_label,
+      snapshot?.ending?.phase ?? null,
+      blocks
+    );
+    const tryStart = async () => {
+      if (cancelled || prefs.audioMuted || prefs.audioVolume <= 0.01) return;
+      audioEngine.setVolumeAndMute(prefs.audioVolume, false);
+      const started = await audioEngine.unlockAndEnable(resolved.id, resolved.url);
+      if (!cancelled && started) {
+        setAudioPlaying(true);
+      }
+    };
+
+    const onGesture = () => {
+      void tryStart();
+    };
+
+    void tryStart().then(() => {
+      if (!cancelled && !audioEngine.isActuallyPlaying()) {
+        window.addEventListener('pointerdown', onGesture, { once: true, passive: true });
+        window.addEventListener('keydown', onGesture, { once: true, passive: true });
+      }
+    });
+
+    return () => {
+      cancelled = true;
+      window.removeEventListener('pointerdown', onGesture);
+      window.removeEventListener('keydown', onGesture);
+    };
+  }, [
+    manifest,
+    prefs.audioMuted,
+    prefs.audioVolume,
+    audioPlaying,
+    snapshot?.scene.location_label,
+    snapshot?.ending?.phase,
+    snapshot?.active_stage.bgm_asset_id,
+    snapshot?.scene.lunar_date
+  ]);
+
+  // Re-sync authoritative state & audio lifecycle on app resume / background (never advances story time!)
   useEffect(() => {
     return subscribeAppLifecycle({
       onResume: () => {
+        void audioEngine.resumeFromBackground();
         if (snapshot) {
           void flushPendingExposures(runtime, snapshot.campaign_id);
           if (runtime.isRealEngine) {
@@ -401,7 +541,9 @@ export function useGameSession() {
           }
         }
       },
-      onBackground: () => undefined
+      onBackground: () => {
+        audioEngine.suspendForBackground();
+      }
     });
   }, [snapshot, runtime, flushPendingExposures, refreshActiveCampaign]);
 
@@ -430,7 +572,7 @@ export function useGameSession() {
       setBusy(true);
       setErrorBanner(null);
       try {
-        await refreshActiveCampaign(runtime, campaignId, true);
+        await refreshActiveCampaign(runtime, campaignId, true, true);
         await flushPendingExposures(runtime, campaignId);
         if (navigateToPlay) setSection('play');
       } finally {
@@ -457,10 +599,9 @@ export function useGameSession() {
         setCues(effectiveCues);
         setBranches(brList);
         setCampaigns(list);
-        setActiveCgCue(null);
         setGeneratingTurnId(null);
         setPendingUserInput(null);
-        shownCueIdsRef.current = new Set(effectiveCues.map((c) => c.cue_id));
+        seedHistoricalCues(`${snap.campaign_id}:${snap.branch_id}`, effectiveCues);
         setDraft('');
         setSection('play');
       } catch (err) {
@@ -568,7 +709,10 @@ export function useGameSession() {
         if (res.snapshot) {
           await refreshActiveCampaign(runtime, res.snapshot.campaign_id, true);
           if (res.approved_cues && res.approved_cues.length > 0) {
-            inspectAndRevealCg(res.approved_cues);
+            inspectAndRevealCg(
+              `${res.snapshot.campaign_id}:${res.snapshot.branch_id}`,
+              res.approved_cues
+            );
           }
           if (res.idempotent_replay) {
             showToast('已按原操作编号幂等恢复结果，未重复推进。');
@@ -577,7 +721,26 @@ export function useGameSession() {
         return true;
       } catch (err) {
         setPendingUserInput(null);
-        throw err;
+        const msg = err instanceof Error ? err.message : '指令提交失败，请重试';
+        const runtimeErr =
+          err && typeof err === 'object' && 'runtimeError' in err
+            ? (err as { runtimeError?: RuntimeErrorPayload }).runtimeError
+            : undefined;
+        recordDiagnosticEvent(
+          'command',
+          `指令异常：${commandType}`,
+          { command_type: commandType, message: msg },
+          'error'
+        );
+        setErrorBanner(
+          runtimeErr ?? {
+            error_code: 'GENERATION_FAILED',
+            message: msg,
+            retryable: true,
+            recovery_action: 'sync_player_state'
+          }
+        );
+        return false;
       } finally {
         setBusy(false);
       }
@@ -588,18 +751,31 @@ export function useGameSession() {
   const sendInput = useCallback(async () => {
     const clean = draft.trim();
     if (!clean) return;
-    const mode = composerMode;
+    const isIntro =
+      Boolean(snapshot?.intro_pending) ||
+      Boolean(snapshot?.allowed_commands.includes('confirm_intro'));
+    const mode: 'action' | 'ooc' = isIntro ? 'ooc' : composerMode;
     const type: CommandType = mode === 'ooc' ? 'ooc_question' : 'player_action';
     lastSubmittedInputRef.current = { mode, text: clean };
+    if (snapshot) {
+      try {
+        sessionStorage.setItem(
+          `xueluo_last_input_${snapshot.campaign_id}_${snapshot.branch_id}`,
+          JSON.stringify({ mode, text: clean })
+        );
+      } catch {
+        // ignore
+      }
+    }
     setPendingUserInput({ mode, text: clean, startedAt: Date.now() });
     const ok = await dispatchCommand(type, { text: clean });
     if (ok) {
       updateDraft('');
-      if (mode === 'ooc') setComposerMode('action');
+      if (composerMode === 'ooc') setComposerMode('action');
     } else {
       setPendingUserInput(null);
     }
-  }, [draft, composerMode, dispatchCommand, updateDraft]);
+  }, [draft, composerMode, snapshot, dispatchCommand, updateDraft]);
 
   const sendQuickAction = useCallback(
     async (text: string) => {
@@ -637,24 +813,59 @@ export function useGameSession() {
         setAudioPlaying(false);
         audioEngine.pauseAll();
       } else {
-        const trackId = snapshot?.active_stage.bgm_asset_id ?? 'bgm_default';
-        const bgmUrl = manifest?.assets[trackId]?.url ?? null;
+        const resolved = resolveSceneBgmAsset(
+          manifest,
+          snapshot?.active_stage.bgm_asset_id,
+          snapshot?.scene.location_label,
+          snapshot?.ending?.phase ?? null,
+          blocks
+        );
         if (!audioPlaying) {
-          await audioEngine.unlockAndEnable(trackId, bgmUrl);
+          await audioEngine.unlockAndEnable(resolved.id, resolved.url);
           setAudioPlaying(true);
+        } else {
+          await audioEngine.syncBgm(resolved.id, resolved.url);
         }
         audioEngine.setVolumeAndMute(clamped, false);
       }
     },
-    [audioPlaying, manifest, snapshot?.active_stage.bgm_asset_id, updatePrefs]
+    [
+      audioPlaying,
+      manifest,
+      snapshot?.active_stage.bgm_asset_id,
+      snapshot?.scene.location_label,
+      snapshot?.ending?.phase,
+      blocks,
+      updatePrefs
+    ]
   );
 
   const restoreLastInputToDraft = useCallback(() => {
+    let persisted: { mode: 'action' | 'ooc'; text: string } | null = null;
+    if (!lastSubmittedInputRef.current && snapshot) {
+      try {
+        const raw = sessionStorage.getItem(
+          `xueluo_last_input_${snapshot.campaign_id}_${snapshot.branch_id}`
+        );
+        if (raw) {
+          const parsed = JSON.parse(raw) as { mode?: string; text?: string };
+          if (typeof parsed.text === 'string' && parsed.text.trim()) {
+            persisted = {
+              mode: parsed.mode === 'ooc' ? 'ooc' : 'action',
+              text: parsed.text
+            };
+          }
+        }
+      } catch {
+        // ignore
+      }
+    }
     const lastFromBlocks = [...blocks]
       .reverse()
       .find((b) => b.kind === 'player_action' || b.kind === 'ooc_question');
     const restored =
       lastSubmittedInputRef.current ??
+      persisted ??
       (lastFromBlocks
         ? {
             mode: (lastFromBlocks.kind === 'ooc_question' ? 'ooc' : 'action') as 'action' | 'ooc',
@@ -670,7 +881,7 @@ export function useGameSession() {
     setErrorBanner(null);
     setComposerFocusSeq((n) => n + 1);
     showToast('已将上轮内容填回输入框，可修改后重新发送');
-  }, [blocks, updateDraft, showToast]);
+  }, [blocks, snapshot, updateDraft, showToast]);
 
   const selectSpecialty = useCallback(
     async (specialty: SpecialtyKey) => {
@@ -704,6 +915,32 @@ export function useGameSession() {
         );
       } else if (cleanUntil) {
         setPendingUserInput(null);
+      }
+      return ok;
+    },
+    [dispatchCommand, showToast]
+  );
+
+  // Unified Rewind + Edit: branches cleanly back to `turnId` and reliably seeds the original action into the NEW branch composer
+  const backtrackFromTurn = useCallback(
+    async (turnId: string, seedActionText?: string) => {
+      const cleanSeed = seedActionText?.trim() ?? '';
+      if (cleanSeed) {
+        pendingBranchSeedRef.current = cleanSeed;
+      }
+      const ok = await dispatchCommand('backtrack_to_turn', { turn_id: turnId });
+      if (ok) {
+        if (cleanSeed) {
+          setComposerMode('action');
+          setDraft(cleanSeed);
+          setComposerFocusSeq((n) => n + 1);
+          showToast('已另开支线回溯至此，原行动已填回输入框，可直接修改或重写');
+        } else {
+          showToast('已另开支线回溯至此，原路线仍保留在「回顾」中');
+        }
+        setSection('play');
+      } else {
+        pendingBranchSeedRef.current = null;
       }
       return ok;
     },
@@ -852,6 +1089,8 @@ export function useGameSession() {
     [snapshot, runtime, refreshActiveCampaign]
   );
 
+  recordCgExposureRef.current = recordCgDisplayed;
+
   const saveReadingPosition = useCallback(
     (blockId: string, offsetRatio = 0) => {
       if (!snapshot) return;
@@ -948,12 +1187,20 @@ export function useGameSession() {
         snapshot && runtime.isRealEngine
           ? await fetchHostSqliteDiagnostics(snapshot.campaign_id)
           : null;
-      const appVersion = typeof __APP_VERSION__ !== 'undefined' ? __APP_VERSION__ : '0.6.0';
+      const appVersion = typeof __APP_VERSION__ !== 'undefined' ? __APP_VERSION__ : '0.8.6';
       const platformLabel = platform.isNativeAndroid
         ? 'Android APK'
-        : typeof window !== 'undefined' && window.xueluoDesktop?.isElectron
-          ? `Windows Electron (${window.xueluoDesktop.platform})`
-          : 'Web Browser';
+        : platform.isNativeIos
+          ? 'iOS App'
+          : typeof window !== 'undefined' && window.xueluoDesktop?.isElectron
+            ? `${
+                window.xueluoDesktop.platform === 'darwin'
+                  ? 'macOS'
+                  : window.xueluoDesktop.platform === 'win32'
+                    ? 'Windows'
+                    : window.xueluoDesktop.platform
+              } Electron`
+            : 'Web Browser';
       const campaignTitle =
         sqliteDiagnostics?.campaign.title ||
         campaigns.find((c) => c.campaign_id === snapshot?.campaign_id)?.title ||
@@ -991,6 +1238,7 @@ export function useGameSession() {
       campaigns,
       runtime.isRealEngine,
       platform.isNativeAndroid,
+      platform.isNativeIos,
       engineKind,
       modelConfig,
       builtinModel,
@@ -1038,6 +1286,7 @@ export function useGameSession() {
     modelConfig,
     builtinModel,
     prefs,
+    effectiveReducedMotion,
     updatePrefs,
     draft,
     updateDraft,
@@ -1053,6 +1302,9 @@ export function useGameSession() {
     showToast,
     activeCgCue,
     setActiveCgCue,
+    markCgDisplayed,
+    dismissActiveCg,
+    handleReadingSignal,
     galleryCgAssetId,
     setGalleryCgAssetId,
     audioPlaying,
@@ -1069,6 +1321,7 @@ export function useGameSession() {
     sendQuickAction,
     selectSpecialty,
     fastForward,
+    backtrackFromTurn,
     editFact,
     reviseExpression,
     retryFailedCommand,

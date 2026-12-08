@@ -12,6 +12,7 @@ const backgrounds: Partial<Record<WorldState["location"], PlayerStage["backgroun
 export function projectStage(state: WorldState, approved: readonly PresentationCue[]): PlayerStage {
   let character: string | null = null;
   if (state.visibility === "face_to_face" && state.identity_known) {
+    character = state.active_stage ?? null;
     for (const cue of approved) {
       if (cue.channel !== "character_stage" || cue.visibility_mode !== "face_to_face") continue;
       character = cue.action === "show" || cue.action === "update" ? cue.asset_id : null;

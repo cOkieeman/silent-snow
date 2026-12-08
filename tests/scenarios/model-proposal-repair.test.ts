@@ -74,6 +74,39 @@ async function open(replies: unknown[], seed?: WorldState) {
   return {game,sqlite,cid,before,prompts,counts,attempts,start,terminal};
 }
 
+it("commits a repairable writer document and credits the named supporting NPC without another model call", async () => {
+  const question = "你还认得这根拐杖么？";
+  const writer = '{"blocks":[{"kind":"narration","text":"你听见门边有人喊："慢些"。",},' +
+    '{"kind":"dialogue","speaker":"laolintou","text":"' + question + '",},],}';
+  const seed: WorldState = { ...internalFixtures.S01.initial_state, intro_pending: false, gate_queue: false,
+    location: "prince_residence_doorway", scene: { ...internalFixtures.S01.initial_state.scene, location_label: "王府门边" } };
+  const run = await open([writer, { events: [], response_point: { type: "npc_question_pending", question } }], seed);
+  const turnId = await run.start("我到府门边同老林头打个招呼。");
+  const turn = await run.terminal(turnId);
+  expect(turn.phase).toBe("committed");
+  expect(turn.response_point).toEqual({ type: "npc_question_pending", question, asker_display_name: "老林头" });
+  expect((await run.game.getPlayerState(run.cid)).latest_blocks).toEqual(expect.arrayContaining([
+    expect.objectContaining({ kind: "narration", text: '你听见门边有人喊："慢些"。' }),
+    expect.objectContaining({ kind: "dialogue", text: question, speaker: { display_name: "老林头", identity_confirmed: true } }),
+  ]));
+  expect(run.prompts).toHaveLength(2);
+  expect(await run.attempts(turnId)).toEqual([expect.objectContaining({ status: "succeeded", reason: null })]);
+});
+
+it("keeps a localized private speaker tag anonymous when the voice has not been identified", async () => {
+  const question = "外头是谁在说话？";
+  const seed = internalFixtures.S03.initial_state;
+  const run = await open([{ blocks: [{ kind: "dialogue", speaker: "林翩翩", text: question }] },
+    { events: [], response_point: { type: "npc_question_pending", question } }], seed);
+  const turn = await run.terminal(await run.start("我驻足听一听。"));
+  expect(turn.phase).toBe("committed");
+  expect(turn.response_point).toEqual({ type: "npc_question_pending", question, asker_display_name: "未知声源" });
+  const snapshot = await run.game.getPlayerState(run.cid);
+  expect(snapshot.latest_blocks.at(-1)?.speaker).toEqual({ display_name: "未知声源", identity_confirmed: false });
+  expect(JSON.stringify({ turn, snapshot })).not.toMatch(/林翩翩|pianpian/u);
+  expect(run.prompts).toHaveLength(2);
+});
+
 it("retries a structurally invalid guard contact but accepts the extractor's rephrased question", async () => {
   const waiting = "守卫抬眼看着你等回话";
   const finalDraft: NarrativeProposal = {
@@ -456,7 +489,7 @@ it.each(["body", "response_point"] as const)("routes a private %s leak to its ow
 
 it("keeps the locked ordinary die, its source and its turn during a semantic repair",async () => {
   const check: NarrativeProposal = {
-    blocks:[{kind:"narration",text:"守卫压低嗓门，后半句隔着人群有些难辨。"}],events:[],sources:[],
+    blocks:[{kind:"narration",text:"守卫压低嗓门，后半句隔着人群有些难辨。"}],events:[],sources:[],suggested_actions: ["先听守卫把话说完", "看看近旁人群的反应"],
     response_point:{type:"free_action"},decision:{kind:"ordinary",specialty_key:"cunning",difficulty_dc:13,
       action_summary:"辨认守卫说的后半句话",success_stakes:"听清他在叫谁。",failure_stakes:"后半句话被人声盖住。"},
   };
@@ -465,6 +498,8 @@ it("keeps the locked ordinary die, its source and its turn during a semantic rep
   const turnId = accepted.turn_id!;
   const setup = await waitState(run.game,run.cid,s => s.turn_phase === "needs_character_setup");
   const chosen = await submit(run.game,setup,{command_type:"select_specialty",payload:{specialty_key:"cunning"}});
+  expect(setup.suggested_actions ?? []).toEqual([]);
+  expect(chosen.snapshot.suggested_actions ?? []).toEqual([]);
   const id = chosen.snapshot.pending_decision!.decision_id;
   const locked = await submit(run.game,chosen.snapshot,{command_type:"submit_player_roll",payload:{decision_id:id,raw_roll:12}});
   expect(locked.turn_id).toBe(turnId);

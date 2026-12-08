@@ -9,6 +9,7 @@ import {
   PendingDecisionSchema,
   PresentationCueSchema,
   PublicModelConfigSchema,
+  STORY_VERSION,
   StoryBlockSchema,
   StreamEventSchema,
   TurnDetailSchema,
@@ -42,7 +43,7 @@ const cue = {
 const snapshot = {
   campaign_id: "campaign-1",
   title: "雪落无声",
-  story_version: "v20.0",
+  story_version: STORY_VERSION,
   active_branch_id: "branch-1",
   branch_id: "branch-1",
   session_revision: 2,

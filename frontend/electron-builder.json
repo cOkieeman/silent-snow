@@ -2,9 +2,11 @@
   "appId": "com.xueluo.silent-snow",
   "productName": "雪落无声",
   "asar": false,
+  "electronLanguages": ["zh-CN", "en-US"],
   "directories": {
     "output": "release"
   },
+  "afterPack": "scripts/mac-after-pack.cjs",
   "files": [
     "dist/**/*",
     "dist-electron/**/*",
@@ -12,18 +14,20 @@
     "electron/preload.cjs",
     "electron/icon.png",
     "electron/icon.ico",
+    "electron/icon.icns",
     "electron/builtin-model*.json",
     "server/modelListFetcher.mjs",
     "server/builtinModelLoader.mjs",
     "server/diagnosticsCollector.mjs",
+    "server/storyOverrideLoader.mjs",
     "package.json",
     "!node_modules/**"
   ],
   "extraResources": [
     {
-      "from": "../哀鸿·雪落无声_v20.0",
-      "to": "哀鸿·雪落无声_v20.0",
-      "filter": ["**/*"]
+      "from": "../哀鸿·雪落无声_v22.8",
+      "to": "story-v22-8",
+      "filter": ["**/*", "!CG/**", "!*.png", "!*.jpg", "!*.jpeg", "!*.webp"]
     }
   ],
   "win": {
@@ -37,5 +41,27 @@
   },
   "portable": {
     "artifactName": "雪落无声_${version}_绿色便携版.exe"
+  },
+  "mac": {
+    "icon": "electron/icon.icns",
+    "category": "public.app-category.role-playing-games",
+    "artifactName": "雪落无声_${version}_macOS_${arch}.${ext}",
+    "identity": null,
+    "hardenedRuntime": false,
+    "gatekeeperAssess": false,
+    "target": [
+      {
+        "target": "dmg",
+        "arch": ["arm64", "x64"]
+      },
+      {
+        "target": "zip",
+        "arch": ["arm64", "x64"]
+      }
+    ]
+  },
+  "dmg": {
+    "artifactName": "雪落无声_${version}_macOS_${arch}.${ext}",
+    "title": "雪落无声 ${version}"
   }
 }

@@ -1,0 +1,110 @@
+name: Build Apple Platforms (macOS DMG & iOS IPA)
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - feat/mac-ios
+    paths-ignore:
+      - 'docs/**'
+      - '*.md'
+
+jobs:
+  macos-dmg:
+    runs-on: macos-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Install root & frontend dependencies
+        run: |
+          npm install
+          cd frontend && npm install
+
+      - name: Build & package macOS DMG/ZIP (arm64 + x64, 0 built-in keys)
+        working-directory: frontend
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+        run: |
+          npm run typecheck
+          npm run check:public-boundary
+          npm run build
+          npm run build:engine
+          npx electron-builder --config electron-builder.json --mac --arm64 --x64
+
+      - name: Upload macOS DMG & ZIP artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: xueluo-macos-dmg
+          path: |
+            frontend/release/*.dmg
+            frontend/release/*macOS*.zip
+
+  ios-ipa:
+    runs-on: macos-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Setup Python Pillow for branded iOS Splash
+        run: python3 -m pip install pillow || true
+
+      - name: Install root & frontend dependencies
+        run: |
+          npm install
+          cd frontend && npm install
+
+      - name: Build web dist & iOS WKWebView engine bundle (0 built-in keys)
+        working-directory: frontend
+        run: |
+          npm run typecheck
+          npm run check:public-boundary
+          npm run build
+          npm run build:engine:mobile
+          cp -f ./dist-android/android-engine.mjs ./dist/android-engine.mjs
+
+      - name: Initialize Capacitor iOS project & stage assets
+        working-directory: frontend
+        run: |
+          npx cap add ios
+          npx cap sync ios
+          node ./scripts/sync-ios-version.mjs
+          node ./scripts/stage-ios-story.mjs
+          python3 ./scripts/stage-ios-assets.py || cp -f ./electron/icon-fullbleed.png ./ios/App/App/Assets.xcassets/AppIcon.appiconset/AppIcon-512@2x.png
+          cd ios/App && pod install
+
+      - name: Archive unsigned Release & build IPA
+        working-directory: frontend
+        run: |
+          mkdir -p release
+          xcodebuild \
+            -workspace ios/App/App.xcworkspace \
+            -scheme App \
+            -configuration Release \
+            -sdk iphoneos \
+            -destination "generic/platform=iOS" \
+            -archivePath ios/build/App.xcarchive \
+            CODE_SIGN_IDENTITY="" \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGNING_ALLOWED=NO \
+            archive
+          mkdir -p ios/build/ipa-stage/Payload
+          cp -R ios/build/App.xcarchive/Products/Applications/App.app ios/build/ipa-stage/Payload/App.app
+          APP_VER=$(node -p "JSON.parse(require('fs').readFileSync('./package.json','utf8')).version")
+          cd ios/build/ipa-stage && zip -qry "../../../release/雪落无声_${APP_VER}_iOS_unsigned.ipa" Payload
+
+      - name: Upload iOS unsigned IPA
+        uses: actions/upload-artifact@v4
+        with:
+          name: xueluo-ios-unsigned-ipa
+          path: frontend/release/*_iOS_unsigned.ipa

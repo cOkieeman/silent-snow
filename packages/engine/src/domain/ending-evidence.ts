@@ -8,7 +8,6 @@ export const endingEvidenceInstructions = [
   "实际收到多铎的确切消息提 duoduo_outcome_known（outcome 为 alive_confirmed、illness、by_zhiyou 或 other_death，附 evidence）。病故应由本局日历先记实。知宥本人确已死亡可提 zhiyou_died，附 evidence。",
   "实已到了此线终点或两人确有安全相聚机会时可提 ending_opportunity（safe_reunion 布尔值及 evidence）。她当面谈及旧事可提 reconciliation_spoken，即使尚未谈完。note 只记她实际说出的内容。若仍有问题等玩家回答，使用 npc_question_pending 与 settled:false；双方确已谈定才用 settled:true。",
   "命运骰、结局分类与宣布由引擎处理；只写眼前事实，不提前透露命运点数、几率或替两人决定余生。",
-  "进入 afterword 后，承接本局真正谈定的生活、实际留下的代价和最后的行动，用三五句交付后日谈。",
 ].join("\n");
 
 const estate = new Set(["prince_residence", "prince_residence_doorway", "courtyard", "courtyard_outer_wall"]);

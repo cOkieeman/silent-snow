@@ -3,7 +3,9 @@ import type { HttpRequest } from "@xueluo/contracts/ports";
 import { createGameRuntime } from "@xueluo/engine";
 import { internalFixtures } from "../../packages/contracts/src/fixtures/internal.js";
 import { createFixtureRuntime } from "../../packages/engine/src/runtime/testing.js";
-import { expectPromptRepair, memorySecrets, offlineHttp, storySource, submit, waitState, waitTurn } from "../support/game.js";
+import { SqliteRepository } from "../../packages/engine/src/storage/index.js";
+import type { CandidateRow } from "../../packages/engine/src/runtime/records.js";
+import { command, expectPromptRepair, memorySecrets, offlineHttp, storySource, submit, waitState, waitTurn } from "../support/game.js";
 import { createSqliteSandbox } from "../support/sqlite-sandbox.js";
 
 it.each(["anthropic", "openai_compatible"] as const)("keeps %s reasoning out of committed Writer and Extractor data", async provider => {
@@ -63,12 +65,24 @@ it("repairs the tutorial proposal and commits the locked GM roll without another
     await runtime.saveModelConfig({ provider: "openai_compatible", base_url: "https://example.test", model: "test", api_key: "test-only" });
     const initial = await runtime.createCampaign({});
     const cid = initial.campaign_id;
-    const action = await submit(runtime, initial, { command_type: "player_action", payload: { text: "我侧耳细听前面两个人说什么。" } });
+    expect(initial.allowed_commands).toEqual(["confirm_intro", "skip_intro", "player_action", "ooc_question"]);
+    const action = await submit(runtime, initial, { command_type: "player_action", payload: { text: "靠近前头那两个人，细听他们在怕什么。" } });
     const setup = await waitState(runtime, cid, s => s.turn_phase === "needs_character_setup");
+    expect(setup.allowed_commands).toEqual(["select_specialty", "player_action", "backtrack_to_turn", "activate_branch"]);
     const selected = await submit(runtime, setup, { command_type: "select_specialty", payload: { specialty_key: "cunning" } });
     const decision_id = selected.snapshot.pending_decision!.decision_id;
     expect(selected.snapshot.pending_decision).toMatchObject({ difficulty_dc: 10, bonus: 2, specialty_key: "cunning" });
-    await submit(runtime, selected.snapshot, { command_type: "confirm_decision_gm_roll", payload: { decision_id } });
+    expect(selected.snapshot.allowed_commands).toEqual([
+      "confirm_decision_gm_roll", "choose_player_self_roll", "submit_player_roll", "cancel_decision", "player_action", "backtrack_to_turn", "activate_branch",
+    ]);
+    expect(selected.snapshot.latest_blocks).toEqual(expect.arrayContaining([
+      expect.objectContaining({ kind: "narration", text: expect.stringContaining("侧耳") }),
+    ]));
+    expect((await runtime.getTurn(cid, action.turn_id!)).candidates).toEqual([]);
+    const roll = command(selected.snapshot, { command_type: "confirm_decision_gm_roll", payload: { decision_id } });
+    const receipt = await runtime.submitCommand(cid, roll);
+    expect(receipt.ok).toBe(true);
+    expect(await runtime.submitCommand(cid, roll)).toEqual(receipt);
     const turn = await waitTurn(runtime, cid, action.turn_id!, t => t.phase === "committed" || t.phase === "failed");
     expect(turn.phase).toBe("committed");
     expect(turn.decision).toMatchObject({ decision_id, status: "resolved", succeeded: true, roll_source: "tutorial_scripted" });
@@ -79,7 +93,10 @@ it("repairs the tutorial proposal and commits the locked GM roll without another
     expect(prompts[2]!.system).toBe(prompts[1]!.system);
     const snapshot = await runtime.getPlayerState(cid);
     expect(snapshot.latest_blocks.some(block => block.kind === "narration" && block.text.includes("旗人十个里头要死八九个"))).toBe(true);
-    expect(snapshot.latest_blocks.filter(block => block.kind === "decision_result")).toHaveLength(1);
+    expect(snapshot.latest_blocks.filter(block => block.kind === "decision_result")).toEqual([
+      expect.objectContaining({ decision_snapshot: turn.decision }),
+    ]);
+    expect(turn.candidates).toHaveLength(1);
     const counts = await sqlite.query(
       "SELECT (SELECT count(*) FROM xl_decisions WHERE campaign_id=?) rolls, " +
       "(SELECT count(*) FROM xl_attempts WHERE campaign_id=?) attempts", [cid, cid]);
@@ -93,6 +110,28 @@ it("repairs the tutorial proposal and commits the locked GM roll without another
     ]);
     expect(warning).toHaveBeenCalledTimes(1);
     expect(turn).not.toHaveProperty("internal_reason");
+    for (let i = 0; i < 2; i++) {
+      const current = await runtime.getPlayerState(cid);
+      await submit(runtime, current, { command_type: "regenerate_latest", payload: { turn_id: action.turn_id! } });
+      const rewritten = await waitTurn(runtime, cid, action.turn_id!, turn => turn.phase === "committed");
+      expect(rewritten.candidates).toEqual(turn.candidates);
+    }
+    expect(await sqlite.query(
+      "SELECT json_extract(payload,'$.event.type') type FROM xl_events WHERE turn_id=? ORDER BY rowid", [action.turn_id],
+    )).toEqual([{ type: "specialty_selected" }, { type: "player_observed" }, { type: "tutorial_used" }, { type: "response_point_set" }]);
+    expect(prompts).toHaveLength(3);
+    const imported = await runtime.importSaveArchive(await runtime.exportSaveArchive(cid));
+    if (!imported.ok) throw new Error(imported.error.code);
+    expect((await runtime.getPlayerState(imported.campaign_id)).latest_blocks.find(block => block.kind === "decision_result")?.decision_snapshot)
+      .toEqual(turn.decision);
+    const repo = new SqliteRepository(sqlite);
+    const modified = await repo.exportData(cid);
+    const resultBlock = modified.tables.candidates.flatMap(row => (row.value as CandidateRow).blocks)
+      .find(block => block.decision_snapshot)!;
+    const result = resultBlock.decision_snapshot!;
+    const raw_roll = result.raw_roll === 18 ? 17 : 18;
+    resultBlock.decision_snapshot = { ...result, raw_roll, total: raw_roll + result.bonus };
+    await expect(repo.importData(modified, "corrupt_tutorial_roll")).rejects.toThrow("differs from the locked die");
   } finally {
     warning.mockRestore();
     await sandbox.dispose();
@@ -118,6 +157,7 @@ it("recovers a failed local tutorial commit after reopening with the original pl
     const decision_id = proposed.pending_decision!.decision_id;
     await submit(runtime, proposed, { command_type: "choose_player_self_roll", payload: { decision_id } });
     const rolling = await waitState(runtime, cid, state => state.pending_decision?.status === "awaiting_player_roll");
+    expect(rolling.allowed_commands).toEqual(["submit_player_roll", "cancel_decision", "activate_branch"]);
     sqlite.setFaultHook(({ operation, phase, sql }) => {
       if (operation === "run" && phase === "after" && sql?.includes("INSERT INTO xl_candidates")) {
         throw new Error("Injected tutorial candidate write failure");
@@ -127,6 +167,7 @@ it("recovers a failed local tutorial commit after reopening with the original pl
     const failed = await waitTurn(runtime, cid, turn_id, turn => turn.phase === "failed");
     expect(failed.decision).toMatchObject({ decision_id, raw_roll: 1, total: 3, succeeded: false, status: "rolled_locked" });
     expect(failed.candidates.some(candidate => candidate.adopted)).toBe(false);
+    expect((await runtime.getPlayerState(cid)).allowed_commands).toEqual(["regenerate_latest", "activate_branch"]);
     expect(propose).toHaveBeenCalledTimes(1);
     await sqlite.close();
 

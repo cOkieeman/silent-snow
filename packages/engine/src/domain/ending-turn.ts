@@ -3,7 +3,7 @@ import type { EndingOutcome, NarrativeProposal, StoryContext, WorldEvent } from 
 import { canReconcile, classifyEnding, endingFor, shouldRollFate } from "./ending.js";
 import { reduceEvents } from "./reducer.js";
 
-type Plan = { proposal:NarrativeProposal; events:WorldEvent[]; response:ResponsePoint };
+type Plan = { proposal:NarrativeProposal; events:WorldEvent[]; response:ResponsePoint; suggested_actions?: string[] };
 const announcement: Record<EndingOutcome,string> = {
   BE:"《哀鸿：雪落无声》到这里结束了。翩翩没能活下来。此局为 BE。",
   NE:"《哀鸿：雪落无声》到这里结束了。翩翩仍然活着，这一局却没能逃离。此局为 NE。",
@@ -57,5 +57,7 @@ export function finalizeEndingTurn(context: StoryContext, plan: Plan): Plan {
     response = {type:"continue_allowed"};
   }
   if (response !== plan.response) events.push({type:"response_point_set",response_point:response});
-  return {events,response,proposal:{...plan.proposal,blocks}};
+  return { ...plan, events, response, proposal: { ...plan.proposal, blocks },
+    ...(context.fate || shouldRollFate(state) || response.type === "ended_or_epilogue" ? { suggested_actions: undefined } : {}),
+  };
 }

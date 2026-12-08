@@ -1,12 +1,15 @@
 import { LocationSchema, SceneMethodSchema, type CalendarEvent, type CalendarMilestone, type StoryContext } from "@xueluo/contracts/internal";
 import { VisibilitySchema } from "@xueluo/contracts";
-import { calendarDue, calendarHas, InvalidCalendarEvent, reduceCalendarEvent, shelterTransferWindowOpen } from "../domain/calendar.js";
+import { assertCurrentCalendarEvent, calendarDue, calendarFor, calendarHas, getStoryMoment, InvalidCalendarEvent, isMainResidenceWall,
+  mayMeetPianpian, reduceCalendarEvent, shelterTransferWindowOpen } from "../domain/calendar.js";
+import { playerSleepAuthorization } from "../domain/fast-forward.js";
 import { canEavesdrop, gateRisk } from "../domain/rules.js";
 
 type State = StoryContext["state"];
 
 function previewCalendarEvent(state: State, event: CalendarEvent): State | undefined {
   try {
+    assertCurrentCalendarEvent(state, event);
     return reduceCalendarEvent(state, event);
   } catch (error) {
     if (error instanceof InvalidCalendarEvent) return undefined;
@@ -19,6 +22,7 @@ function movementOptions(state: State) {
   for (const location of LocationSchema.options) {
     if (location === state.location) continue;
     for (const method of SceneMethodSchema.options) {
+      if (method === "travel") continue;
       if (method === "shelter_transfer" && !shelterTransferWindowOpen(state)) continue;
       const event = { type: "scene_moved", location, method } as const;
       if (previewCalendarEvent(state, event)) options.push(event);
@@ -41,6 +45,7 @@ const wardGuidance = [
   "看院人可以落簿问话、照料和交待门规。没有需要玩家回答的问题或有影响的选择时，用 free_action，避免重复确认姓名和已做过的动作。",
   "看院人问话可直接写入带归属的旁白，也可以交代身份后用对白并省略 speaker。不要把看院人标作守卫或身份不明。",
   "按本局日期和实际行动区分住宿、检查、晾衣处与正式转收容。看见院门、打听去处、安排板车都不代表已到达新地点。",
+  '玩家授权夜间尝试离院后，若大门离院检定成功、正文已到庙外，用 scene_moved / travel 记城内实际去处。失败照锁定后果，不能记已离院。已离院不记十二晨检视，确实回院并接受检视才记。',
 ];
 
 const courtyardGuidance = [
@@ -106,34 +111,62 @@ export function buildTurnPreset(ctx: StoryContext) {
   }
 
   const guidance: string[] = [];
+  const { date, minute_of_day: minute } = getStoryMoment(state);
   if (state.response_point.type === "npc_question_pending") {
     guidance.push("本轮输入可包含给上一问的直接答复。不要复述上一问；只在 NPC 确实另问了一个需要本人回答的新问题时设置新的 npc_question_pending。");
   }
   if (state.location === "yongding_gate") guidance.push(...gateGuidance);
   if (state.location === "observation_ward") guidance.push(...wardGuidance);
   if (state.location === "courtyard" || state.location === "courtyard_outer_wall") guidance.push(...courtyardGuidance);
+  const theaterVisit = state.location === "theater" && date.month === 2 && date.day === 14;
+  if (theaterVisit) guidance.push("只记戏院当场见闻。春杏报戏或认人是普通配角交谈。帐前听声和进帐当面分别按实际接触程度记账。北京台上的京剧与扬州回忆里的影子戏分开。");
+  const atResidenceGate = state.location === "prince_residence_doorway" || isMainResidenceWall(state);
+  if (atResidenceGate) guidance.push("府门报名、留下回话地点是外头发生的事。没有实际进门或与翩翩接触就不填转场或 scene_contact。春杏的当面捎话只在实际遇见并送达时记所见所闻。");
+  const possibleBanquetReturn = atResidenceGate && date.month === 2 && date.day === 15 && minute >= 20 * 60 &&
+    calendarFor(state).wall.site === "main_residence" && !calendarHas(state, "pianpian_summons_sent");
+  if (possibleBanquetReturn) guidance.push('十五夜候召时实际由主府裂缝进主院，用 scene_moved / travel 和 prince_residence。没发现过裂缝，就按实际见到时记 wall_discovered；确实相见才记 scene_contact。主院不等于迁院后的偏院。');
   const departure = departureFocus(ctx);
   const risk = decision ? undefined : gateRisk(state, command);
   const contacts = VisibilitySchema.options.flatMap(mode => {
     if (mode === state.visibility && !(mode === "face_to_face" && !state.identity_known)) return [];
+    // Presets highlight expected encounters. Free encounters are extracted directly from the draft.
+    if (mode !== "offstage" && type === "continue_narration") return [];
+    if (mode === "face_to_face" && state.visibility !== "face_to_face" && !mayMeetPianpian(state) &&
+        !(state.location === "courtyard" && (state.cg06_doorway || calendarHas(state, "pianpian_courtyard_moved")))) return [];
+    if ((mode === "behind_wall" || mode === "unknown_voice") && !theaterVisit &&
+        !["courtyard", "courtyard_outer_wall", "prince_residence_doorway", "observation_ward"].includes(state.location)) return [];
     const event = { type: "scene_contact", mode } as const;
     return previewCalendarEvent(state, event) ? [event] : [];
   });
   const atCourtyard = state.location === "courtyard" || state.location === "courtyard_outer_wall";
   const atEstate = atCourtyard || state.location.startsWith("prince_residence");
-  const due = atEstate && type === "player_action" ? calendarDue(state) : [];
+  const due = (atEstate || state.location === "observation_ward") && type === "player_action" ? calendarDue(state) : [];
   const calendarFocus = focusEstateCalendar(state, due);
   const calendarEvents: MilestoneEvent[] = atCourtyard
-    ? due.map(({ milestone }) => ({ type: "calendar_milestone", milestone })) : [];
+    ? due.flatMap(({ milestone }) => milestone !== "doduo_onset" ? [{ type: "calendar_milestone", milestone }] : []) : [];
+  if (atEstate && type === "player_action") {
+    const onset = { type: "calendar_milestone", milestone: "doduo_onset" } as const;
+    if (previewCalendarEvent(state, onset)) calendarEvents.push(onset);
+  }
+  if (state.location === "observation_ward" && due.some(({ milestone }) => milestone === "observation_inspected")) {
+    calendarEvents.push({ type: "calendar_milestone", milestone: "observation_inspected" });
+  }
   if (type === "player_action" && !calendarHas(state, "player_first_sleep")) {
     const sleep = { type: "calendar_milestone", milestone: "player_first_sleep" } as const;
-    if (previewCalendarEvent(state, sleep) || /歇息|安歇|睡|入梦|过夜/u.test(command.payload.text)) calendarEvents.push(sleep);
+    if (playerSleepAuthorization(command.payload.text, getStoryMoment(state).minute_of_day)) calendarEvents.push(sleep);
+  }
+  const moves = type === "player_action" ? movementOptions(state) : [];
+  if (type === "player_action" && possibleBanquetReturn) {
+    moves.push({ type: "scene_moved", method: "travel", location: "prince_residence" });
+  }
+  if (type === "player_action" && state.location === "observation_ward" && (minute >= 20 * 60 || minute < 6 * 60) && decision?.succeeded) {
+    moves.push({ type: "scene_moved", method: "travel", location: "city_street" });
   }
   return {
     ...(calendarFocus ? { calendar_focus: calendarFocus } : {}),
     guidance,
     // These are preconditions checked against the current world. Actual action and prose are still required.
-    scene_moves: type === "player_action" ? movementOptions(state) : [],
+    scene_moves: moves,
     scene_contacts: contacts,
     ...(risk ? { gate_risk: risk } : {}),
     ...(departure ? { departure_focus: departure } : {}),

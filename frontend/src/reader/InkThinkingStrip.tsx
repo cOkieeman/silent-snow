@@ -3,14 +3,14 @@ import type { GenerationStage } from '../contracts/public';
 import { IconStop } from '../design/icons';
 
 function getThinkingLabel(stage: GenerationStage | null | undefined, sec: number): string {
-  if (stage === 'repairing') return '正在复核场景边界';
-  if (stage === 'extracting') return '正文已成，整理本回记录';
+  if (stage === 'repairing') return '复核前文脉络中…';
+  if (stage === 'extracting') return '整理本回行迹中…';
   if (stage === 'writing') {
-    return sec >= 10 ? '仍在执笔行文，请稍候' : '正在执笔行文';
+    return sec >= 8 ? '落雪无声，静候下文…' : '研墨续笔中…';
   }
-  if (sec >= 15) return '仍在落笔，请稍候';
-  if (sec >= 6) return '正在斟酌行文';
-  return '正在落笔';
+  if (sec >= 12) return '落雪无声，静候下文…';
+  if (sec >= 5) return '斟酌字句中…';
+  return '研墨续笔中…';
 }
 
 interface InkThinkingStripProps {
@@ -36,27 +36,24 @@ export function InkThinkingStrip({ startedAt, stage, onStopGeneration }: InkThin
   }, [startedAt]);
 
   return (
-    <div className="ink-thinking-strip" role="status" aria-live="polite">
-      <div className="ink-thinking-left">
-        <span className="ink-dots" aria-hidden="true">
-          <i />
-          <i />
-          <i />
-        </span>
-        <span className="ink-thinking-label">{getThinkingLabel(stage, elapsedSec)}</span>
-        {elapsedSec > 0 && <span className="ink-thinking-time tabular">{elapsedSec}s</span>}
+    <div className="ink-thinking-strip is-quiet-line" role="status" aria-live="polite">
+      <div className="ink-thinking-row">
+        <div className="ink-thinking-left">
+          <span className="ink-thinking-label">{getThinkingLabel(stage, elapsedSec)}</span>
+          {elapsedSec >= 3 && <span className="ink-thinking-time tabular">{elapsedSec}s</span>}
+        </div>
+        {onStopGeneration && (
+          <button
+            type="button"
+            className="ink-thinking-stop-btn"
+            onClick={onStopGeneration}
+          >
+            <IconStop size={11} />
+            <span>中止</span>
+          </button>
+        )}
       </div>
-      {onStopGeneration && (
-        <button
-          type="button"
-          className="btn btn-subtle"
-          style={{ minHeight: 28, padding: '0 10px', fontSize: 12 }}
-          onClick={onStopGeneration}
-        >
-          <IconStop size={12} />
-          <span>停止</span>
-        </button>
-      )}
+      <div className="ink-thinking-hairline" aria-hidden="true" />
     </div>
   );
 }

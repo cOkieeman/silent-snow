@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
+import { STORY_VERSION } from "@xueluo/contracts";
 import type { NarrativeProposal, StoryContext } from "@xueluo/contracts/internal";
 import type { HttpRequest } from "@xueluo/contracts/ports";
 import { internalFixtures } from "../../packages/contracts/src/fixtures/internal.js";
@@ -10,7 +11,7 @@ import { expectPromptRepair, memorySecrets, storySource } from "../support/game.
 
 const gate = internalFixtures.S01;
 const context: StoryContext = {
-  story_version: "v20.0", campaign_id: "c", branch_id: "b", turn_id: "t", generation_attempt_id: "g",
+  story_version: STORY_VERSION, campaign_id: "c", branch_id: "b", turn_id: "t", generation_attempt_id: "g",
   state_version: 0, session_revision: 0, history: [], state: gate.initial_state,
   command: { ...gate.commands[0]!, command_type: "player_action", payload: { text: "我走向查验桌。" } },
 };

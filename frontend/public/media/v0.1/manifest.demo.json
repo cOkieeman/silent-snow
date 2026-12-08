@@ -1,6 +1,6 @@
 {
   "manifest_version": "0.6.0",
-  "story_version": "v20.0",
+  "story_version": "v22.8",
   "note": "Public technical asset manifest. Contains no private trigger conditions, GM notes, or source paths.",
   "assets": {
     "char_pianpian_exp_01": {
@@ -442,7 +442,7 @@
       "url": "./media/v0.1/audio/bgm_winter_snow.ogg",
       "title": "早春静雪",
       "is_temporary_demo": false,
-      "version": "v0.5.0"
+      "version": "v0.7.1"
     },
     "bgm_courtyard_whisper": {
       "asset_id": "bgm_courtyard_whisper",
@@ -450,7 +450,15 @@
       "url": "./media/v0.1/audio/bgm_courtyard_whisper.ogg",
       "title": "偏院低语",
       "is_temporary_demo": false,
-      "version": "v0.5.0"
+      "version": "v0.7.1"
+    },
+    "bgm_elopement_promise": {
+      "asset_id": "bgm_elopement_promise",
+      "kind": "bgm",
+      "url": "./media/v0.1/audio/bgm_elopement_promise.ogg",
+      "title": "前世",
+      "is_temporary_demo": false,
+      "version": "v0.7.1"
     },
     "bgm_spring_thaw": {
       "asset_id": "bgm_spring_thaw",
@@ -458,7 +466,7 @@
       "url": "./media/v0.1/audio/bgm_spring_thaw.ogg",
       "title": "融冰南归",
       "is_temporary_demo": false,
-      "version": "v0.5.0"
+      "version": "v0.7.1"
     },
     "amb_winter_wind": {
       "asset_id": "amb_winter_wind",
@@ -466,7 +474,7 @@
       "url": "./media/v0.1/audio/amb_winter_wind.ogg",
       "title": "寒风轻雪",
       "is_temporary_demo": false,
-      "version": "v0.5.0"
+      "version": "v0.7.1"
     },
     "amb_indoor_hearth": {
       "asset_id": "amb_indoor_hearth",
@@ -474,7 +482,7 @@
       "url": "./media/v0.1/audio/amb_indoor_hearth.ogg",
       "title": "炭炉静夜",
       "is_temporary_demo": false,
-      "version": "v0.5.0"
+      "version": "v0.7.1"
     },
     "sfx_dice_roll": {
       "asset_id": "sfx_dice_roll",
@@ -482,7 +490,7 @@
       "url": "./media/v0.1/audio/sfx_dice_roll.ogg",
       "title": "骨筹掷骰",
       "is_temporary_demo": false,
-      "version": "v0.5.0"
+      "version": "v0.7.1"
     },
     "sfx_check_pass": {
       "asset_id": "sfx_check_pass",
@@ -490,7 +498,7 @@
       "url": "./media/v0.1/audio/sfx_check_pass.ogg",
       "title": "玉磬清鸣",
       "is_temporary_demo": false,
-      "version": "v0.5.0"
+      "version": "v0.7.1"
     },
     "sfx_check_fail": {
       "asset_id": "sfx_check_fail",
@@ -498,7 +506,7 @@
       "url": "./media/v0.1/audio/sfx_check_fail.ogg",
       "title": "木铎轻叩",
       "is_temporary_demo": false,
-      "version": "v0.5.0"
+      "version": "v0.7.1"
     },
     "sfx_cg_unveil": {
       "asset_id": "sfx_cg_unveil",
@@ -506,7 +514,7 @@
       "url": "./media/v0.1/audio/sfx_cg_unveil.ogg",
       "title": "展卷清音",
       "is_temporary_demo": false,
-      "version": "v0.5.0"
+      "version": "v0.7.1"
     },
     "sfx_scene_shift": {
       "asset_id": "sfx_scene_shift",
@@ -514,7 +522,7 @@
       "url": "./media/v0.1/audio/sfx_scene_shift.ogg",
       "title": "翻卷移景",
       "is_temporary_demo": false,
-      "version": "v0.5.0"
+      "version": "v0.7.1"
     }
   }
 }

@@ -7,7 +7,8 @@ import { gateOpening } from "../retrieval/index.js";
 import { fastForwardBudget } from "../domain/fast-forward.js";
 import { displayBlocks } from "../domain/expression.js";
 import type { SqliteRepository, StoryTransaction } from "../storage/index.js";
-import { failure, GameRuntimeError, loadBranch, loadCampaign, loadCandidate, loadDecision, loadTurn, snapshot } from "./projection.js";
+import { canNarrate, canRegenerateTurn, canReplacePendingTurn, failure, GameRuntimeError, isGenerating,
+  loadBranch, loadCampaign, loadCandidate, loadDecision, loadTurn, snapshot } from "./projection.js";
 import type { BranchRow, CampaignRow, CandidateRow, JobRow, OperationRow, TurnRow } from "./records.js";
 import { canonicalJson, newId } from "./records.js";
 import { commitDirect, emit, invalidateJob, newTurn, queueJob, updateBranch, writeDomainEvents } from "./transitions.js";
@@ -18,8 +19,6 @@ import { inheritExpressionRevisions, tryReviseExpression } from "./expression.js
 import { ensureFateChoice, handleFateRoll } from "./fate.js";
 
 type Dispatch = { turn: TurnRow | null; scheduled?: string; cancelled?: string };
-
-const activePhase = new Set(["accepted", "generating", "decision_locked_pending_narration"]);
 
 export async function submit(repo: SqliteRepository, jobs: JobRunner, cid: string, input: PlayerCommand): Promise<CommandResult> {
   const parsed = PlayerCommandSchema.safeParse(input);
@@ -111,11 +110,11 @@ async function dispatch(tx: StoryTransaction, campaign: CampaignRow, branch: Bra
         return reject("FORBIDDEN");
       }
       if (decision.raw_roll !== null) return reject("DECISION_ALREADY_RESOLVED");
+      if (pending.phase !== "awaiting_decision_confirmation") return reject("FORBIDDEN");
       if (command.command_type === "cancel_decision") {
         await cancelUnrolled(tx, campaign, branch, pending, decision);
         return { turn: pending };
       }
-      if (pending.phase !== "awaiting_decision_confirmation") return reject("FORBIDDEN");
       if (command.command_type === "choose_player_self_roll") {
         if (decision.status !== "proposed") return reject("FORBIDDEN");
         decision.status = "awaiting_player_roll";
@@ -145,27 +144,11 @@ async function dispatch(tx: StoryTransaction, campaign: CampaignRow, branch: Bra
     case "ooc_question":
     case "continue_narration": {
       if (pending) {
-        if (pending.fate) return reject("TURN_IN_PROGRESS");
-        if (command.command_type !== "player_action") return reject("TURN_IN_PROGRESS");
-        if (decision?.status === "proposed") {
-          await cancelUnrolled(tx, campaign, branch, pending, decision);
-        } else if (!decision && (pending.phase === "failed" || pending.phase === "stopped")) {
-          branch.pending_turn_id = null;
-        } else {
-          return reject("TURN_IN_PROGRESS");
-        }
+        if (command.command_type !== "player_action" || !canReplacePendingTurn(pending, decision)) return reject("TURN_IN_PROGRESS");
+        if (decision) await cancelUnrolled(tx, campaign, branch, pending, decision);
+        else branch.pending_turn_id = null;
       }
-      const ending = branch.state.ending;
-      if (ending?.outcome && command.command_type !== "ooc_question") {
-        const mayRespond = ending.zhiyou_alive && (ending.phase === "reconciliation" || ending.phase === "announced");
-        const mayContinue = ending.phase === "afterword" || ending.phase === "announced";
-        if (command.command_type === "player_action" ? !mayRespond : !mayContinue) return reject("FORBIDDEN");
-      } else if (ending?.zhiyou_alive === false) {
-        if (command.command_type === "player_action") return reject("FORBIDDEN");
-      } else {
-        if (command.command_type === "continue_narration" && branch.state.response_point.type !== "continue_allowed") return reject("FORBIDDEN");
-        if (command.command_type !== "ooc_question" && branch.state.response_point.type === "ended_or_epilogue") return reject("FORBIDDEN");
-      }
+      if (!canNarrate(branch.state, command.command_type)) return reject("FORBIDDEN");
       if (branch.state.intro_pending && command.command_type === "player_action") {
         await commitDirect(tx, campaign, branch, command, "narration", gateOpening, [{ type: "intro_entered" }]);
       }
@@ -174,15 +157,13 @@ async function dispatch(tx: StoryTransaction, campaign: CampaignRow, branch: Bra
       return { turn, scheduled: turn.turn_id };
     }
     case "stop_generation": {
-      if (!pending || pending.turn_id !== command.payload.turn_id || !activePhase.has(pending.phase)) return reject("FORBIDDEN");
+      if (!pending || pending.turn_id !== command.payload.turn_id || !isGenerating(pending)) return reject("FORBIDDEN");
       await stopPending(tx, campaign, branch, pending);
       return { turn: pending, cancelled: pending.turn_id };
     }
     case "regenerate_latest": {
       const turn = pending ?? (branch.head_turn_id ? await loadTurn(tx, cid, branch.head_turn_id) : null);
-      if (!turn || turn.turn_id !== command.payload.turn_id || turn.branch_id !== branch.branch_id ||
-          !["player_action", "ooc_question", "continue_narration", "fast_forward"].includes(turn.command.command_type) ||
-          (pending && pending.phase !== "failed" && pending.phase !== "stopped")) return reject("FORBIDDEN");
+      if (!turn || turn.turn_id !== command.payload.turn_id || !canRegenerateTurn(branch, turn)) return reject("FORBIDDEN");
       const locked = await loadDecision(tx, cid, turn);
       turn.phase = locked?.raw_roll != null || turn.fate?.raw_roll != null ? "decision_locked_pending_narration" : "accepted";
       await queueJob(tx, campaign, branch, turn, "regenerate");
@@ -191,7 +172,7 @@ async function dispatch(tx: StoryTransaction, campaign: CampaignRow, branch: Bra
     case "activate_branch": {
       const target = await loadBranch(tx, cid, command.payload.branch_id);
       if (target.branch_id === branch.branch_id) return { turn: pending ?? (branch.head_turn_id ? await loadTurn(tx, cid, branch.head_turn_id) : null) };
-      if (pending && activePhase.has(pending.phase)) await stopPending(tx, campaign, branch, pending);
+      if (pending && isGenerating(pending)) await stopPending(tx, campaign, branch, pending);
       const turn = await activate(tx, campaign, target);
       return { turn, ...(pending ? { cancelled: pending.turn_id } : {}) };
     }
@@ -211,7 +192,7 @@ async function dispatch(tx: StoryTransaction, campaign: CampaignRow, branch: Bra
     case "backtrack_to_turn": {
       const prefix = await historyThrough(tx, branch, command.payload.turn_id);
       if (!prefix) return reject("FORBIDDEN");
-      if (pending && activePhase.has(pending.phase)) await stopPending(tx, campaign, branch, pending);
+      if (pending && isGenerating(pending)) await stopPending(tx, campaign, branch, pending);
       const target = await fork(tx, branch, prefix.candidate, prefix.history, command.payload.label);
       const turn = await activate(tx, campaign, target);
       return { turn, ...(pending ? { cancelled: pending.turn_id } : {}) };

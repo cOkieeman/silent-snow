@@ -1,11 +1,12 @@
-"""Generate Android legacy + adaptive launcher mipmap icons from frontend/electron/icon.png."""
+"""Generate Android legacy + full-bleed adaptive launcher mipmap icons for 《哀鸿 · 雪落无声》."""
 from __future__ import annotations
 
 from pathlib import Path
-from PIL import Image
+from PIL import Image, ImageDraw
 
 FRONTEND_ROOT = Path(__file__).resolve().parent.parent
-SRC_ICON = FRONTEND_ROOT / "electron" / "icon.png"
+SRC_BADGE = FRONTEND_ROOT / "electron" / "icon.png"
+SRC_FULLBLEED = FRONTEND_ROOT / "electron" / "icon-fullbleed.png"
 RES_DIR = FRONTEND_ROOT / "android" / "app" / "src" / "main" / "res"
 
 LEGACY_SIZES = {
@@ -25,29 +26,36 @@ FOREGROUND_SIZES = {
 }
 
 
+def make_round_icon(fullbleed: Image.Image, size: int) -> Image.Image:
+    ss = size * 2
+    img = fullbleed.resize((ss, ss), Image.Resampling.LANCZOS).convert("RGBA")
+    mask = Image.new("L", (ss, ss), 0)
+    draw = ImageDraw.Draw(mask)
+    draw.ellipse([2, 2, ss - 3, ss - 3], fill=255)
+    out = Image.new("RGBA", (ss, ss), (0, 0, 0, 0))
+    out.paste(img, (0, 0), mask)
+    return out.resize((size, size), Image.Resampling.LANCZOS)
+
+
 def main() -> None:
-    if not SRC_ICON.exists() or not RES_DIR.exists():
+    if not SRC_BADGE.exists() or not RES_DIR.exists():
         print("[stage-android-icons] Skipped (missing icon or android res dir).")
         return
 
-    with Image.open(SRC_ICON).convert("RGBA") as src:
-        # 1. Legacy & round launcher icons
+    fullbleed_path = SRC_FULLBLEED if SRC_FULLBLEED.exists() else SRC_BADGE
+    with Image.open(SRC_BADGE).convert("RGBA") as badge, Image.open(fullbleed_path).convert("RGBA") as fullbleed:
+        # 1. Legacy squircle & round launcher icons
         for folder, size in LEGACY_SIZES.items():
             out_dir = RES_DIR / folder
             out_dir.mkdir(parents=True, exist_ok=True)
-            resized = src.resize((size, size), Image.Resampling.LANCZOS)
-            resized.save(out_dir / "ic_launcher.png", "PNG")
-            resized.save(out_dir / "ic_launcher_round.png", "PNG")
+            badge.resize((size, size), Image.Resampling.LANCZOS).save(out_dir / "ic_launcher.png", "PNG")
+            make_round_icon(fullbleed, size).save(out_dir / "ic_launcher_round.png", "PNG")
 
-        # 2. Adaptive icon foreground (safe-zone padded 72% inside 108dp canvas so circle/squircle masks never clip)
+        # 2. Full-bleed Adaptive Icon foreground (fills 108dp canvas edge-to-edge so any OEM mask frames cleanly)
         for folder, canvas_size in FOREGROUND_SIZES.items():
             out_dir = RES_DIR / folder
             out_dir.mkdir(parents=True, exist_ok=True)
-            inner_size = int(round(canvas_size * 0.72))
-            fg = Image.new("RGBA", (canvas_size, canvas_size), (0, 0, 0, 0))
-            resized = src.resize((inner_size, inner_size), Image.Resampling.LANCZOS)
-            offset = (canvas_size - inner_size) // 2
-            fg.paste(resized, (offset, offset), resized)
+            fg = fullbleed.resize((canvas_size, canvas_size), Image.Resampling.LANCZOS)
             fg.save(out_dir / "ic_launcher_foreground.png", "PNG")
 
     # 3. Match adaptive icon background color to 《雪落无声》 Ink-Pine (#15231B)
@@ -61,7 +69,10 @@ def main() -> None:
             encoding="utf-8",
         )
 
-    print(f"[stage-android-icons] Generated all mipmap legacy & adaptive icons from {SRC_ICON.name}")
+    print(
+        f"[stage-android-icons] Generated all mipmap legacy & full-bleed adaptive icons "
+        f"from {fullbleed_path.name}"
+    )
 
 
 if __name__ == "__main__":

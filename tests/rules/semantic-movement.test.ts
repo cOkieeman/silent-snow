@@ -123,3 +123,32 @@ it("requires a paused plan before resumption without accepting a phrase as proof
   expect(calendarFor(reduceEvents(paused, approveNarrative({ ...ctx, state: paused }, resume).events))
     .milestones.pianpian_plan_resumed).toEqual(calendar.clock);
 });
+
+it("guards free moves against failed dice, narration-only commands and hidden location labels", () => {
+  const ctx = context({ ...openingState(), intro_pending: false, location: "courtyard_outer_wall",
+    visibility: "unknown_voice", gate_queue: false });
+  const move = { type: "scene_moved", method: "travel", location: "courtyard", location_label: "偏院里屋" } as const;
+  const proposalWithMove = proposal("你推门进了里屋。", move);
+  const rolled = lockRoll(makeDecision("decision", ctx.turn_id, {
+    kind: "ordinary", difficulty_dc: 10, specialty_key: null, action_summary: "翻过院墙",
+    success_stakes: "抵达屋外", failure_stakes: "仍留在墙外",
+  }, null), 1);
+  expect(() => approveNarrative({ ...ctx, decision: rolled }, proposalWithMove)).toThrow("Scene change lacks");
+  expect(() => approveNarrative({ ...ctx, command: { ...ctx.command, command_type: "continue_narration", payload: {} } },
+    proposalWithMove)).toThrow("Scene change lacks");
+  expect(() => approveNarrative({ ...ctx, command: { ...ctx.command, command_type: "fast_forward", payload: { minutes: 30 } } },
+    proposalWithMove)).toThrow("Waiting does not authorize");
+  expect(() => approveNarrative(ctx, proposal("你绕到另一侧，隔门仍能听到响动。",
+    { ...move, location_label: "林翩翩的房门" }, { type: "scene_contact", mode: "unknown_voice" })))
+    .toThrow("Private narrative material");
+});
+
+it("does not waive a legacy milestone's timing or let its date roll the world clock", () => {
+  const ctx = context();
+  const warnings: string[] = [];
+  const draft = proposal("你在墙外停下。",
+    { type: "calendar_milestone", milestone: "return_order_received", occurred_at: storyMoment(3, 15, 14) });
+  expect(() => approveNarrative(ctx, draft, reason => warnings.push(reason)))
+    .toThrow("Invalid calendar or scene transition");
+  expect(warnings).toEqual([]);
+});

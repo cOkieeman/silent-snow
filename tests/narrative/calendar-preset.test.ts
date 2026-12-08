@@ -5,7 +5,6 @@ import { calendarFor, reduceCalendarEvent, storyMoment } from "../../packages/en
 import { approveNarrative } from "../../packages/engine/src/domain/narrative.js";
 import { openingState } from "../../packages/engine/src/domain/reducer.js";
 import { buildTurnPreset } from "../../packages/engine/src/narrative/turn-preset.js";
-import { eventChapters, sceneChapters } from "../../packages/engine/src/retrieval/scene-chapters.js";
 
 const original = { verified_at: storyMoment(3, 7, 18), basis: { kind: "original" } } as const;
 const dispatched: CalendarState["milestones"] = {
@@ -35,13 +34,20 @@ function event(milestone: CalendarMilestone): CalendarEvent {
 }
 
 describe("late calendar prompt focus", () => {
+  it.each([15, 16, 25, 26])("offers the actual-onset event before its default date only within the new window (%i)", day => {
+    const candidate = context(1, 9, { pianpian_original_action_completed: storyMoment(2, 15, 21) });
+    candidate.state.calendar!.clock = storyMoment(2, day, 23);
+    const preset = buildTurnPreset(candidate);
+    expect("calendar_events" in preset && preset.calendar_events?.some(({ milestone }) => milestone === "doduo_onset"))
+      .toBe(day === 16 || day === 25);
+  });
+
   it("focuses on actual D+7 delivery before the evening handover or new guard rota", () => {
     const afternoon = context(13, 14, dispatched, original);
     afternoon.state.location = "prince_residence_doorway";
     expect(buildTurnPreset(afternoon)).toMatchObject({ calendar_focus: {
       event: event("return_order_received"), following: [event("inquiry_order_received")],
     } });
-    expect([...sceneChapters(afternoon, "")]).toEqual(expect.arrayContaining([eventChapters.orders, eventChapters.security]));
     expect(buildTurnPreset(context(13, 13, dispatched, original))).not.toHaveProperty("calendar_focus");
 
     const evening = context(13, 18, { ...dispatched, return_order_received: storyMoment(3, 13, 14),
@@ -63,7 +69,6 @@ describe("late calendar prompt focus", () => {
     expect(midday.state.calendar?.wall.site).toBe("courtyard");
     expect(midday.state.calendar?.milestones.chunxing_statement).toBeUndefined();
     expect([focus, ...following].reduce(reduceCalendarEvent, midday.state).calendar?.wall.site).toBe("blocked_courtyard");
-    expect([...sceneChapters(midday, "")]).toContain(eventChapters.courtyardMeasures);
 
     const uneventful = approveNarrative(midday, { blocks: [{ kind: "narration", text: "外面暂时没有动静。" }],
       events: [], response_point: { type: "free_action" }, sources: [] });

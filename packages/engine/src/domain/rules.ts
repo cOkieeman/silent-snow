@@ -7,13 +7,15 @@ export const TEACHING_DISCLOSURE = "这是原稿预设成功的偷听教学代�
 export function canEavesdrop(state: WorldState, command: PlayerCommand): boolean {
   if (state.location !== "yongding_gate" || !state.gate_queue || state.gate_tutorial_used || command.command_type !== "player_action") return false;
   const { text } = command.payload;
-  const declined = /(?:不|放弃|没打算)(?:去|再|想|要)?(?:偷听|窃听|细听|听清|侧耳|竖起耳)/u;
+  const declined = /^(?:如果|假如|要是|若是)|(?:不|放弃|没打算)(?:去|再|想|要)?(?:偷听|窃听|细听|听清|听听|侧耳|竖起耳)/u;
   const speakingNpc = /听[^，。！？；]{0,8}(?:守卫|官差|门卒|兵丁|看院人)/u;
   const overhear = /偷听|窃听/u;
   const listen = /听|侧耳|竖起耳/u;
-  const queueTalk = /(?:他们|前面|前边|前方|俩人|两人|两个人|两位|队中人|队里的人).{0,12}(?:说|聊|谈|议论|嘀咕)/u;
-  return !declined.test(text) && !speakingNpc.test(text) &&
-    (overhear.test(text) || (listen.test(text) && queueTalk.test(text)));
+  const queueGroup = /前[面边方头](?:那)?(?:两个人|两个|两人|两位|那俩)|高个[^，。！？；]{0,12}矮个|队[中里](?:的)?(?:两个人|两人)/u;
+  const attentive = /细听|听仔细|听清楚|听个分明|侧耳|竖起耳|屏息[^，。！？；]{0,6}听/u;
+  const queueTalk = /(?:他们|前面|前边|前方|前头|俩人|那俩|两人|两个人|两位|队中人|队里的人)[^，。！？；]{0,12}(?:说|聊|谈|议论|嘀咕|嘟囔|担心什么|怕什么)/u;
+  return !declined.test(text.trim()) && !speakingNpc.test(text) &&
+    (overhear.test(text) || (listen.test(text) && queueTalk.test(text)) || (attentive.test(text) && queueGroup.test(text)));
 }
 
 export function gateRisk(state: WorldState, command: PlayerCommand): "conceal_fever" | "flee_guard" | undefined {

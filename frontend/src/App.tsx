@@ -1,6 +1,10 @@
 import { Capacitor } from '@capacitor/core';
-import { useEffect, useState } from 'react';
+import { AnimatePresence, MotionConfig, motion } from 'motion/react';
+import { useEffect, useMemo, useState } from 'react';
+import { pillPopVariants } from './design/motion';
+import { PUBLIC_CG_CATALOG, buildCgReplayMoment } from './history/cgCatalog';
 import { CgCurtain } from './presentation/CgCurtain';
+import { SceneTransitionCurtain } from './presentation/SceneTransitionCurtain';
 import { useGameSession } from './session/useGameSession';
 import { DesktopShell } from './shell/DesktopShell';
 import { MobileShell } from './shell/MobileShell';
@@ -30,30 +34,93 @@ export function App() {
   const session = useGameSession();
   const isMobile = useIsMobileViewport();
 
+  const seenCgAssetIds = session.snapshot?.seen_cg_asset_ids ?? [];
+  const galleryNavIds = useMemo(() => {
+    if (session.prefs.developerMode) {
+      return PUBLIC_CG_CATALOG.map((item) => item.assetId);
+    }
+    return seenCgAssetIds;
+  }, [session.prefs.developerMode, seenCgAssetIds]);
+
+  const replayMoment = useMemo(
+    () =>
+      buildCgReplayMoment({
+        assetId: session.galleryCgAssetId,
+        seenCgAssetIds,
+        developerMode: session.prefs.developerMode,
+        cues: session.cues,
+        blocks: session.blocks,
+        fallbackDate: session.snapshot?.scene.lunar_date,
+        fallbackLocation: session.snapshot?.scene.location_label
+      }),
+    [
+      session.galleryCgAssetId,
+      seenCgAssetIds,
+      session.prefs.developerMode,
+      session.cues,
+      session.blocks,
+      session.snapshot?.scene.lunar_date,
+      session.snapshot?.scene.location_label
+    ]
+  );
+
+  const handleJumpToCgTurn = async (turnId: string) => {
+    const ok = await session.dispatchCommand('backtrack_to_turn', { turn_id: turnId });
+    if (ok) {
+      session.showToast('已回到此画卷展开之幕');
+      session.setSection('play');
+    }
+  };
+
   return (
-    <>
+    <MotionConfig
+      reducedMotion={session.effectiveReducedMotion ? 'always' : 'never'}
+      transition={session.effectiveReducedMotion ? { duration: 0.01 } : undefined}
+    >
       {isMobile ? <MobileShell session={session} /> : <DesktopShell session={session} />}
 
-      {/* Global mounted dual-ratio CG Exhibition Curtain (first-time cue OR seen gallery preview) */}
+      {/* Cinematic dual-theme Scene Shift Curtain (宣纸浅雾 / 松烟墨幕) */}
+      <SceneTransitionCurtain
+        campaignId={session.snapshot?.campaign_id ?? null}
+        scene={session.snapshot?.scene ?? null}
+        active={session.section === 'play'}
+        enabled={session.prefs.sceneTransition}
+        reducedMotion={session.effectiveReducedMotion}
+      />
+
+      {/* Global mounted dual-ratio CG Exhibition & Moment Replay Curtain */}
       <CgCurtain
         manifest={session.manifest}
         cue={session.activeCgCue}
         galleryAssetId={session.galleryCgAssetId}
-        galleryAssetIds={session.snapshot?.seen_cg_asset_ids ?? []}
+        galleryAssetIds={galleryNavIds}
+        replayMoment={replayMoment}
         onSelectGalleryAsset={session.setGalleryCgAssetId}
-        onDisplayed={(cue) => void session.recordCgDisplayed(cue)}
+        onJumpToTurn={(turnId) => void handleJumpToCgTurn(turnId)}
+        onDisplayed={(cue) => void session.markCgDisplayed(cue)}
         onNotify={session.showToast}
         onClose={() => {
-          session.setActiveCgCue(null);
+          session.dismissActiveCg();
           session.setGalleryCgAssetId(null);
         }}
       />
 
-      {session.toastMessage && (
-        <div className="mac-toast" role="status" aria-live="polite">
-          {session.toastMessage}
-        </div>
-      )}
-    </>
+      <AnimatePresence>
+        {session.toastMessage && (
+          <motion.div
+            key={session.toastMessage}
+            className="mac-toast"
+            variants={pillPopVariants}
+            initial="hidden"
+            animate="visible"
+            exit="exit"
+            role="status"
+            aria-live="polite"
+          >
+            {session.toastMessage}
+          </motion.div>
+        )}
+      </AnimatePresence>
+    </MotionConfig>
   );
 }

@@ -15,8 +15,14 @@ const days = Array.from({ length: 30 }, (_, index) => {
 const startMinutes: Record<string, number> = {
   凌晨: 0, 夜半: 0, 清早: 360, 清晨: 360, 黎明: 360, 早晨: 420, 上午: 540, 白日: 540,
   近午: 660, 正午: 720, 中午: 720, 午后: 840, 下午: 840, 日斜: 960,
-  黄昏: 1080, 傍晚: 1080, 日落: 1080, 晚上: 1200, 夜里: 1200, 夜间: 1200, 深夜: 1320,
+  黄昏: 1080, 傍晚: 1080, 日落: 1080, 晚上: 1200, 夜: 1200, 夜里: 1200, 夜间: 1200, 深夜: 1320,
 };
+
+export function storyMinuteForLabel(label: string): number | undefined {
+  if (Object.hasOwn(startMinutes, label)) return startMinutes[label];
+  const time = /^([01]?\d|2[0-3]):([0-5]\d)$/u.exec(label);
+  if (time) return Number(time[1]) * 60 + Number(time[2]);
+}
 
 export const storyDate = (month: number, day: number): StoryDate => StoryDateSchema.parse({ year: 1649, month, day });
 export const storyMoment = (month: number, day: number, hour = 0): StoryMoment =>
@@ -58,7 +64,7 @@ function parseDateLabel(label: string): StoryDate | undefined {
 
 function legacyMoment(state: WorldState): StoryMoment {
   const date = parseDateLabel(state.scene.lunar_date);
-  const minute = startMinutes[state.scene.time_of_day];
+  const minute = storyMinuteForLabel(state.scene.time_of_day);
   if (!date || minute === undefined) throw new RangeError("Unrecognized saved lunar clock");
   return addStoryMinutes({ date, minute_of_day: minute }, state.elapsed_minutes);
 }

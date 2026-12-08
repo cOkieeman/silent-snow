@@ -18,7 +18,10 @@ const gate = "你们一起走出了城门。";
 function proposal(text: string, ...events: WorldEvent[]): NarrativeProposal {
   return { blocks: [{ kind: "narration", text }], events, sources: [], response_point: { type: "free_action" } };
 }
-const leave = proposal(gate, { type: "pianpian_departed", via: "gate", together: true, evidence: gate });
+const leave: NarrativeProposal = {
+  ...proposal(gate, { type: "pianpian_departed", via: "gate", together: true, evidence: gate }),
+  suggested_actions: ["问她要不要到路旁歇息", "替她遮住路上的风"],
+};
 async function boot(script: NarrativeProposal[], facts: Partial<EndingState> = {}) {
   const sqlite = db.open();
   const initial = { ...court, relationships: "permitted" as const,
@@ -47,9 +50,13 @@ it.each([10, 11])("locks the actual departure die %i before narration and preser
   const departure = await action(runtime, first, "我陪她出城。");
   const fate = departure.pending_fate!;
   expect(departure.pending_decision).toBeNull();
+  expect(departure.suggested_actions ?? []).toEqual([]);
   expect(departure.ending).toBeUndefined();
   expect(departure.latest_blocks.at(-1)?.text).toBe("这一下，看运气。");
   expect(fate).toEqual({ decision_id:"fate_departure", turn_id:departure.turn_id, prompt:"这一下，看运气。", status:"awaiting_choice" });
+  expect(departure.allowed_commands).toEqual([
+    "confirm_decision_gm_roll", "choose_player_self_roll", "submit_player_roll", "backtrack_to_turn", "activate_branch",
+  ]);
   expect(departure.allowed_commands).not.toContain("player_action");
   expect(JSON.stringify(departure)).not.toMatch(/difficulty_dc|raw_roll|1[—–-]10|50%|bonus/);
   expect(await runtime.submitCommand(cid, command(departure,{command_type:"cancel_decision",payload:{decision_id:fate.decision_id}})))
@@ -85,6 +92,7 @@ it.each([10, 11])("locks the actual departure die %i before narration and preser
   if (raw === 10) expect(finished.allowed_commands).toContain("player_action");
   expect(finished.latest_blocks.filter(b => b.kind === "ending")).toHaveLength(1);
   expect(finished.pending_fate).toBeUndefined();
+  expect(finished.suggested_actions ?? []).toEqual([]);
   const departureId = departure.latest_blocks[0]!.turn_id;
   const fork = await submit(restarted,finished,{command_type:"backtrack_to_turn",payload:{turn_id:departureId}});
   expect(fork.snapshot.pending_fate?.status).toBe("locked");
@@ -174,6 +182,7 @@ it("announces HE with the actual death news, waits for the reconciliation answer
   expect(state.latest_blocks.filter(b => b.kind === "ending")).toHaveLength(1);
   expect(state.latest_blocks.at(-1)?.speaker).toMatchObject({speaker_id:"pianpian"});
   expect(state.response_point.type).toBe("npc_question_pending");
+  expect(state.allowed_commands).toContain("player_action");
   expect(state.allowed_commands).not.toContain("continue_narration");
   expect(state.cues.map(c => c.asset_id)).not.toContain("cg_07");
   state = await action(runtime,state,"我想听，你慢慢说。");
@@ -181,9 +190,15 @@ it("announces HE with the actual death news, waits for the reconciliation answer
   expect(state.ending?.phase).toBe("reconciliation");
   state = await action(runtime,state,"我还听着。");
   expect(state.ending?.phase).toBe("afterword");
+  expect(state.allowed_commands).toContain("continue_narration");
+  expect(state.allowed_commands).not.toContain("player_action");
   state = await advance(runtime,state);
   expect(state.ending).toEqual({outcome:"HE",phase:"finished"});
   expect(state.response_point.type).toBe("ended_or_epilogue");
+  expect(state.allowed_commands).toContain("ooc_question");
+  for (const unavailable of ["player_action", "continue_narration", "fast_forward"]) {
+    expect(state.allowed_commands).not.toContain(unavailable);
+  }
   expect(state.cues.map(c => c.asset_id)).toContain("cg_07");
 });
 

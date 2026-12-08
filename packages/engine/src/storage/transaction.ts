@@ -102,6 +102,21 @@ export class StoryTransaction {
       ON CONFLICT(campaign_id,id) DO UPDATE SET payload=excluded.payload`, [cid, id, encode(value)]);
   }
 
+  latestTracedAttempt<T>(campaignId: string): Promise<T | null> {
+    return this.one<T>(
+      "SELECT payload FROM xl_attempts WHERE campaign_id=? AND json_type(payload, '$.prompt_trace')='object' ORDER BY rowid DESC LIMIT 1",
+      [campaignId],
+    );
+  }
+
+  async candidateEventIds(cid: string, branchId: string, turnId: string, candidateId: string): Promise<Map<number, string>> {
+    const rows = await this.db.query<{ id: string; seq: number }>(
+      `SELECT id, json_extract(payload,'$.seq') AS seq FROM xl_events
+       WHERE campaign_id=? AND branch_id=? AND turn_id=? AND candidate_id=?
+       ORDER BY json_extract(payload,'$.state_version'), rowid`, [cid, branchId, turnId, candidateId]);
+    return new Map(rows.map(row => [row.seq, row.id]));
+  }
+
   async entries(table: StorageTable, cid: string): Promise<Entry[]> {
     requireTable(table);
     const rows = await this.db.query<{id: string; payload: string}>(

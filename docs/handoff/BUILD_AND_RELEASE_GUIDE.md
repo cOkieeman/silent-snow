@@ -24,7 +24,16 @@
   - 将仓库推送到 GitHub，在网页端打开 **Actions → `Build Dual Platform Release` → `Run workflow`**
   - 云端自动并行打出 **Windows 便携 `.exe`** 与 **Android `.apk`**，完成后直接在页面下载安装。
 
-## 3. 常见维护操作
+## 3. macOS `.dmg` 与 iOS `.ipa` 构建（在 Mac 或 GitHub Actions `macos-latest`）
+
+详见完整图文步骤与无开发者账号自签说明：[MAC_AND_IOS_BUILD_GUIDE.md](./MAC_AND_IOS_BUILD_GUIDE.md)。
+
+- **macOS 一键出 `.dmg`（Apple Silicon + Intel）**：在 Mac 的 `frontend/` 下运行 `npm run release:mac`（或 `bash ./scripts/build-mac-release.sh`）
+- **iOS 一键出未签名 `.ipa` / 打开 Xcode 真机直跑**：
+  - 未签名 `.ipa`（供自签工具）：`npm run release:ios`（或 `bash ./scripts/build-ios-release.sh --target ipa`）
+  - 打开 Xcode 免费账号 USB 连手机运行：`bash ./scripts/build-ios-release.sh --target open`
+
+## 4. 常见维护操作
 
 | 需求 | 只需要做这一步 |
 |---|---|

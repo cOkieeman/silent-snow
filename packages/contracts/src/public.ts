@@ -1,8 +1,8 @@
 import { z } from "zod";
 
 export const CONTRACT_VERSION = "0.3.0";
-export const STORY_VERSION = "v20.0";
-export const LEGACY_STORY_VERSIONS = ["v19.0"] as const;
+export const STORY_VERSION = "v22.8";
+export const LEGACY_STORY_VERSIONS = ["v19.0", "v20.0", "v22.0"] as const;
 const id = z.string().min(1).max(128).regex(/^[a-zA-Z0-9_-]+$/);
 const revision = z.number().int().nonnegative().safe();
 const positive = revision.min(1);
@@ -40,10 +40,6 @@ const SpeakerSchema = z.discriminatedUnion("identity_confirmed", [
   z.strictObject({ identity_confirmed: z.literal(true), display_name: shortText, speaker_id: id.optional() }),
   z.strictObject({ identity_confirmed: z.literal(false), display_name: z.literal("未知声源") }),
 ]);
-export const StoryBlockSchema = z.strictObject({
-  block_id: id, turn_id: id, candidate_id: id, seq: revision, kind: StoryBlockKindSchema,
-  text, speaker: SpeakerSchema.optional(), scene_meta: SceneMetaSchema.optional(),
-});
 export const PendingDecisionSchema = z.strictObject({
   decision_id: id, turn_id: id, status: DecisionStatusSchema, action_summary: shortText,
   difficulty_dc: z.number().int().min(2).max(22), specialty_key: SpecialtySchema.nullable(), bonus: z.union([z.literal(0), z.literal(2)]),
@@ -66,6 +62,12 @@ export const PendingDecisionSchema = z.strictObject({
       /均匀随机|公平随机/u.test(d.source_disclosure))) {
     ctx.addIssue({ code: "custom", message: "Teaching roll requires a truthful disclosure" });
   }
+});
+export const StoryBlockSchema = z.strictObject({
+  block_id: id, turn_id: id, candidate_id: id, seq: revision, kind: StoryBlockKindSchema,
+  text, speaker: SpeakerSchema.optional(), scene_meta: SceneMetaSchema.optional(),
+  decision_snapshot: PendingDecisionSchema.refine(decision => decision.status === "rolled_locked" || decision.status === "resolved",
+    "Expected a locked decision").optional(),
 });
 export const MediaMetaSchema = z.strictObject({
   width: positive, height: positive, orientation: z.enum(["landscape", "portrait"]),
@@ -147,11 +149,15 @@ export const PendingFateSchema = z.strictObject({
   decision_id: id, turn_id: id, prompt: z.literal("这一下，看运气。"),
   status: z.enum(["awaiting_choice", "awaiting_player_roll", "locked"]),
 });
+export const SuggestedActionSchema = z.string().min(4).max(32)
+  .regex(/^[\p{Script=Han}，。？！、；：「」『』“”‘’…—（）]+$/u).refine(text => (text.match(/\p{Script=Han}/gu)?.length ?? 0) >= 4);
+export const SuggestedActionsSchema = z.array(SuggestedActionSchema).max(3);
 export const PlayerSnapshotSchema = z.strictObject({
   ...CampaignSummarySchema.omit({ updated_at: true }).shape, branch_id: id, state_version: revision, turn_id: id.nullable(),
   turn_phase: TurnPhaseSchema.nullable(), response_point: ResponsePointSchema, scene_meta: SceneMetaSchema,
   intro_pending: z.boolean(), specialty: SpecialtySchema.nullable(), pending_decision: PendingDecisionSchema.nullable(),
   pending_fate: PendingFateSchema.optional(),
+  suggested_actions: SuggestedActionsSchema.optional(),
   ending: z.strictObject({
     outcome: z.enum(["BE", "NE", "HE", "PE", "UNNAMED", "OTHER"]),
     phase: z.enum(["announced", "reconciliation", "afterword", "finished"]),
@@ -200,14 +206,21 @@ export const ModelProviderSchema = z.enum(["openai_compatible", "gemini", "anthr
 const ModelSettingsSchema = z.strictObject({
   provider: ModelProviderSchema, base_url: z.string().url().max(2048), model: shortText,
   extractor_model: shortText.optional(),
+  extractor_provider: ModelProviderSchema.optional(),
+  extractor_base_url: z.string().url().max(4096).optional(),
   timeout_seconds: z.number().int().min(15).max(180).optional(),
 });
 export const PublicModelConfigSchema = z.strictObject({
   ...ModelSettingsSchema.shape, has_api_key: z.boolean(),
+  has_extractor_api_key: z.boolean().optional(),
 });
+const clearField = z.literal("").transform(() => null);
 export const SaveModelConfigInputSchema = z.strictObject({
   ...ModelSettingsSchema.shape,
   extractor_model: z.string().max(4096).nullable().optional(),
+  extractor_provider: ModelProviderSchema.or(clearField).nullable().optional(),
+  extractor_base_url: z.string().max(4096).nullable().optional(),
+  extractor_api_key: z.string().min(1).max(8192).or(clearField).nullable().optional(),
   api_key: z.string().min(1).max(8192).nullable().optional(),
 });
 export const ConnectionTestResultSchema = z.discriminatedUnion("ok", [
@@ -244,7 +257,7 @@ export type SaveArchiveBundle = z.infer<typeof SaveArchiveBundleSchema>;
 export type ImportReport = z.infer<typeof ImportReportSchema>;
 export type ModelProvider = z.infer<typeof ModelProviderSchema>;
 export type PublicModelConfig = z.infer<typeof PublicModelConfigSchema>;
-export type SaveModelConfigInput = z.infer<typeof SaveModelConfigInputSchema>;
+export type SaveModelConfigInput = z.input<typeof SaveModelConfigInputSchema>;
 export type ConnectionTestResult = z.infer<typeof ConnectionTestResultSchema>;
 
 /** The optional passphrase travels independently of the archive for cross-device restore. */

@@ -7,6 +7,7 @@ import { expect, vi } from "vitest";
 import {
   PlayerCommandSchema,
   PlayerSnapshotSchema,
+  STORY_VERSION,
   TurnDetailSchema,
   type GameRuntimePort,
   type PlayerCommand,
@@ -15,7 +16,7 @@ import {
 } from "@xueluo/contracts";
 import type { HttpTransport, SecretStore, StorySourceLoader } from "@xueluo/contracts/ports";
 
-const original = fileURLToPath(new URL("../../哀鸿·雪落无声_v20.0/", import.meta.url));
+const original = fileURLToPath(new URL(`../../哀鸿·雪落无声_${STORY_VERSION}/`, import.meta.url));
 function sourcePath(file: string): string {
   const path = resolve(original, file);
   if (!path.startsWith(resolve(original) + sep)) {
@@ -34,8 +35,8 @@ export const offlineHttp: HttpTransport = {
 };
 
 export function expectPromptRepair(original: string, retry: string): string {
-  expect(retry.startsWith(original.slice(0, -1) + ',"上一份回复未通过校验":')).toBe(true);
-  const correction = (JSON.parse(retry) as { 上一份回复未通过校验: string[] }).上一份回复未通过校验;
+  const { 上一份回复未通过校验: correction, ...unchanged } = JSON.parse(retry) as { 上一份回复未通过校验: string[] };
+  expect(JSON.stringify(unchanged) === original).toBe(true);
   expect(correction.length).toBeGreaterThan(0);
   return correction.join("\n");
 }

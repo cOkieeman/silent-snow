@@ -1,20 +1,37 @@
+import { AnimatePresence, motion } from 'motion/react';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type {
   CandidateSummary,
   GenerationStage,
   PendingDecision,
   PlayerSnapshot,
+  RuntimeErrorPayload,
   SpecialtyKey,
   StoryBlock
 } from '../contracts/public';
 import { IconChevronDown, IconEdit, IconRefresh, IconSeal } from '../design/icons';
+import { pillPopVariants } from '../design/motion';
 import type { PendingUserInput } from '../session/useGameSession';
 import { CheckSlip } from './CheckSlip';
 import { FateSlip } from './FateSlip';
 import { InkThinkingStrip } from './InkThinkingStrip';
 import { SpecialtyPicker } from './SpecialtyPicker';
-import { StoryBlockRow, type TurnActionContext } from './StoryBlockRow';
+import {
+  isTypewriterProseBlock,
+  StoryBlockRow,
+  type BlockRevealPhase,
+  type TurnActionContext
+} from './StoryBlockRow';
 import './reader.css';
+
+export interface ReadingProgressSignal {
+  routeKey: string;
+  visibleBlockIds: string[];
+  revealedBlockIds: string[];
+  settledTurnId: string | null;
+  isReadingHistory: boolean;
+  isVisible: boolean;
+}
 
 const ENDING_OUTCOME_LABEL: Record<string, string> = {
   BE: '终章 · 悲剧结局',
@@ -40,11 +57,13 @@ interface NovelReaderProps {
   isGenerating?: boolean;
   generationStage?: GenerationStage | null;
   typewriterReveal?: boolean;
+  fontSizePx?: number;
+  lineHeight?: number;
   needsModelConfig?: boolean;
+  turnError?: RuntimeErrorPayload | null;
   onOpenModelSettings?: () => void;
   pendingUserInput?: PendingUserInput | null;
   onConfirmIntro: () => void;
-  onSkipIntro: () => void;
   onSelectSpecialty: (key: SpecialtyKey) => void;
   onConfirmGmRoll: () => void;
   onChooseSelfRoll?: () => void;
@@ -55,10 +74,11 @@ interface NovelReaderProps {
   onRetryTurn?: () => void;
   onRestoreInput?: () => void;
   onCopyText?: (text: string) => void;
-  onBacktrackTurn?: (turnId: string) => void;
-  onReviseTurn?: (turnId: string, text: string) => Promise<boolean>;
-  onEditFactTurn?: (turnId: string, text: string) => Promise<boolean>;
+  onRewriteLatest?: () => void;
+  onContinueNarration?: () => void;
+  onBacktrackTurn?: (turnId: string, seedActionText?: string) => void;
   onReadingBlockChange?: (blockId: string) => void;
+  onReadingSignal?: (signal: ReadingProgressSignal) => void;
   onUserScrollDirection?: (scrollingUp: boolean) => void;
 }
 
@@ -70,11 +90,13 @@ export function NovelReader({
   isGenerating = false,
   generationStage = null,
   typewriterReveal = false,
+  fontSizePx = 17.5,
+  lineHeight = 1.88,
   needsModelConfig = false,
+  turnError = null,
   onOpenModelSettings,
   pendingUserInput = null,
   onConfirmIntro,
-  onSkipIntro,
   onSelectSpecialty,
   onConfirmGmRoll,
   onChooseSelfRoll,
@@ -85,15 +107,17 @@ export function NovelReader({
   onRetryTurn,
   onRestoreInput,
   onCopyText,
+  onRewriteLatest,
+  onContinueNarration,
   onBacktrackTurn,
-  onReviseTurn,
-  onEditFactTurn,
   onReadingBlockChange,
+  onReadingSignal,
   onUserScrollDirection
 }: NovelReaderProps) {
   const viewportRef = useRef<HTMLDivElement | null>(null);
   const endRef = useRef<HTMLDivElement | null>(null);
   const savedScrollTopRef = useRef(0);
+  const anchorRef = useRef<{ blockId: string; offsetRatio: number } | null>(null);
   const wasAtBottomRef = useRef(true);
   const lastScrollTopRef = useRef(0);
   const prevClientHeightRef = useRef(0);
@@ -104,8 +128,16 @@ export function NovelReader({
   const cursorSaveTimerRef = useRef<number | null>(null);
   const seenTurnsRouteRef = useRef<string | null>(null);
   const seenTurnIdsRef = useRef<Set<string>>(new Set());
+  const visibleSetRef = useRef<Set<string>>(new Set());
+  const revealedSetRef = useRef<Set<string>>(new Set());
+  const onReadingSignalRef = useRef(onReadingSignal);
+  onReadingSignalRef.current = onReadingSignal;
+
   const [freshTurnId, setFreshTurnId] = useState<string | null>(null);
+  const [freshRevealCursor, setFreshRevealCursor] = useState(0);
+  const [settledTurnId, setSettledTurnId] = useState<string | null>(null);
   const [isReadingHistory, setIsReadingHistory] = useState(false);
+  const [hasUnreadBelow, setHasUnreadBelow] = useState(false);
 
   const showThinking = isGenerating || Boolean(pendingUserInput);
   const routeKey = `${snapshot.campaign_id}:${snapshot.branch_id}`;
@@ -118,12 +150,53 @@ export function NovelReader({
     showThinking ? 'think' : ''
   ].join('|');
 
-  // Identify genuinely newly-arrived turns on the active route for subtle ink-reveal
+  // Synchronously detect a genuinely newly-arrived turn BEFORE first paint so
+  // StoryBlockRow never mounts fresh prose blocks in `immediate` phase!
+  let pendingNewTurnId: string | null = null;
+  if (seenTurnsRouteRef.current === routeKey) {
+    for (const b of blocks) {
+      if (!seenTurnIdsRef.current.has(b.turn_id)) {
+        pendingNewTurnId = b.turn_id;
+      }
+    }
+  }
+  const effectiveFreshTurnId = pendingNewTurnId ?? freshTurnId;
+  const effectiveRevealCursor = pendingNewTurnId ? 0 : freshRevealCursor;
+
+  const freshProseBlockIds = useMemo(() => {
+    if (!effectiveFreshTurnId || !typewriterReveal) return [] as string[];
+    return blocks
+      .filter((b) => b.turn_id === effectiveFreshTurnId && isTypewriterProseBlock(b))
+      .map((b) => b.block_id);
+  }, [blocks, effectiveFreshTurnId, typewriterReveal]);
+
+  const emitReadingSignal = useCallback(
+    (overrideHistory?: boolean) => {
+      const cb = onReadingSignalRef.current;
+      if (!cb) return;
+      cb({
+        routeKey,
+        visibleBlockIds: [...visibleSetRef.current],
+        revealedBlockIds: [...revealedSetRef.current],
+        settledTurnId,
+        isReadingHistory: overrideHistory ?? isReadingHistory,
+        isVisible
+      });
+    },
+    [routeKey, settledTurnId, isReadingHistory, isVisible]
+  );
+
+  // Identify genuinely newly-arrived turns on the active route for sequential reveal
   useEffect(() => {
     if (seenTurnsRouteRef.current !== routeKey) {
       seenTurnsRouteRef.current = routeKey;
       seenTurnIdsRef.current = new Set(blocks.map((b) => b.turn_id));
+      revealedSetRef.current = new Set(blocks.map((b) => b.block_id));
+      visibleSetRef.current = new Set();
       setFreshTurnId(null);
+      setFreshRevealCursor(0);
+      setHasUnreadBelow(false);
+      setSettledTurnId(blocks[blocks.length - 1]?.turn_id ?? null);
       return;
     }
     let newest: string | null = null;
@@ -132,22 +205,142 @@ export function NovelReader({
         seenTurnIdsRef.current.add(b.turn_id);
         newest = b.turn_id;
       }
+      if (b.turn_id !== newest && !typewriterReveal) {
+        revealedSetRef.current.add(b.block_id);
+      }
     }
     if (newest) {
-      setFreshTurnId(newest);
-      const timer = window.setTimeout(() => {
-        setFreshTurnId((cur) => (cur === newest ? null : cur));
-      }, typewriterReveal ? 3400 : 420);
-      return () => window.clearTimeout(timer);
+      if (typewriterReveal) {
+        setFreshTurnId(newest);
+        setFreshRevealCursor(0);
+      } else {
+        for (const b of blocks) {
+          revealedSetRef.current.add(b.block_id);
+        }
+        setFreshTurnId(newest);
+        setSettledTurnId(newest);
+        const timer = window.setTimeout(() => {
+          setFreshTurnId((cur) => (cur === newest ? null : cur));
+        }, 420);
+        return () => window.clearTimeout(timer);
+      }
     }
   }, [routeKey, blocks, typewriterReveal]);
 
+  // If typewriter is switched off mid-turn, immediately settle the fresh turn
+  useEffect(() => {
+    if (!typewriterReveal && freshTurnId) {
+      for (const b of blocks) {
+        revealedSetRef.current.add(b.block_id);
+      }
+      setSettledTurnId(freshTurnId);
+      setFreshTurnId(null);
+      emitReadingSignal();
+    }
+  }, [typewriterReveal, freshTurnId, blocks, emitReadingSignal]);
+
+  const handleBlockRevealComplete = useCallback(
+    (blockId: string) => {
+      revealedSetRef.current.add(blockId);
+      const activeTurn = effectiveFreshTurnId;
+      if (activeTurn && typewriterReveal && freshProseBlockIds.length > 0) {
+        const idx = freshProseBlockIds.indexOf(blockId);
+        if (idx >= 0) {
+          if (idx + 1 < freshProseBlockIds.length) {
+            setFreshRevealCursor((cur) => Math.max(cur, idx + 1));
+          } else {
+            setSettledTurnId(activeTurn);
+            setFreshTurnId((cur) => (cur === activeTurn ? null : cur));
+          }
+        }
+      } else if (activeTurn) {
+        setSettledTurnId(activeTurn);
+      }
+      emitReadingSignal();
+    },
+    [effectiveFreshTurnId, typewriterReveal, freshProseBlockIds, emitReadingSignal]
+  );
+
+  // Track which blocks are actually inside the reader's visible reading zone
+  useEffect(() => {
+    const rootEl = viewportRef.current;
+    if (!rootEl || !isVisible || typeof IntersectionObserver === 'undefined') return;
+    const observer = new IntersectionObserver(
+      (entries) => {
+        let changed = false;
+        for (const entry of entries) {
+          const id = (entry.target as HTMLElement).getAttribute('data-block-id');
+          if (!id) continue;
+          if (entry.isIntersecting && entry.intersectionRatio >= 0.15) {
+            if (!visibleSetRef.current.has(id)) {
+              visibleSetRef.current.add(id);
+              changed = true;
+            }
+          } else if (visibleSetRef.current.has(id)) {
+            visibleSetRef.current.delete(id);
+            changed = true;
+          }
+        }
+        if (changed) {
+          emitReadingSignal();
+        }
+      },
+      { root: rootEl, threshold: [0.15, 0.5] }
+    );
+    const nodes = rootEl.querySelectorAll<HTMLElement>('[data-block-id]');
+    nodes.forEach((n) => observer.observe(n));
+    return () => observer.disconnect();
+  }, [isVisible, blocks.length, freshRevealCursor, routeKey, emitReadingSignal]);
+
+  // Re-emit signal whenever visibility or history-reading state changes
+  useEffect(() => {
+    emitReadingSignal();
+  }, [isVisible, isReadingHistory, settledTurnId, emitReadingSignal]);
+
+  const captureReadingAnchor = useCallback(() => {
+    const el = viewportRef.current;
+    if (!el) return;
+    const nodes = el.querySelectorAll<HTMLElement>('[data-block-id]');
+    const probeTop = el.scrollTop + 24;
+    for (const node of nodes) {
+      const top = node.offsetTop;
+      const height = Math.max(1, node.offsetHeight);
+      if (top + height >= probeTop) {
+        const blockId = node.getAttribute('data-block-id');
+        if (blockId) {
+          anchorRef.current = {
+            blockId,
+            offsetRatio: Math.max(0, Math.min(1, (probeTop - top) / height))
+          };
+        }
+        break;
+      }
+    }
+  }, []);
+
+  // Preserve exact reading sentence across font size / line-height changes
+  useLayoutEffect(() => {
+    const el = viewportRef.current;
+    if (!el || !isVisible || wasAtBottomRef.current || !anchorRef.current) return;
+    const { blockId, offsetRatio } = anchorRef.current;
+    const target = el.querySelector<HTMLElement>(`[data-block-id="${CSS.escape(blockId)}"]`);
+    if (!target) return;
+    programmaticScrollRef.current = true;
+    el.scrollTop = Math.max(0, target.offsetTop + Math.round(target.offsetHeight * offsetRatio) - 24);
+    savedScrollTopRef.current = el.scrollTop;
+    lastScrollTopRef.current = el.scrollTop;
+    window.requestAnimationFrame(() => {
+      programmaticScrollRef.current = false;
+    });
+  }, [fontSizePx, lineHeight, isVisible]);
+
   // Precompute inline turn action anchors (attached to the last prose/dialogue/player block of each turn)
+  const canRegenerateLatest = snapshot.allowed_commands.includes('regenerate_latest');
   const turnActionByBlockId = useMemo(() => {
     const map = new Map<string, TurnActionContext>();
     const grouped = new Map<
       string,
-      { lastBlockId: string; copyParts: string[]; firstEditableText: string }
+      { lastBlockId: string; copyParts: string[]; playerActionText?: string }
     >();
 
     for (const b of blocks) {
@@ -167,24 +360,31 @@ export function NovelReader({
           grouped.set(b.turn_id, {
             lastBlockId: b.block_id,
             copyParts: [line],
-            firstEditableText: b.text
+            playerActionText: b.kind === 'player_action' ? b.text : undefined
           });
         } else {
           existing.lastBlockId = b.block_id;
           existing.copyParts.push(line);
+          if (b.kind === 'player_action' && !existing.playerActionText) {
+            existing.playerActionText = b.text;
+          }
         }
       }
     }
 
-    for (const [turnId, info] of grouped.entries()) {
+    const entries = Array.from(grouped.entries());
+    entries.forEach(([turnId, info], idx) => {
+      const nextEntry = entries[idx + 1];
+      const isLatestTurn = idx === entries.length - 1 && turnId === snapshot.current_turn_id;
       map.set(info.lastBlockId, {
         turnId,
         copyText: info.copyParts.join('\n'),
-        editSeedText: info.firstEditableText
+        nextActionSeedText: nextEntry?.[1].playerActionText,
+        canRewrite: isLatestTurn && canRegenerateLatest
       });
-    }
+    });
     return map;
-  }, [blocks]);
+  }, [blocks, snapshot.current_turn_id, canRegenerateLatest]);
 
   // 1. Instant, zero-animation scroll positioning on campaign/branch switch OR returning to Play tab
   useLayoutEffect(() => {
@@ -259,6 +459,7 @@ export function NovelReader({
     if (!isReadingHistory) {
       const el = viewportRef.current;
       if (!el) return;
+      setHasUnreadBelow(false);
       programmaticScrollRef.current = true;
       endRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });
       window.setTimeout(() => {
@@ -268,8 +469,10 @@ export function NovelReader({
         }
         programmaticScrollRef.current = false;
       }, 360);
+    } else {
+      setHasUnreadBelow(true);
     }
-  }, [tailSig, isVisible, isReadingHistory, routeKey]);
+  }, [tailSig, isVisible, isReadingHistory, routeKey, freshRevealCursor]);
 
   // 3. Keep the latest dialogue pinned when the reader viewport resizes (e.g. Android soft keyboard open/close,
   // composer growing 1->3 lines, or expanding/collapsing history sheet) if the player was already at the bottom.
@@ -356,7 +559,14 @@ export function NovelReader({
     savedScrollTopRef.current = el.scrollTop;
     const distanceToBottom = el.scrollHeight - el.scrollTop - el.clientHeight;
     wasAtBottomRef.current = distanceToBottom <= 24;
-    setIsReadingHistory(distanceToBottom > 140);
+    const nowReadingHistory = distanceToBottom > 140;
+    setIsReadingHistory(nowReadingHistory);
+    if (!nowReadingHistory) {
+      setHasUnreadBelow(false);
+      anchorRef.current = null;
+    } else {
+      captureReadingAnchor();
+    }
 
     if (programmaticScrollRef.current) {
       lastScrollTopRef.current = el.scrollTop;
@@ -373,6 +583,8 @@ export function NovelReader({
 
   const jumpToLatest = () => {
     setIsReadingHistory(false);
+    setHasUnreadBelow(false);
+    anchorRef.current = null;
     programmaticScrollRef.current = true;
     endRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });
     window.setTimeout(() => {
@@ -421,25 +633,49 @@ export function NovelReader({
       aria-label="正文阅读流"
     >
       <div className="reader-column">
-        {blocks.map((block, index) => (
-          <StoryBlockRow
-            key={block.block_id}
-            block={block}
-            isFirstIntro={index === 0}
-            isFresh={freshTurnId !== null && block.turn_id === freshTurnId}
-            typewriterReveal={typewriterReveal}
-            busy={busy}
-            turnAction={
-              !isIntroMode && !showThinking
-                ? (turnActionByBlockId.get(block.block_id) ?? null)
-                : null
+        {blocks.map((block, index) => {
+          let revealPhase: BlockRevealPhase = 'immediate';
+          if (
+            typewriterReveal &&
+            effectiveFreshTurnId !== null &&
+            block.turn_id === effectiveFreshTurnId &&
+            isTypewriterProseBlock(block)
+          ) {
+            const freshIdx = freshProseBlockIds.indexOf(block.block_id);
+            if (freshIdx >= 0) {
+              if (
+                !pendingNewTurnId &&
+                (freshIdx < effectiveRevealCursor || revealedSetRef.current.has(block.block_id))
+              ) {
+                revealPhase = 'done';
+              } else if (freshIdx === effectiveRevealCursor) {
+                revealPhase = 'typing';
+              } else {
+                revealPhase = 'queued';
+              }
             }
-            onCopyTurn={handleCopyTurn}
-            onBacktrackTurn={onBacktrackTurn}
-            onReviseTurn={onReviseTurn}
-            onEditFactTurn={onEditFactTurn}
-          />
-        ))}
+          }
+          return (
+            <StoryBlockRow
+              key={block.block_id}
+              block={block}
+              isFirstIntro={index === 0}
+              isFresh={effectiveFreshTurnId !== null && block.turn_id === effectiveFreshTurnId}
+              typewriterReveal={typewriterReveal}
+              revealPhase={revealPhase}
+              onRevealComplete={handleBlockRevealComplete}
+              busy={busy}
+              turnAction={
+                !isIntroMode && !showThinking
+                  ? (turnActionByBlockId.get(block.block_id) ?? null)
+                  : null
+              }
+              onCopyTurn={handleCopyTurn}
+              onRewriteLatest={onRewriteLatest}
+              onBacktrackTurn={onBacktrackTurn}
+            />
+          );
+        })}
 
         {/* Optimistic player beat while real LLM turn is generating */}
         {pendingUserInput && !pendingAlreadyInBlocks && (
@@ -485,9 +721,20 @@ export function NovelReader({
         {/* Inline recovery bar when a real LLM turn failed or was stopped */}
         {showTurnRecovery && (onRetryTurn || onRestoreInput) && (
           <div className="turn-recovery-bar" role="status">
-            <span>
-              {snapshot.turn_phase === 'stopped' ? '本轮生成已中止' : '本轮未能完成落笔'}
-            </span>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
+              <span>
+                {snapshot.turn_phase === 'stopped' ? '本轮生成已中止' : '本轮未能完成落笔'}
+              </span>
+              {snapshot.turn_phase === 'failed' && (
+                <span style={{ fontSize: 12, color: 'var(--ink-secondary)', fontWeight: 400 }}>
+                  {turnError?.error_code === 'INVALID_PROPOSAL'
+                    ? '主持输出未通过本轮规则校验，可直接点「重试本轮」或稍改说法重发。'
+                    : turnError?.error_code === 'MODEL_NETWORK_ERROR'
+                      ? '模型接口超时或网络波动，请点「重试本轮」或在设置中切换体验线路。'
+                      : turnError?.message || '请点「重试本轮」或改写后重发。'}
+                </span>
+              )}
+            </div>
             <div className="turn-recovery-actions">
               {onRestoreInput && snapshot.allowed_commands.includes('player_action') && (
                 <button
@@ -517,20 +764,18 @@ export function NovelReader({
           </div>
         )}
 
-        {/* Intro confirm actions */}
+        {/* Intro confirm action (merged single button + free pre-game Q&A open in composer) */}
         {isIntroMode && (
           <div className="intro-action-row">
             <button
               type="button"
-              className="btn btn-primary"
+              className="btn btn-cinnabar"
               disabled={busy}
               onClick={onConfirmIntro}
             >
-              开始
+              开始正篇
             </button>
-            <button type="button" className="btn btn-ghost" disabled={busy} onClick={onSkipIntro}>
-              跳过导语
-            </button>
+            <span className="intro-qa-hint">开局前如有疑问，可直接在下方输入框提问</span>
           </div>
         )}
 
@@ -574,8 +819,22 @@ export function NovelReader({
               <IconSeal size={15} />
               <strong>{ENDING_OUTCOME_LABEL[snapshot.ending.outcome] ?? '终章'}</strong>
             </span>
-            <span className="ending-seal-phase">
-              {ENDING_PHASE_LABEL[snapshot.ending.phase] ?? ''}
+            <span className="ending-seal-right">
+              <span className="ending-seal-phase">
+                {ENDING_PHASE_LABEL[snapshot.ending.phase] ?? ''}
+              </span>
+              {snapshot.ending.phase === 'afterword' &&
+                snapshot.allowed_commands.includes('continue_narration') &&
+                onContinueNarration && (
+                  <button
+                    type="button"
+                    className="ending-afterword-btn"
+                    disabled={busy}
+                    onClick={onContinueNarration}
+                  >
+                    续读后记
+                  </button>
+                )}
             </span>
           </div>
         )}
@@ -600,12 +859,22 @@ export function NovelReader({
           </div>
         )}
 
-        {isReadingHistory && (
-          <button type="button" className="reader-jump-latest" onClick={jumpToLatest}>
-            <IconChevronDown size={14} />
-            <span>回到当前段落</span>
-          </button>
-        )}
+        <AnimatePresence>
+          {isReadingHistory && (
+            <motion.button
+              type="button"
+              className="reader-jump-latest"
+              variants={pillPopVariants}
+              initial="hidden"
+              animate="visible"
+              exit="exit"
+              onClick={jumpToLatest}
+            >
+              <IconChevronDown size={14} />
+              <span>{hasUnreadBelow ? '回到当前段落 · 有新文' : '回到当前段落'}</span>
+            </motion.button>
+          )}
+        </AnimatePresence>
 
         <div ref={endRef} style={{ height: 4 }} />
       </div>

@@ -1,9 +1,12 @@
-import type { SqliteDriver } from "@xueluo/contracts/ports";
+import type { SaveArchiveBundle } from "@xueluo/contracts";
+import type { SqliteDriver, SqliteTx } from "@xueluo/contracts/ports";
 import { migration001, storageTables, type StorageTable } from "../../migrations/001-story-storage";
 import { migration002 } from "../../migrations/002-content-release";
 import { migration003 } from "../../migrations/003-campaign-activity";
 import { migration004 } from "../../migrations/004-fate-roll";
 import { migration005 } from "../../migrations/005-story-v20";
+import { migration006 } from "../../migrations/006-story-v22";
+import { migration007 } from "../../migrations/007-story-v22-8";
 import { legacyStoryReleases, sourceInventory, storyVersion } from "../retrieval/manifest";
 import { parseArchive, type ArchiveData } from "./archive";
 import { identifier, object, remapCampaign, type RecordValue } from "./records";
@@ -13,10 +16,28 @@ import { updateOperationDisplays } from "./legacy-display.js";
 export { StoryTransaction } from "./transaction";
 export type { ArchiveData, StorageTable };
 
+const latestMigration = 7;
+const pendingMigrations = new WeakMap<SqliteDriver, Promise<void>>();
+
+async function verifyLegacyRelease(db: SqliteTx, version: keyof typeof legacyStoryReleases): Promise<void> {
+  const [release] = await db.query<{ content_hash: string }>(
+    "SELECT content_hash FROM xl_story_releases WHERE story_version=?", [version]);
+  if (release?.content_hash !== legacyStoryReleases[version]) throw new Error("Story content version mismatch");
+}
+
 export class SqliteRepository {
   constructor(private readonly driver: SqliteDriver) {}
 
-  async initialize(): Promise<void> {
+  initialize(): Promise<void> {
+    // A same-driver hot reload must not toggle foreign keys during another initialization.
+    const pending = pendingMigrations.get(this.driver);
+    if (pending) return pending;
+    const migration = this.initializeStorage().finally(() => pendingMigrations.delete(this.driver));
+    pendingMigrations.set(this.driver, migration);
+    return migration;
+  }
+
+  private async initializeStorage(): Promise<void> {
     await this.driver.exec("PRAGMA foreign_keys = ON");
     const [pragma] = await this.driver.query<{foreign_keys: number}>("PRAGMA foreign_keys");
     if (pragma?.foreign_keys !== 1) throw new Error("SQLite foreign keys are required");
@@ -28,13 +49,17 @@ export class SqliteRepository {
     const contentHash = Array.from(digest, byte => byte.toString(16).padStart(2,"0")).join("");
     await this.driver.exec("CREATE TABLE IF NOT EXISTS xl_migrations (version INTEGER PRIMARY KEY)");
     const existing = await this.driver.query<{version: number}>("SELECT version FROM xl_migrations ORDER BY version");
-    const needsRebuild = existing.length < 5;
-    if (needsRebuild) await this.driver.exec("PRAGMA foreign_keys = OFF");
+    const needsRebuild = existing.length < latestMigration;
     try {
+      if (needsRebuild) await this.driver.exec("PRAGMA foreign_keys = OFF");
       await this.driver.transaction(async db => {
         const versions = await db.query<{version: number}>("SELECT version FROM xl_migrations ORDER BY version");
-        if (versions.length > 5 || versions.some((row, index) => row.version !== index+1)) {
+        if (versions.length > latestMigration || versions.some((row, index) => row.version !== index+1)) {
           throw new Error("Unsupported SQLite storage version");
+        }
+        if (versions.length < latestMigration) {
+          const [mode] = await db.query<{ foreign_keys: number }>("PRAGMA foreign_keys");
+          if (mode?.foreign_keys !== 0) throw new Error("SQLite must suspend foreign keys for the campaign table rebuild");
         }
         if (versions.length === 0) {
           for (const sql of migration001) await db.exec(sql);
@@ -55,20 +80,25 @@ export class SqliteRepository {
           await db.run("INSERT INTO xl_migrations(version) VALUES (4)");
         }
         if (versions.length < 5) {
-          const [priorV19] = await db.query<{content_hash: string}>(
-            "SELECT content_hash FROM xl_story_releases WHERE story_version=?", ["v19.0"]);
-          if (priorV19 && priorV19.content_hash !== legacyStoryReleases["v19.0"]) {
-            throw new Error("Story content version mismatch");
-          }
+          await verifyLegacyRelease(db, "v19.0");
           for (const sql of migration005) await db.exec(sql);
-          await db.run(
-            `INSERT INTO xl_story_releases(story_version,content_hash) VALUES (?,?)
-             ON CONFLICT(story_version) DO UPDATE SET content_hash=excluded.content_hash`,
-            [storyVersion, contentHash],
-          );
+          await db.run("INSERT INTO xl_story_releases(story_version,content_hash) VALUES (?,?)",
+            ["v20.0", legacyStoryReleases["v20.0"]]);
           await db.run("INSERT INTO xl_migrations(version) VALUES (5)");
-          const violations = await db.query("PRAGMA foreign_key_check");
-          if (violations.length > 0) throw new Error("Foreign key check failed after migration");
+        }
+        if (versions.length < 6) {
+          await verifyLegacyRelease(db, "v20.0");
+          for (const sql of migration006) await db.exec(sql);
+          await db.run("INSERT INTO xl_story_releases(story_version,content_hash) VALUES (?,?)",
+            ["v22.0", legacyStoryReleases["v22.0"]]);
+          await db.run("INSERT INTO xl_migrations(version) VALUES (6)");
+        }
+        if (versions.length < 7) {
+          await verifyLegacyRelease(db, "v22.0");
+          for (const sql of migration007) await db.exec(sql);
+          await db.run("INSERT INTO xl_story_releases(story_version,content_hash) VALUES (?,?)", [storyVersion, contentHash]);
+          await db.run("INSERT INTO xl_migrations(version) VALUES (7)");
+          if ((await db.query("PRAGMA foreign_key_check")).length) throw new Error("Foreign key check failed after migration");
         }
         if (await new StoryTransaction(db).contentHash() !== contentHash) throw new Error("Story content version mismatch");
       });
@@ -93,7 +123,7 @@ export class SqliteRepository {
       for (const table of storageTables) tables[table] = await tx.entries(table, cid);
       // Generation diagnostics stay in the local database, including when an archive is exported.
       tables.attempts = tables.attempts.map(({ id, value }) => {
-        const { internal_reason, ...attempt } = object(value);
+        const { internal_reason, prompt_trace, ...attempt } = object(value);
         return { id, value: attempt };
       });
       const outbox = await tx.eventsAfter(cid, 0);
@@ -105,16 +135,16 @@ export class SqliteRepository {
     });
   }
 
-  async importData(raw: unknown, newCampaignId: string, sourceStoryVersion: string = storyVersion): Promise<void> {
+  async importData(raw: unknown, newCampaignId: string, sourceStoryVersion: SaveArchiveBundle["story_version"] = storyVersion): Promise<void> {
     let candidate = raw;
-    let upgradedFromV19 = false;
-    if (sourceStoryVersion === "v19.0") {
+    const fromLegacy = sourceStoryVersion !== storyVersion;
+    if (fromLegacy) {
       const envelope = object(raw);
-      if (envelope.content_hash !== legacyStoryReleases["v19.0"]) {
+      if (envelope.content_hash !== legacyStoryReleases[sourceStoryVersion]) {
         throw new Error("Save belongs to different story content");
       }
       const campaign = object(envelope.campaign);
-      if (campaign.story_version !== "v19.0") {
+      if (campaign.story_version !== sourceStoryVersion) {
         throw new Error("Invalid campaign header or story version");
       }
       const tables = object(envelope.tables);
@@ -125,7 +155,7 @@ export class SqliteRepository {
         const result = object(op.result);
         if (result.ok !== true) return rawEntry;
         const snapshot = object(result.snapshot);
-        if (snapshot.story_version !== "v19.0") return rawEntry;
+        if (snapshot.story_version !== sourceStoryVersion) return rawEntry;
         return {
           ...entry,
           value: { ...op, result: { ...result, snapshot: { ...snapshot, story_version: storyVersion } } },
@@ -136,7 +166,6 @@ export class SqliteRepository {
         campaign: { ...campaign, story_version: storyVersion },
         tables: { ...tables, operations: upgradedOps },
       };
-      upgradedFromV19 = true;
     }
     const data = parseArchive(candidate);
     const oldId = identifier(data.campaign.campaign_id);
@@ -146,7 +175,7 @@ export class SqliteRepository {
     // checked on COMMIT; the driver's rollback must also cover a failed COMMIT.
     await this.transaction(async tx => {
       if (await tx.getCampaign(newCampaignId)) throw new Error("Import destination exists");
-      const expectedHash = upgradedFromV19 ? legacyStoryReleases["v19.0"] : await tx.contentHash();
+      const expectedHash = fromLegacy ? legacyStoryReleases[sourceStoryVersion] : await tx.contentHash();
       if (data.content_hash !== expectedHash) throw new Error("Save belongs to different story content");
       await tx.putCampaign(newCampaignId, { ...data.campaign, campaign_id: newCampaignId, updated_at: await tx.activityTime() });
       for (const table of storageTables) {

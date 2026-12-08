@@ -81,9 +81,9 @@ describe("S01 Yongding Gate entry and deterministic rolls", () => {
     expect(atGate.pending_decision).toBeNull();
     expect(atGate.specialty).toBeNull();
     expect(atGate.scene_meta.location_label).toBe("永定门外");
-    expect(prose).toContain("守卫");
-    expect(prose).toContain("尚未轮到你");
-    expect(prose).toContain("你想怎么做");
+    expect(prose).toContain("当差的问过姓名、来处，伸手探了探那人的额头");
+    expect(prose).toContain("隔着风，你听不清");
+    expect(prose).toContain("你要不要凑近一点偷听？");
   });
 
   it("enters from a direct action and honors quitting the queue", async () => {
@@ -98,7 +98,7 @@ describe("S01 Yongding Gate entry and deterministic rolls", () => {
     expect(outside.intro_pending).toBe(false);
     expect(outside.specialty).toBeNull();
     expect((await runtime.getHistory(initial.campaign_id, outside.branch_id)).blocks
-      .some((block) => block.kind === "narration" && block.text.includes("门洞口支着一张查验桌"))).toBe(true);
+      .some((block) => block.kind === "narration" && block.text.includes("门洞里支着一张桌子"))).toBe(true);
     const attempt = await submit(runtime, outside, {
       command_type: "player_action", payload: { text: "我想听清前面的两个人说什么。" },
     });
