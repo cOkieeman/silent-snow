@@ -229,6 +229,7 @@ export function createModelService(http: HttpTransport, secrets: SecretStore, de
   const plainJsonOnly = new Set<string>();
   const defaultThinkingOnly = new Set<string>();
   const plainSystemOnly = new Set<string>();
+  const maxCompletionTokensOnly = new Set<string>();
 
   async function ask(
     settings: ModelSettings, key: string | null, system: string, user: string, tokenLimit: number, signal?: AbortSignal,
@@ -268,6 +269,7 @@ export function createModelService(http: HttpTransport, secrets: SecretStore, de
     let requestJson = format === "json" && provider !== "anthropic" && !glm?.groups?.glm5 && !plainJsonOnly.has(capability);
     let disableThinking = format === "json" && glm !== null && !defaultThinkingOnly.has(capability);
     let cacheSystem = role !== "extractor" && provider === "anthropic" && system.length >= 2048 && !plainSystemOnly.has(capability);
+    let tokenLimitField = maxCompletionTokensOnly.has(capability) ? "max_completion_tokens" : "max_tokens";
     let outputTokens = tokenLimit;
     let retries = 0;
     const timeoutMs = settings.timeout_seconds === undefined ? defaultTimeoutMs : settings.timeout_seconds * 1000;
@@ -291,7 +293,7 @@ export function createModelService(http: HttpTransport, secrets: SecretStore, de
         if (controller.signal.aborted || budget <= 0) throw interruption();
         const payload = { ...body,
           ...(provider === "gemini" ? { generationConfig: { maxOutputTokens: outputTokens,
-            ...(requestJson ? { responseMimeType: "application/json" } : {}) } } : { max_tokens: outputTokens }),
+            ...(requestJson ? { responseMimeType: "application/json" } : {}) } } : { [tokenLimitField]: outputTokens }),
           ...(requestJson && provider === "openai_compatible" ? { response_format: { type: "json_object" } } : {}),
           ...(disableThinking ? { thinking: { type: "disabled" } } : {}),
           ...(cacheSystem ? { system: [{ type: "text", text: system, cache_control: { type: "ephemeral" } }] } : {}) };
@@ -327,6 +329,8 @@ export function createModelService(http: HttpTransport, secrets: SecretStore, de
           const rejectedJson = requestJson && rejectedOption(reason, jsonField);
           const rejectedThinking = disableThinking && rejectedOption(reason, /\bthinking(?:\.type)?\b/gi);
           const rejectedSystem = cacheSystem && rejectsCachedSystem(reason);
+          const rejectedMaxTokens = provider === "openai_compatible" && tokenLimitField === "max_tokens" &&
+            /\bmax_completion_tokens\b/i.test(reason) && rejectedOption(reason, /\bmax_tokens\b/gi);
           if (rejectedJson) {
             plainJsonOnly.add(capability);
             requestJson = false;
@@ -339,7 +343,11 @@ export function createModelService(http: HttpTransport, secrets: SecretStore, de
             plainSystemOnly.add(capability);
             cacheSystem = false;
           }
-          if (rejectedJson || rejectedThinking || rejectedSystem) continue;
+          if (rejectedMaxTokens) {
+            maxCompletionTokensOnly.add(capability);
+            tokenLimitField = "max_completion_tokens";
+          }
+          if (rejectedJson || rejectedThinking || rejectedSystem || rejectedMaxTokens) continue;
         }
         if (result.status < 200 || result.status >= 300) {
           const status = Number.isInteger(result.status) && result.status >= 100 && result.status <= 599 ? result.status : "invalid";

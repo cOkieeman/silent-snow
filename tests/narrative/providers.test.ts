@@ -304,6 +304,30 @@ describe("BYOK requests over the injected local transport", () => {
     expect(http.request.mock.calls.map(([req]) => req.body?.includes(option))).toEqual([true,false,false]);
     expect(http.request.mock.calls[0]![0].url).toBe(http.request.mock.calls[1]![0].url);
   });
+
+  it.each([400, 422])("retries HTTP %i with max_completion_tokens and remembers the endpoint and model", async status => {
+    const http = transport(envelopes.openai_compatible("{}"));
+    http.request.mockResolvedValueOnce({ status, headers: {}, text: JSON.stringify({ error: {
+      message: "Unsupported parameter: 'max_tokens' is not supported with this model. Use 'max_completion_tokens' instead.",
+      param: "max_tokens", code: "unsupported_parameter",
+    } }) });
+    const service = createModelService(http, secretStore());
+    const input = { ...config("openai_compatible"), model: "gpt-6.2-astra" };
+    const settings = await service.save(input, null);
+    await expect(service.test(settings)).resolves.toEqual({ ok: true });
+    const otherEndpoint = await service.save({ ...input, base_url: "https://other.example.test" }, settings);
+    for (const target of [settings, { ...settings, model: "other-model" }, otherEndpoint]) {
+      await expect(service.generate(target, "JSON", "故事", undefined, "json")).resolves.toBe("{}");
+    }
+    const budgets = http.request.mock.calls.map(([req]) => {
+      const body = JSON.parse(req.body!);
+      return [body.max_tokens, body.max_completion_tokens];
+    });
+    expect(budgets).toEqual([
+      [256, undefined], [undefined, 256], [undefined, 8192], [8192, undefined], [8192, undefined],
+    ]);
+  });
+
   it.each([
     [401,"response_format is unsupported"],[403,"response_format is unsupported"],[500,"response_format is unsupported"],
     [400,"Unknown model id"],[422,"Prompt exceeded maximum length"],
