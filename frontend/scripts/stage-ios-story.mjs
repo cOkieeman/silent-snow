@@ -1,8 +1,8 @@
 /**
- * Stages read-only v22.8 story source files into Capacitor iOS private bundle assets
+ * Stages read-only v23.3 story source files into Capacitor iOS private bundle assets
  * (`frontend/ios/App/App/public/xueluo-story/`) and removes source maps from the app bundle.
  *
- * STRICT RULE: NEVER modifies, renames, or writes inside `哀鸿·雪落无声_v22.8/`.
+ * STRICT RULE: NEVER modifies, renames, or writes inside `哀鸿·雪落无声_v23.3/`.
  * Run right after `npx cap sync ios` when preparing or compiling the iOS app.
  */
 import fs from 'node:fs';
@@ -12,7 +12,7 @@ import { fileURLToPath } from 'node:url';
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const frontendRoot = path.resolve(__dirname, '..');
 const repoRoot = path.resolve(frontendRoot, '..');
-const storySourceRoot = path.join(repoRoot, '哀鸿·雪落无声_v22.8');
+const storySourceRoot = path.join(repoRoot, '哀鸿·雪落无声_v23.3');
 const iosPublicRoot = path.join(frontendRoot, 'ios', 'App', 'App', 'public');
 const iosStoryTarget = path.join(iosPublicRoot, 'xueluo-story');
 
@@ -39,6 +39,8 @@ function copyReadOnlyMarkdownTree(srcDir, dstDir) {
       if (entry.name.toUpperCase() === 'CG') continue;
       copyReadOnlyMarkdownTree(src, dst);
     } else if (entry.isFile() && /\.(md|txt|json)$/i.test(entry.name)) {
+      // Let mobile fall back to cleaned/merged ./default-worldbook.json unless user overrides it
+      if (entry.name === '04_原文世界书.json') continue;
       fs.copyFileSync(src, dst);
       copiedCount += 1;
     }

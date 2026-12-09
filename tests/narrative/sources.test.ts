@@ -5,6 +5,7 @@ import { describe, it, expect, vi } from "vitest";
 import { internalFixtures } from "../../packages/contracts/src/fixtures/internal.js";
 import { WorldEventSchema, type StoryContext } from "@xueluo/contracts/internal";
 import { buildStoryContext, createFixedNarrator, validateProposal } from "../../packages/engine/src/narrative/index.js";
+import { canonicalSource } from "../../packages/engine/src/narrative/proposal-validator.js";
 import { buildTurnPreset } from "../../packages/engine/src/narrative/turn-preset.js";
 import { charactersPath, createStoryIndex, legacyStoryReleases, manualPath, originalPath, ruleSources, sourceInventory, storyVersion, supplementRulesPath, worldbookPath } from "../../packages/engine/src/retrieval/index.js";
 import { calendarFor, storyMoment } from "../../packages/engine/src/domain/calendar.js";
@@ -22,14 +23,14 @@ function context(fixture: keyof typeof internalFixtures): StoryContext {
     state_version: 0, session_revision: 0, state: f.initial_state, command: f.commands[0]!, history: [] };
 }
 
-describe("v22.8 author materials", () => {
+describe("v23.3 author materials", () => {
   it("verifies all 10 expanded files byte-for-byte", async () => {
     const index = createStoryIndex({ readText, readBytes: p => readFile(resolve(root, p)) });
     expect(await index.verifySourceFiles()).toEqual(sourceInventory.map(s => ({ path: s.path, matches: true })));
     expect(createHash("sha256").update(JSON.stringify(sourceInventory.map(s => [s.path, s.size, s.sha256]))).digest("hex"))
-      .toBe("075dd581536f7d669858d469f2818b00253127bd72401a817510ee92800180ba");
+      .toBe("30d5a64e1b89dbc5bab88bd7f1d98417af8b86955a508e9f91fa121a1060f28b");
   });
-  it.each(["v20.0", "v22.0"] as const)("matches the legacy %s fingerprint", async version => {
+  it.each(["v20.0", "v22.0", "v22.8"] as const)("matches the legacy %s fingerprint", async version => {
     const release = resolve(`哀鸿·雪落无声_${version}`);
     const inventory = await Promise.all(sourceInventory.map(async source => {
       const bytes = await readFile(resolve(release, source.path));
@@ -45,12 +46,110 @@ describe("v22.8 author materials", () => {
       if ("path" in source) expect((await index.section(source.path, "anchor" in source ? source.anchor : source.title)).text).toBeTruthy();
     }
     expect(await index.section(charactersPath, "ref-r0")).toMatchObject({ title: "R0　她也认出了知宥" });
+    expect(await index.section(charactersPath, "ref-r05")).toMatchObject({ title: "R0.5　你为什么来北京？" });
     expect(await index.section(charactersPath, "ref-r7")).toMatchObject({ title: "R7　临别才答的那一句" });
-    expect((await index.section(manualPath, "temple-night")).title).toBe("留观期间的夜里");
+    expect((await index.section(manualPath, "temple-night")).title).toBe("留观期间的出入与晨检");
+    expect((await index.section(manualPath, "fan-12")).title).toBe("5.3b 二月十二 她亲自来取扇");
+    expect((await index.section(manualPath, "npc-evidence")).title).toBe("轮到谁开口，就从谁的见闻接笔。");
     expect((await index.section(manualPath, "theatre-14")).text).toContain("戏院唱京剧《荆轲刺秦王》");
     expect((await index.section(manualPath, "gate-visits")).text).toContain("当天稍晚，春杏去他说的地方");
     expect((await index.section(manualPath, "banquet-15")).text).toContain("曲终、将散与回府");
     expect((await index.section(manualPath, "dance-15")).title).toBe("登台与献舞");
+  });
+
+  it("resolves short citations to the new R0.5 chapter independently of R0", async () => {
+    const { chapterRefs } = await createStoryIndex({ readText }).fullBookWithRefs(charactersPath);
+    for (const alias of ["ref-r05", "R0.5", "01§R0.5"]) {
+      await expect(canonicalSource(alias, chapterRefs, 0)).resolves.toBe(charactersPath + "#R0.5　你为什么来北京？");
+    }
+    await expect(canonicalSource("ref-r0", chapterRefs, 0)).resolves.toBe(charactersPath + "#R0　她也认出了知宥");
+  });
+
+  it("refreshes the prompt, references and OOC sections together after editing either book", async () => {
+    const sources = new Map<string, string>([
+      [manualPath, "## 旧路\n旧时城道。"],
+      [charactersPath, "## 旧人\n初稿。"],
+    ]);
+    const read = vi.fn(async (path: string) => {
+      const text = sources.get(path);
+      if (text === undefined) throw new Error("missing");
+      return text;
+    });
+    const index = createStoryIndex({ readText: read });
+    const ctx = context("S02");
+    expect((await index.section(manualPath, "旧路")).text).toContain("旧时城道。");
+    expect((await index.chapters(charactersPath)).map(section => section.title)).toEqual(["旧人"]);
+    const first = await buildStoryContext(index, ctx);
+    expect(first.chapterRefs).toEqual([manualPath + "#旧路", charactersPath + "#旧人"]);
+    const newManual = '<a id="route"></a>\n## 新路\n换走南街。';
+    sources.set(manualPath, newManual);
+    sources.set(charactersPath, "## 新人\n再稿。");
+    read.mockClear();
+    const updated = await buildStoryContext(index, ctx);
+    for (const path of [manualPath, charactersPath]) {
+      expect(read.mock.calls.filter(([p]) => p === path)).toHaveLength(1);
+      expect(updated.writer.system).toContain(sources.get(path));
+    }
+    expect(updated.chapterRefs).toEqual([manualPath + "#新路", charactersPath + "#新人"]);
+    expect(await index.section(manualPath, "route")).toMatchObject({ line: 2, text: "## 新路\n换走南街。" });
+    await expect(index.section(charactersPath, "旧人")).rejects.toThrow("STORY_SECTION_NOT_FOUND");
+    sources.delete(manualPath);
+    await expect(index.section(manualPath, "route")).rejects.toThrow("STORY_SOURCE_UNAVAILABLE");
+    sources.set(manualPath, newManual);
+    expect(await index.fullBook(manualPath)).toBe(newManual);
+  });
+
+  it("scans unchanged chapter text once and isolates returned chapter data", async () => {
+    const manual = "## 城道\n城西。";
+    const characters = "## 脚夫\n挑灯。";
+    const index = createStoryIndex({ readText: async path => {
+      if (path === manualPath) return manual;
+      if (path === charactersPath) return characters;
+      throw new Error("missing");
+    } });
+    const split = vi.spyOn(String.prototype, "split");
+    try {
+      const ctx = context("S02");
+      const first = await buildStoryContext(index, ctx);
+      first.chapterRefs.pop();
+      (await index.fullBookWithRefs(manualPath)).chapterRefs.pop();
+      (await index.chapters(manualPath))[0]!.title = "改写返回值";
+      expect((await index.section(manualPath, "城道")).title).toBe("城道");
+      const second = await buildStoryContext(index, ctx);
+      expect(second.chapterRefs).toEqual([manualPath + "#城道", charactersPath + "#脚夫"]);
+      for (const source of [manual, characters]) {
+        expect(split.mock.contexts.filter(receiver => String(receiver) === source)).toHaveLength(1);
+      }
+    } finally { split.mockRestore(); }
+  });
+
+  it("parses each worldbook revision once and protects its entries and keyword lists", async () => {
+    const entry = { id: "one", title: "荷包", enabled: true, keywords: ["花纹"], content: "一瓣莲。" };
+    const first = JSON.stringify({ version: 1, entries: [entry] });
+    const second = JSON.stringify({ version: 1, entries: [{ ...entry, title: "竹叶" }] });
+    let text: string | undefined = first;
+    const index = createStoryIndex({ readText: async () => {
+      if (text === undefined) throw new Error("missing");
+      return text;
+    } });
+    const parse = vi.spyOn(JSON, "parse");
+    try {
+      const copy = await index.worldbook();
+      copy[0]!.keywords.pop();
+      copy[0]!.title = "改写返回值";
+      copy.pop();
+      expect(await index.worldbook()).toEqual([entry]);
+      text = "{bad";
+      expect(await index.worldbook()).toEqual([]);
+      expect(await index.worldbook()).toEqual([]);
+      text = undefined;
+      expect(await index.worldbook()).toEqual([]);
+      text = second;
+      expect(await index.worldbook()).toEqual([{ ...entry, title: "竹叶" }]);
+      for (const source of [first, "{bad", second]) {
+        expect(parse.mock.calls.filter(([value]) => value === source)).toHaveLength(1);
+      }
+    } finally { parse.mockRestore(); }
   });
 
   it("loads verbatim public intro and source-order opening without reading the corpus", async () => {
@@ -76,7 +175,7 @@ describe("v22.8 author materials", () => {
   });
   it("retains section references and retrieves neighboring entries including a chunk boundary", async () => {
     const index = createStoryIndex({ readText });
-    expect(await index.section(manualPath,"第三段 偷听教学")).toMatchObject({ line: 894, title: "第三段 偷听教学" });
+    expect(await index.section(manualPath,"第三段 偷听教学")).toMatchObject({ line: 909, title: "第三段 偷听教学" });
     const entries = await index.originalEntry(1200);
     expect(entries.map(r => [r.id,r.chunk])).toEqual([[1199,"chunk-001"],[1200,"chunk-001"],[1201,"chunk-002"]]);
     expect(entries[1]!.text).not.toContain('<a id=');
@@ -357,6 +456,49 @@ describe("v22.8 author materials", () => {
       label: `${supplementRulesPath}（全局）`, role: "user", text: legacy, truncated: false,
     });
     expect(writer.system.includes(legacy)).toBe(false);
+  });
+
+  it("loads the official global supplement into the scoped user segment", async () => {
+    const { writer } = await buildStoryContext(createStoryIndex({ readText }), context("S02"));
+    const segment = writer.segments.find(segment => segment.kind === "supplement");
+    expect(segment).toMatchObject({
+      label: `${supplementRulesPath}（全局）`, role: "user", text: expect.stringContaining("**这回是谁在听。**"),
+    });
+    expect(segment!.text).not.toContain("## [global]");
+    expect(JSON.parse(writer.user).编剧补充规则).toBe(segment!.text);
+  });
+
+  it.each([
+    ["痘神庙大殿", "痘神庙前殿", "pox_temple"],
+    ["痘神庙墙边", "痘神庙后殿", "observation_ward"],
+    ["痘神庙侧门外的小摊", "痘神庙侧门外的小摊", "pox_temple"],
+  ])("continues the saved v22.8 temple scene %s using the proper hall", async (savedLabel, label, anchor) => {
+    const ctx = context("S02");
+    ctx.state = { ...ctx.state, location: "pox_temple", scene: { ...ctx.state.scene, location_label: savedLabel },
+      calendar: { ...calendarFor(ctx.state), clock: storyMoment(2, 12, 7), milestones: {} } };
+    ctx.command = { ...ctx.command, command_type: "player_action", payload: { text: "我看看周围。" } };
+    const { writer, extractor } = await buildStoryContext(createStoryIndex({ readText }), ctx);
+    expect(JSON.parse(writer.user).当前场景.地点).toBe(label);
+    expect(extractor.context.location).toBe(anchor);
+    expect(extractor.context.turn_preset.calendar_events?.some(event => event.milestone === "observation_inspected") ?? false)
+      .toBe(anchor === "observation_ward");
+    expect(ctx.state.scene.location_label).toBe(savedLabel);
+    expect(ctx.state.location).toBe("pox_temple");
+  });
+
+  it.each([
+    ["wb_1645_final_farewell", "藏身处"],
+    ["r2_07_exact_example", "因为你就是你呀，翩翩。你本来就值得被爱。"],
+  ])("retrieves official worldbook entry %s in response to its keyword", async (id, text) => {
+    const index = createStoryIndex({ readText });
+    const entry = (await index.worldbook()).find(candidate => candidate.id === id);
+    expect(entry).toMatchObject({ enabled: true, keywords: expect.arrayContaining([text]), content: expect.stringMatching(/\S/u) });
+    const ctx = context("S02");
+    ctx.command = { ...ctx.command, command_type: "player_action", payload: { text } };
+    const { writer } = await buildStoryContext(index, ctx);
+    expect(writer.segments).toContainEqual(expect.objectContaining({
+      kind: "lore_excerpt", role: "user", id: "世界书 · " + entry!.title, text: entry!.content,
+    }));
   });
 
   it("skips disabled, unusable, missing and malformed worldbook entries", async () => {

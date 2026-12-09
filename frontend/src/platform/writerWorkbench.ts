@@ -75,25 +75,25 @@ export const WRITER_CHECKPOINT_PRESETS: readonly WriterCheckpointPreset[] = [
     id: 'W01_FIRST_NIGHT',
     act: '初入京师',
     tag: 'W01',
-    title: '初夜观察院 · 入睡前',
+    title: '痘神庙后殿 · 初夜留观',
     dateLabel: '二月初十 · 夜',
-    desc: '刚入城歇脚，适合测试初夜梦醒与扬州旧忆回笼'
+    desc: '入夜留在痘神庙后殿歇脚，适合测试初夜梦醒与扬州旧忆回笼'
   },
   {
     id: 'W02_POX_TEMPLE_DAY11',
     act: '痘神庙与火德观',
     tag: 'W02',
-    title: '痘神庙 · 二月十一初遇',
+    title: '痘神庙后殿 · 二月十一梦醒',
     dateLabel: '二月十一 · 上午',
-    desc: '初夜梦醒后赴痘神庙上香，测试远望背影、走近侧脸与相认'
+    desc: '初夜梦醒后仍在后殿留观（尚无红疹），衣架旁传来轻响，测试相认初逢'
   },
   {
     id: 'W03_POX_TEMPLE_DAY12_TALK',
     act: '痘神庙与火德观',
     tag: 'W03',
-    title: '痘神庙墙边 · 谈同行',
+    title: '痘神庙后殿 · 二月十二取扇',
     dateLabel: '二月十二 · 午后',
-    desc: '已相认当面长谈，重点测试行动前劝说同行的拉锯与分寸'
+    desc: '昨日后殿相认后团扇遗落，今晨仍热无疹，林翩翩亲自来后殿取扇'
   },
   {
     id: 'W04_HUODE_OLD_LIN',
@@ -165,10 +165,10 @@ export const WRITER_LOCATIONS: ReadonlyArray<{ id: string; label: string }> = [
   { id: 'yongding_gate', label: '永定门外' },
   { id: 'road', label: '城外官道' },
   { id: 'reception_shelter', label: '城外收容处' },
-  { id: 'observation_ward', label: '痘神庙东偏院观察院' },
+  { id: 'observation_ward', label: '痘神庙后殿' },
   { id: 'lumberyard', label: '木料行后场' },
-  { id: 'pox_temple', label: '痘神庙大殿' },
-  { id: 'pox_temple_laundry', label: '痘神庙晾衣处' },
+  { id: 'pox_temple', label: '痘神庙前殿' },
+  { id: 'pox_temple_laundry', label: '痘神庙后殿（衣架旁）' },
   { id: 'huode_temple', label: '火德观' },
   { id: 'city_street', label: '京城街面' },
   { id: 'clothing_shop', label: '衣饰铺' },
@@ -216,7 +216,7 @@ const ANDROID_CRITICAL_MANUAL_HEADINGS = [
   '4.2 林翩翩',
   '5.3 首次真正睡眠（记忆恢复）',
   '5.3a 二月十一 那一眼',
-  '5.3b 二月十二 她回到墙边',
+  '5.3b 二月十二 她亲自来取扇',
   '抵达与值守',
   '迁入后的日常',
   '7.4 收束方式'
@@ -414,7 +414,15 @@ export async function readSupplementRuleText(): Promise<string> {
     return res.text ?? '';
   }
   if (isAndroidNativeHostReady()) {
-    return getAndroidStoryOverrideFiles()[SUPPLEMENT_FILENAME] ?? '';
+    const overridden = getAndroidStoryOverrideFiles()[SUPPLEMENT_FILENAME];
+    if (typeof overridden === 'string') return overridden;
+    try {
+      const res = await fetch(`./xueluo-story/${encodeURIComponent(SUPPLEMENT_FILENAME)}`);
+      if (res.ok) return await res.text();
+    } catch {
+      // ignore if not staged
+    }
+    return '';
   }
   try {
     const res = await fetch('/_local-engine/story-override/supplement');

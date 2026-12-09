@@ -74,7 +74,10 @@ export function buildEventChoices(
   }
   for (const event of preset.scene_contacts) offer(event, contactMeaning[event.mode]);
   if ("calendar_events" in preset) for (const event of preset.calendar_events ?? []) {
-    const meaning = calendarMeaning[event.milestone];
+    const meaning = event.milestone === "observation_inspected" && event.inspection_result
+      ? { fever_only: "当晨看院人在后殿查见知宥无疹仍热，继续留观", rash: "当晨看院人在后殿亲见知宥身上还有红疹",
+          recovered: "当晨看院人在后殿查见知宥既无疹也已退热，准予进城" }[event.inspection_result]
+      : calendarMeaning[event.milestone];
     if (meaning) offer(event, meaning);
   }
   return choices;

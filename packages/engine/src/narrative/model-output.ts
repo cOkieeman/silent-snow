@@ -9,6 +9,9 @@ const wholeFence = /^```(?:json\b)?([\s\S]*)```$/iu;
 
 const openingThink = /^<think\s*>/iu;
 const nextThinkTag = /<\/?think\s*>/iu;
+const proseFields = new Set([
+  "text", "question", "fact", "evidence", "note", "observation", "action_summary", "success_stakes", "failure_stakes",
+]);
 
 type RepairKind = "unescaped_quote" | "trailing_comma";
 type SyntaxKind = RepairKind | "empty_document" | "non_json_prose" | "truncated" | "trailing_content" | "invalid_syntax";
@@ -95,7 +98,9 @@ function repairFormatting(body: string): { body: string; kind?: RepairKind } {
         continue;
       }
       if (literalQuotes % 2 === 1) return { body, kind: "unescaped_quote" };
-      if (next === ":" && body.slice(stringStart, i + 1) === '"text"') textValueStart = skipWhitespace(body, nextIndex + 1);
+      if (next === ":" && (previousToken === "{" || previousToken === ",") && proseFields.has(body.slice(stringStart + 1, i))) {
+        textValueStart = skipWhitespace(body, nextIndex + 1);
+      }
       stringStart = -1;
       previousToken = '"';
     } else if (char === "\n" || char === "\r") {

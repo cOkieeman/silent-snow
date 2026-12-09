@@ -25,9 +25,9 @@
   ],
   "extraResources": [
     {
-      "from": "../哀鸿·雪落无声_v22.8",
-      "to": "story-v22-8",
-      "filter": ["**/*", "!CG/**", "!*.png", "!*.jpg", "!*.jpeg", "!*.webp"]
+      "from": "../哀鸿·雪落无声_v23.3",
+      "to": "story-v23-3",
+      "filter": ["**/*", "!CG/**", "!*.png", "!*.jpg", "!*.jpeg", "!*.webp", "!04_原文世界书.json"]
     }
   ],
   "win": {

@@ -23,12 +23,12 @@ describe("event choices on the extractor wire", () => {
     expect(ward.meaning).toContain("抵达并与看院人交接");
     expect(choices.map(({ choice }) => choice)).toEqual(choices.map((_, index) => index + 1));
     const supplied = { type: "story_time_advanced", minutes: 4 };
-    const fields = { blocks: [{ kind: "narration", text: "板车送到痘神庙东偏院，车夫把你交给看院人。" }],
+    const fields = { blocks: [{ kind: "narration", text: "板车送到痘神庙后殿，车夫把你交给看院人。" }],
       events: [{ choice: ward.choice }, supplied], response_point: { type: "free_action" }, sources: [] };
     resolveEventChoices(fields, choices);
     expect(fields.events).toEqual([ward.event, supplied]);
     expect(fields.events[0]).not.toBe(ward.event);
-    expect(approveNarrative(context, fields).events[0]).toEqual(ward.event);
+    expect(approveNarrative(context, fields).events[0]).toEqual({ ...ward.event, location_label: "痘神庙后殿" });
 
     const wrongLocation = { ...context, state: { ...state, location: "courtyard" as const } };
     expect(() => approveNarrative(wrongLocation, fields)).toThrow();

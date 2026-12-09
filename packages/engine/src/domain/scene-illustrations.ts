@@ -4,7 +4,7 @@ import { getStoryMoment } from "./calendar.js";
 // Private visual descriptions condensed from 00#cg. Only the asset metadata is projected.
 export const illustrations = {
   cg01: { width: 1344, height: 896, observed: "laundry_mutual_glance",
-    view: "痘神庙一带，正在拾衣的女子从衣物间抬眼，与知宥当场相望。能望见彼此的矮墙也可。" },
+    view: "痘神庙后殿，正在衣架旁拾衣的女子从衣物间抬眼，与知宥当场相望。" },
   cg02: { width: 928, height: 1232, observed: "temple_prayer_distant_back",
     view: "隔着殿里的距离，知宥亲眼看见神像前礼拜的背影，未看清侧脸。" },
   cg03: { width: 928, height: 1232, observed: "temple_prayer_near_profile",

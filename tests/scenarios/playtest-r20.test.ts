@@ -586,6 +586,24 @@ it("L3 rewrites prematurely recognized temple prose even when the extractor omit
   expect(run.state().stage.character_asset_id).toBeNull();
 });
 
+it("keeps a first encounter anonymous in the rear hall until an unslept player calls her name", async () => {
+  const seed = at("observation_ward", 11, 10);
+  const run = await open({ ...seed, scene: { ...seed.scene, location_label: "痘神庙后殿" } });
+  const contact = { type: "scene_contact", mode: "face_to_face", identified: true } as const;
+  run.replies.push(
+    { blocks: [narration("你望见林翩翩伸手去收架上的衣裳。")] }, { events: [contact], response_point: free },
+    { blocks: [narration("衣架旁的姑娘朝你抬起了眼。")] }, { events: [{ ...contact, identified: false }], response_point: free },
+  );
+  const first = await run.command({ command_type: "player_action", payload: { text: "我往衣架旁看去。" } });
+  expect(first.phase).toBe("committed");
+  expect(await run.diagnostic(first.turn_id)).toBe("Temple first sight disclosed identity");
+  expect(run.state().latest_blocks.map(block => block.text)).not.toEqual(expect.arrayContaining([expect.stringContaining("翩翩")]));
+  expect(run.state().stage.character_asset_id).toBeNull();
+  const next = await run.act("我唤她一声林翩翩。", [narration("你认出了林翩翩。她停下手来。")], [contact]);
+  expect(next.phase).toBe("committed");
+  expect(run.state().latest_blocks.map(block => block.text)).toContain("你认出了林翩翩。她停下手来。");
+});
+
 it("L4 retains the departure chapters for two follow-ups when the invitation lacked an event", async () => {
   const run = await open(at("pox_temple", 11, 14, internalFixtures.S02.initial_state));
   const reply = [{ kind: "dialogue", speaker: "pianpian", text: "知宥，你这话说得容易。" }] as const;

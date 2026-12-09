@@ -1,6 +1,6 @@
 import { LocationSchema, SceneMethodSchema, type CalendarEvent, type CalendarMilestone, type StoryContext } from "@xueluo/contracts/internal";
 import { VisibilitySchema } from "@xueluo/contracts";
-import { assertCurrentCalendarEvent, calendarDue, calendarFor, calendarHas, getStoryMoment, InvalidCalendarEvent, isMainResidenceWall,
+import { assertCurrentCalendarEvent, calendarDue, calendarFor, calendarHas, getStoryMoment, InvalidCalendarEvent, isMainResidenceWall, isTempleRearHall,
   mayMeetPianpian, reduceCalendarEvent, shelterTransferWindowOpen } from "../domain/calendar.js";
 import { playerSleepAuthorization } from "../domain/fast-forward.js";
 import { canEavesdrop, gateRisk } from "../domain/rules.js";
@@ -44,8 +44,10 @@ const gateGuidance = [
 const wardGuidance = [
   "看院人可以落簿问话、照料和交待门规。没有需要玩家回答的问题或有影响的选择时，用 free_action，避免重复确认姓名和已做过的动作。",
   "看院人问话可直接写入带归属的旁白，也可以交代身份后用对白并省略 speaker。不要把看院人标作守卫或身份不明。",
-  "按本局日期和实际行动区分住宿、检查、晾衣处与正式转收容。看见院门、打听去处、安排板车都不代表已到达新地点。",
-  '玩家授权夜间尝试离院后，若大门离院检定成功、正文已到庙外，用 scene_moved / travel 记城内实际去处。失败照锁定后果，不能记已离院。已离院不记十二晨检视，确实回院并接受检视才记。',
+  "痘神庙前殿烧香，后殿的病铺和衣架同处一室。从铺边走到衣架旁不记转场。旧档的东偏院和晾衣处都从后殿接续。",
+  "看院人每天早晨来后殿看一次红疹与发热。十一、十二两晨仍有热无疹，留观；十二晨检过后才首次明显出疹，庙外亦同。只记本人在场的实际晨检，不补记离庙期间的检查。",
+  "实际晨检用 observation_inspected，inspection_result 依当晨所见填 fever_only（无疹仍热）、rash（见疹）或 recovered（无疹退烧）。十三晨及以后当晨见疹才在当日转送，抵达收容场院并交接才记 shelter_transfer；无疹退热准入城，无疹仍热继续留观。",
+  "夜间看院人守门，没有例行查房。玩家授权夜间尝试离庙后，若大门离院检定成功、正文已到庙外，用 scene_moved / travel 记城内实际去处。失败照锁定后果，不能记已离庙。",
 ];
 
 const courtyardGuidance = [
@@ -116,7 +118,8 @@ export function buildTurnPreset(ctx: StoryContext) {
     guidance.push("本轮输入可包含给上一问的直接答复。不要复述上一问；只在 NPC 确实另问了一个需要本人回答的新问题时设置新的 npc_question_pending。");
   }
   if (state.location === "yongding_gate") guidance.push(...gateGuidance);
-  if (state.location === "observation_ward") guidance.push(...wardGuidance);
+  const inRearHall = isTempleRearHall(state.location, state.scene.location_label);
+  if (inRearHall) guidance.push(...wardGuidance);
   if (state.location === "courtyard" || state.location === "courtyard_outer_wall") guidance.push(...courtyardGuidance);
   const theaterVisit = state.location === "theater" && date.month === 2 && date.day === 14;
   if (theaterVisit) guidance.push("只记戏院当场见闻。春杏报戏或认人是普通配角交谈。帐前听声和进帐当面分别按实际接触程度记账。北京台上的京剧与扬州回忆里的影子戏分开。");
@@ -134,13 +137,13 @@ export function buildTurnPreset(ctx: StoryContext) {
     if (mode === "face_to_face" && state.visibility !== "face_to_face" && !mayMeetPianpian(state) &&
         !(state.location === "courtyard" && (state.cg06_doorway || calendarHas(state, "pianpian_courtyard_moved")))) return [];
     if ((mode === "behind_wall" || mode === "unknown_voice") && !theaterVisit &&
-        !["courtyard", "courtyard_outer_wall", "prince_residence_doorway", "observation_ward"].includes(state.location)) return [];
+        !["courtyard", "courtyard_outer_wall", "prince_residence_doorway"].includes(state.location)) return [];
     const event = { type: "scene_contact", mode } as const;
     return previewCalendarEvent(state, event) ? [event] : [];
   });
   const atCourtyard = state.location === "courtyard" || state.location === "courtyard_outer_wall";
   const atEstate = atCourtyard || state.location.startsWith("prince_residence");
-  const due = (atEstate || state.location === "observation_ward") && type === "player_action" ? calendarDue(state) : [];
+  const due = (atEstate || inRearHall) && type === "player_action" ? calendarDue(state) : [];
   const calendarFocus = focusEstateCalendar(state, due);
   const calendarEvents: MilestoneEvent[] = atCourtyard
     ? due.flatMap(({ milestone }) => milestone !== "doduo_onset" ? [{ type: "calendar_milestone", milestone }] : []) : [];
@@ -148,8 +151,11 @@ export function buildTurnPreset(ctx: StoryContext) {
     const onset = { type: "calendar_milestone", milestone: "doduo_onset" } as const;
     if (previewCalendarEvent(state, onset)) calendarEvents.push(onset);
   }
-  if (state.location === "observation_ward" && due.some(({ milestone }) => milestone === "observation_inspected")) {
-    calendarEvents.push({ type: "calendar_milestone", milestone: "observation_inspected" });
+  if (inRearHall && due.some(({ milestone }) => milestone === "observation_inspected")) {
+    for (const inspection_result of ["fever_only", "rash", "recovered"] as const) {
+      const event = { type: "calendar_milestone", milestone: "observation_inspected", inspection_result } as const;
+      if (previewCalendarEvent(state, event)) calendarEvents.push(event);
+    }
   }
   if (type === "player_action" && !calendarHas(state, "player_first_sleep")) {
     const sleep = { type: "calendar_milestone", milestone: "player_first_sleep" } as const;
@@ -159,7 +165,7 @@ export function buildTurnPreset(ctx: StoryContext) {
   if (type === "player_action" && possibleBanquetReturn) {
     moves.push({ type: "scene_moved", method: "travel", location: "prince_residence" });
   }
-  if (type === "player_action" && state.location === "observation_ward" && (minute >= 20 * 60 || minute < 6 * 60) && decision?.succeeded) {
+  if (type === "player_action" && inRearHall && (minute >= 20 * 60 || minute < 6 * 60) && decision?.succeeded) {
     moves.push({ type: "scene_moved", method: "travel", location: "city_street" });
   }
   return {

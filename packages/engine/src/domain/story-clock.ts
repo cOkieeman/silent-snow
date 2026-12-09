@@ -105,8 +105,9 @@ const explicitClock = new RegExp(
 const nextDay = /^(?:一夜(?:过去|过后)|过了(?:这)?一夜|翌日|次日|次晨|第二天|你(?:一觉)?睡到(?:天亮|次日|次晨)|你醒来时，天(?:已经|已)?亮)/u;
 const dawnWaking = /^(?:不知(?:道)?睡了多久[，、]\s*)?你(?:是)?被.{0,18}(?:灰白(?:的)?天光|晨光|曙光).{0,5}照醒/u;
 const changedPeriod = new RegExp("^(?:终于到了|等到|已经到了|不觉已是|天色已到|到了|已是)(" + periodPattern + ")(?=$|[，。！、]|了)", "u");
-const hourNames = "子丑寅卯辰巳午未申酉戌亥";
-const approachingHour = /^(?:约莫|约摸)?(?:将近([丑寅卯辰巳午未申酉戌亥])时|([丑寅卯辰巳午未申酉戌亥])时将到)(?=$|[，、\s])/u;
+// Ordered by start time within a civil day: 丑 starts at 01:00, 子 at 23:00.
+const hourNames = "丑寅卯辰巳午未申酉戌亥子";
+const approachingHour = new RegExp(`^(?:约莫|约摸)?(?:将近([${hourNames}])时|([${hourNames}])时将到)(?=$|[，、\\s])`, "u");
 
 /** Check explicit narration of the present clock, leaving dialogue, memories and intentions alone. */
 export function storyTimeMismatch(blocks: readonly { kind: string; text: string }[], from: StoryMoment, to: StoryMoment) {
@@ -118,7 +119,10 @@ export function storyTimeMismatch(blocks: readonly { kind: string; text: string 
       const sentence = line.trim().replace(/^[-—–]+\s*/u, "");
       const explicit = explicitClock.exec(sentence);
       const advanced = changedPeriod.exec(sentence);
-      const approaching = approachingHour.exec(sentence);
+      const relativeDay = nextDay.exec(sentence);
+      const dayPrefix = explicit?.[0] ?? relativeDay?.[0];
+      const hourClause = dayPrefix ? sentence.slice(dayPrefix.length).replace(/^[，、\s]+/u, "") : sentence;
+      const approaching = approachingHour.exec(hourClause);
       let date = from.date;
       let period = advanced?.[1];
       if (explicit) {
@@ -126,14 +130,22 @@ export function storyTimeMismatch(blocks: readonly { kind: string; text: string 
         if (!parsed) continue;
         date = parsed;
         period = explicit[2];
-      } else if (nextDay.test(sentence) || dawnWaking.test(sentence)) {
+      } else if (relativeDay || dawnWaking.test(sentence)) {
         if (/^(?:翌日|次日|第二天)(?:的|若|再|还|仍可|便可|要|可以|得|见|来|一早见)/u.test(sentence)) continue;
         date = addStoryDays(from.date, from.minute_of_day < 360 && !/^(?:次日|翌日|第二天)/u.test(sentence) ? 0 : 1);
         period = /午后|下午/u.test(sentence) ? "午后" : "清晨";
       } else if (!advanced && !approaching) continue;
-      const hourStart = approaching ? hourNames.indexOf((approaching[1] ?? approaching[2])!) * 120 - 60 : 0;
+      const hourStart = approaching ? 60 + hourNames.indexOf((approaching[1] ?? approaching[2])!) * 120 : 0;
       const [start, end] = approaching ? [hourStart - 30, hourStart + 1] : period ? periods[period]! : [0, 1440];
-      if (advanced && !explicit && end <= from.minute_of_day) date = addStoryDays(from.date, 1);
+      if ((advanced || approaching) && !explicit && !relativeDay && end <= from.minute_of_day) {
+        if (approaching) {
+          // An undated hour could refer to either day. Choose the window closest to the recorded turn.
+          const sinceEarlierWindow = from.minute_of_day - (end - 1);
+          const untilNextWindow = minutesPerDay + compareStoryMoments({ date, minute_of_day: start }, to);
+          if (sinceEarlierWindow <= untilNextWindow) return "backward";
+        }
+        date = addStoryDays(from.date, 1);
+      }
       if (compareStoryMoments({ date, minute_of_day: end - 1 }, from) < 0) return "backward";
       const began = { date, minute_of_day: start };
       if (compareStoryMoments(began, to) > 0) ahead = true;

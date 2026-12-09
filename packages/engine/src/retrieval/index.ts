@@ -49,11 +49,7 @@ function indexChapters(path: Book, text: string) {
     } else if (row.trim()) anchor = undefined;
     offset += row.length + 1;
   }
-  return { text, sections };
-}
-
-export function bookChapterRefs(path: Book, text: string): string[] {
-  return indexChapters(path, text).sections.map(({ title }) => path + "#" + title);
+  return { text, sections, chapterRefs: sections.map(({ title }) => path + "#" + title) };
 }
 
 function indexOriginal(text: string) {
@@ -82,10 +78,29 @@ function lazy<T>(read: () => Promise<T>) {
 }
 
 export function createStoryIndex(loader: StorySourceLoader) {
+  function readByContent<T>(path: string, parse: (text: string) => T) {
+    let cached: { text: string; value: T } | undefined;
+    return async () => {
+      let text: string;
+      try { text = await loader.readText(path); }
+      catch { throw new Error("STORY_SOURCE_UNAVAILABLE"); }
+      if (!cached || cached.text !== text) cached = { text, value: parse(text) };
+      return cached.value;
+    };
+  }
   const books = {
-    [manualPath]: lazy(async () => indexChapters(manualPath, await loader.readText(manualPath))),
-    [charactersPath]: lazy(async () => indexChapters(charactersPath, await loader.readText(charactersPath))),
+    [manualPath]: readByContent(manualPath, text => indexChapters(manualPath, text)),
+    [charactersPath]: readByContent(charactersPath, text => indexChapters(charactersPath, text)),
   };
+  const readWorldbook = readByContent(worldbookPath, (text): WorldbookEntry[] => {
+    try {
+      const parsed = worldbookFile.parse(JSON.parse(text));
+      return parsed.entries.flatMap(value => {
+        const entry = worldbookEntry.safeParse(value);
+        return entry.success ? [entry.data] : [];
+      });
+    } catch { return []; }
+  });
   const original = lazy(async () => indexOriginal(await loader.readText(originalPath)));
 
   async function section(path: Book, headingOrAnchor: string) {
@@ -114,9 +129,10 @@ export function createStoryIndex(loader: StorySourceLoader) {
 
   return {
     section, originalEntry, fixedIntro,
-    async fullBook(path: Book): Promise<string> {
-      try { return await loader.readText(path); }
-      catch { throw new Error("STORY_SOURCE_UNAVAILABLE"); }
+    async fullBook(path: Book) { return (await books[path]()).text; },
+    async fullBookWithRefs(path: Book) {
+      const { text, chapterRefs } = await books[path]();
+      return { text, chapterRefs: [...chapterRefs] };
     },
     async supplementRules(): Promise<string | null> {
       // Read through the host each time so hot-loaded rules take effect on the next turn.
@@ -129,11 +145,7 @@ export function createStoryIndex(loader: StorySourceLoader) {
     },
     async worldbook(): Promise<WorldbookEntry[]> {
       try {
-        const parsed = worldbookFile.parse(JSON.parse(await loader.readText(worldbookPath)));
-        return parsed.entries.flatMap(value => {
-          const entry = worldbookEntry.safeParse(value);
-          return entry.success ? [entry.data] : [];
-        });
+        return (await readWorldbook()).map(entry => ({ ...entry, keywords: [...entry.keywords] }));
       } catch {
         return [];
       }

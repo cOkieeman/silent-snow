@@ -194,8 +194,8 @@ export function getDevQuickPrompts(snapshot: PlayerSnapshot): string[] {
     ];
   }
 
-  // 3. 观察院 / 收容处 / 客舍初夜
-  if (/观察院|收容处/.test(loc)) {
+  // 3. 痘神庙后殿 / 观察院 / 收容处 / 客舍初夜
+  if (/后殿|观察院|收容处/.test(loc)) {
     if (/夜|晚|暮/.test(time) || /初十/.test(date)) {
       return [
         '道谢后在铺上躺下，闭眼睡到天亮',

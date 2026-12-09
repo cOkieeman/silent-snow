@@ -16,11 +16,14 @@ const proposal = (text: string, events: NarrativeProposal["events"]): NarrativeP
 });
 
 it.each([
-  { label: "immediately after the usual morning inspection", day: 12, hour: 6, inspectionDay: 12, allowed: false },
-  { label: "before the morning transfer", day: 13, hour: 5, inspectionDay: 12, allowed: false },
-  { label: "on the usual transfer morning", day: 13, hour: 6, inspectionDay: 12, allowed: true },
-  { label: "after a delayed inspection", day: 15, hour: 9, inspectionDay: 15, allowed: true },
-])("handles shelter transfer $label", async ({ day, hour, inspectionDay, allowed }) => {
+  { label: "after day twelve's fever-only check", day: 12, hour: 6, inspectionDay: 12, finding: "fever_only", allowed: false },
+  { label: "before day thirteen's morning check", day: 13, hour: 5, inspectionDay: 12, finding: "fever_only", allowed: false },
+  { label: "without a fresh day thirteen check", day: 13, hour: 8, inspectionDay: 12, finding: "fever_only", allowed: false },
+  { label: "after day thirteen's fever-only check", day: 13, hour: 8, inspectionDay: 13, finding: "fever_only", allowed: false },
+  { label: "after day thirteen's rash check", day: 13, hour: 8, inspectionDay: 13, finding: "rash", allowed: true },
+  { label: "after a delayed rash check", day: 15, hour: 9, inspectionDay: 15, finding: "rash", allowed: true },
+  { label: "after yesterday's rash check", day: 15, hour: 9, inspectionDay: 14, finding: "rash", allowed: false },
+] as const)("handles shelter transfer $label", async ({ day, hour, inspectionDay, finding, allowed }) => {
   const sqlite = await createSqliteSandbox();
   try {
     const ward = reduceEvent({ ...openingState(), intro_pending: false }, {
@@ -29,7 +32,7 @@ it.each([
     const clock = storyMoment(2, day, hour);
     const displayedWard = advanceStoryClock(ward, compareStoryMoments(clock, getStoryMoment(ward)));
     const inspected = reduceEvent(displayedWard, {
-      type: "calendar_milestone", milestone: "observation_inspected", occurred_at: storyMoment(2, inspectionDay, 6),
+      type: "calendar_milestone", milestone: "observation_inspected", occurred_at: storyMoment(2, inspectionDay, 6), inspection_result: finding,
     });
     const runtime = await createFixtureRuntime({
       sqlite: sqlite.open(), storySource, http: offlineHttp, secrets: memorySecrets(),
@@ -58,6 +61,69 @@ it.each([
 });
 
 describe("R25 persisted calendar and reachable locations", () => {
+  it("keeps both fever-only morning checks and the first visible rash after the second check in the same hall", async () => {
+    const database = await createSqliteSandbox();
+    try {
+      const base = openingState();
+      const dawn = storyMoment(2, 11, 7);
+      const seed = advanceStoryClock(base, compareStoryMoments(dawn, getStoryMoment(base)));
+      const inspection = { type: "calendar_milestone", milestone: "observation_inspected", inspection_result: "fever_only" } as const;
+      const scripts = [
+        proposal("看院人掀开你的衣袖。皮肤发烫，他没见红疹，让你再住一日。", [inspection]),
+        proposal("二月十二的清晨，看院人又来验看。你身上仍热，腕上没有红点。", [
+          { type: "story_time_advanced", minutes: 1440 }, inspection,
+        ]),
+        proposal("到了正午，你把衣袖挽起来，腕子上刚冒出几粒红点。", [
+          { type: "story_time_advanced", minutes: 300 }, { type: "player_observed", fact: "十二晨检后腕上初见红疹" },
+        ]),
+      ];
+      const sqlite = database.open();
+      const runtime = await createFixtureRuntime({ sqlite, storySource, http: offlineHttp, secrets: memorySecrets(),
+        narrator: createFixedNarrator(() => scripts.shift()!) }, { ...seed, location: "observation_ward", intro_pending: false,
+          gate_queue: false, scene: { ...seed.scene, location_label: "痘神庙后殿" } });
+      let current = await runtime.createCampaign({});
+      for (const input of ["请看院人查验。", "我照他说的歇一天，等明早再查。", "查过我便歇到正午，再看看腕子。"]) {
+        const sent = await submit(runtime, current, { command_type: "player_action", payload: { text: input } });
+        const turn = await waitTurn(runtime, current.campaign_id, sent.turn_id!, turn => turn.phase === "committed" || turn.phase === "failed");
+        expect(turn).toMatchObject({ phase: "committed", error: null });
+        current = await runtime.getPlayerState(current.campaign_id);
+      }
+      expect(current.scene_meta).toEqual({ lunar_date: "顺治六年二月十二", time_of_day: "正午", location_label: "痘神庙后殿" });
+      const rows = await sqlite.query<{ payload: string }>("SELECT payload FROM xl_events WHERE campaign_id=? ORDER BY rowid", [current.campaign_id]);
+      expect(rows.map(row => JSON.parse(row.payload).event).filter(event => event.milestone === inspection.milestone))
+        .toEqual([inspection, inspection]);
+    } finally {
+      await database.dispose();
+    }
+  });
+
+  it.each([
+    { result: "recovered", location: "city_street", method: "city_admitted", label: "城内街面",
+      text: "看院人摸过你的额头，又看过腕子，点了点头，给你放行。你出了庙门，走上街面。" },
+    { result: "rash", location: "reception_shelter", method: "shelter_transfer", label: "永定门外收容场院",
+      text: "看院人亲见你腕上的红疹，唤车送你出城。板车在棚下停稳，经手人迎了上来。" },
+  ] as const)("commits the day thirteen inspection and its actual destination together ($result)", async testCase => {
+    const database = await createSqliteSandbox();
+    try {
+      const base = openingState();
+      const clock = storyMoment(2, 13, 7);
+      const seed = advanceStoryClock(base, compareStoryMoments(clock, getStoryMoment(base)));
+      const runtime = await createFixtureRuntime({ sqlite: database.open(), storySource, http: offlineHttp, secrets: memorySecrets(),
+        narrator: createFixedNarrator(() => proposal(testCase.text, [
+          { type: "calendar_milestone", milestone: "observation_inspected", inspection_result: testCase.result },
+          { type: "scene_moved", location: testCase.location, method: testCase.method },
+        ])) }, { ...seed, location: "pox_temple_laundry", intro_pending: false, gate_queue: false,
+          scene: { ...seed.scene, location_label: "痘神庙晾衣处" } });
+      const first = await runtime.createCampaign({});
+      const result = await submit(runtime, first, { command_type: "player_action", payload: { text: "我让看院人瞧仔细，依他所说的去。" } });
+      const settled = await waitTurn(runtime, first.campaign_id, result.turn_id!, turn => turn.phase === "committed" || turn.phase === "failed");
+      expect(settled).toMatchObject({ phase: "committed", error: null });
+      expect((await runtime.getPlayerState(first.campaign_id)).scene_meta.location_label).toBe(testCase.label);
+    } finally {
+      await database.dispose();
+    }
+  });
+
   it("persists an authorized overnight journey from the gate to a real early encounter", async () => {
     const database = await createSqliteSandbox();
     try {
@@ -68,7 +134,7 @@ describe("R25 persisted calendar and reachable locations", () => {
           { type: "time_elapsed", minutes: 12 * 60 },
           { type: "scene_moved", location: "city_street", method: "city_admitted" },
         ]),
-        proposal("你进到痘神庙晾衣处。她抬眼，你看见对面的女子。", [
+        proposal("你进到痘神庙后殿。她从衣架前抬眼，你看见对面的女子。", [
           { type: "scene_moved", location: "pox_temple_laundry", method: "travel" },
           { type: "scene_contact", mode: "face_to_face" },
         ]),
@@ -89,11 +155,11 @@ describe("R25 persisted calendar and reachable locations", () => {
       expect(inTown.stage.background_asset_id).toBeNull();
 
       const visited = await submit(runtime, inTown, {
-        command_type: "player_action", payload: { text: "我去痘神庙晾衣处看看。" },
+        command_type: "player_action", payload: { text: "我去痘神庙后殿看看。" },
       });
       await waitTurn(runtime, cid, visited.turn_id!, ({ phase }) => phase === "committed");
       const atTemple = await runtime.getPlayerState(cid);
-      expect(atTemple.scene_meta.location_label).toBe("痘神庙晾衣处");
+      expect(atTemple.scene_meta.location_label).toBe("痘神庙后殿");
       expect(atTemple.stage).toEqual({
         visibility_mode: "face_to_face", background_asset_id: null, character_asset_id: null,
       });

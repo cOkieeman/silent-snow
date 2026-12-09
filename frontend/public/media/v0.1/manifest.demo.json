@@ -1,6 +1,6 @@
 {
   "manifest_version": "0.6.0",
-  "story_version": "v22.8",
+  "story_version": "v23.3",
   "note": "Public technical asset manifest. Contains no private trigger conditions, GM notes, or source paths.",
   "assets": {
     "char_pianpian_exp_01": {

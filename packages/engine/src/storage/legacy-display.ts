@@ -3,6 +3,7 @@ import {
   type PresentationCue, type StreamEvent,
 } from "@xueluo/contracts/public";
 import type { WorldState } from "@xueluo/contracts/internal";
+import { templeMoveLabel } from "../domain/calendar.js";
 import { canShowSuggestedAction } from "../domain/narrative.js";
 import { projectStage } from "../domain/stage.js";
 import { object } from "./records.js";
@@ -58,8 +59,9 @@ export function updateOperationDisplays(
     const cues = approved?.ever_adopted === true ? approved.cues as PresentationCue[] : [];
     const stage = projectStage(state, cues);
     const seen = seenAt(Number(snap.event_cursor));
-    if (!isLegacyOperation(op)) {
-      const saved = PlayerSnapshotSchema.parse(snap);
+    const legacy = isLegacyOperation(op);
+    const saved = PlayerSnapshotSchema.parse(legacy ? { ...snap, stage, seen_cg_asset_ids: seen } : snap);
+    if (!legacy) {
       if (saved.ending?.outcome !== (state.ending?.outcome ?? undefined) ||
           (saved.ending && saved.ending.phase !== state.ending?.phase)) {
         throw new Error("Saved ending disagrees with the adopted scene");
@@ -76,11 +78,10 @@ export function updateOperationDisplays(
         throw new Error("Saved suggestions disagree with the adopted scene");
       }
       CommandResultSchema.parse(result);
-      return entry;
     }
-    const snapshot = PlayerSnapshotSchema.parse({
-      ...snap, stage, seen_cg_asset_ids: seen,
-    });
+    const label = templeMoveLabel(state.location, saved.scene_meta.location_label) ?? saved.scene_meta.location_label;
+    if (!legacy && label === saved.scene_meta.location_label) return entry;
+    const snapshot = { ...saved, scene_meta: { ...saved.scene_meta, location_label: label } };
     return { id: entry.id, value: { ...op, result: CommandResultSchema.parse({ ...result, snapshot }) } };
   });
 }

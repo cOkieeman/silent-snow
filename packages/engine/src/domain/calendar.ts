@@ -7,6 +7,12 @@ export { addStoryDays, addStoryMinutes, compareStoryDates, compareStoryMoments, 
 export class InvalidCalendarEvent extends Error {}
 export class MissingLegacyMilestonePrerequisite extends InvalidCalendarEvent {}
 
+/** Use current place names for play while keeping historical states and event replay intact. */
+export function currentScene(state: WorldState): WorldState["scene"] {
+  const label = templeMoveLabel(state.location, state.scene.location_label);
+  return label && label !== state.scene.location_label ? { ...state.scene, location_label: label } : state.scene;
+}
+
 export function calendarFor(state: WorldState): CalendarState {
   return state.calendar ?? {
     clock: getStoryMoment(state), milestones: {},
@@ -45,9 +51,34 @@ interface Schedule {
 const feb = (day: number, hour: number) => storyMoment(2, day, hour);
 const firstDoduoOnset = feb(16, 0);
 const defaultDoduoOnset = feb(25, 8);
+const firstWardMorning = feb(11, 6);
+const firstTransferMorning = feb(13, 6);
+
+export function isTempleRearHall(location: StoryLocation, label?: string): boolean {
+  return location === "observation_ward" || location === "pox_temple_laundry" ||
+    (location === "pox_temple" && (label === "痘神庙墙边" || label === "痘神庙后殿"));
+}
+
+function nextWardInspection(state: WorldState, calendar: CalendarState): StoryMoment | null {
+  if (!isTempleRearHall(state.location, state.scene.location_label)) return null;
+  const { date, minute_of_day } = calendar.clock;
+  if (compareStoryDates(date, firstWardMorning.date) < 0) return firstWardMorning;
+  const inspected = calendar.milestones.observation_inspected;
+  const missingFinding = unresolvedWardInspection(calendar);
+  if (missingFinding) return missingFinding;
+  const nextDay = minute_of_day >= 12 * 60 || (inspected && compareStoryDates(inspected.date, date) === 0);
+  return { date: nextDay ? addStoryDays(date, 1) : date, minute_of_day: firstWardMorning.minute_of_day };
+}
+
+function unresolvedWardInspection(calendar: CalendarState): StoryMoment | undefined {
+  const inspected = calendar.milestones.observation_inspected;
+  if (inspected && calendar.inspection_result === undefined &&
+    compareStoryDates(inspected.date, calendar.clock.date) === 0 &&
+    inspected.minute_of_day >= firstWardMorning.minute_of_day && inspected.minute_of_day < 12 * 60) return inspected;
+}
 
 /** Fresh proposals follow the current release. Replaying a saved event preserves its date. */
-export function assertCurrentCalendarEvent(state: WorldState, event: CalendarEvent): void {
+export function assertCurrentCalendarEvent(state: WorldState, event: CalendarEvent, presentSince?: StoryMoment): void {
   if (event.type !== "calendar_milestone") return;
   if (event.milestone === "doduo_onset") {
     const date = (event.occurred_at ?? getStoryMoment(state)).date;
@@ -55,19 +86,39 @@ export function assertCurrentCalendarEvent(state: WorldState, event: CalendarEve
       throw new InvalidCalendarEvent("New D0 must fall between lunar 2/16 and 2/25");
     }
   }
-  if (event.milestone === "observation_inspected" && state.location !== "observation_ward") {
-    throw new InvalidCalendarEvent("Ward inspection requires the player to be present");
+  if (event.milestone === "observation_inspected") {
+    if (!isTempleRearHall(state.location, state.scene.location_label)) throw new InvalidCalendarEvent("Ward inspection requires the player to be present");
+    const now = getStoryMoment(state);
+    const calendar = calendarFor(state);
+    const completing = event.inspection_result && unresolvedWardInspection(calendar);
+    const occurred = event.occurred_at ?? completing ?? now;
+    if (compareStoryDates(occurred.date, now.date) !== 0 || compareStoryMoments(occurred, firstWardMorning) < 0 ||
+        (!completing && compareStoryMoments(occurred, presentSince ?? now) < 0) ||
+        occurred.minute_of_day < firstWardMorning.minute_of_day || occurred.minute_of_day >= 12 * 60) {
+      throw new InvalidCalendarEvent("Ward inspection must take place in the morning");
+    }
+    if (compareStoryMoments(occurred, firstTransferMorning) < 0 && event.inspection_result && event.inspection_result !== "fever_only") {
+      throw new InvalidCalendarEvent("The first two morning inspections find fever without a rash");
+    }
+    if (compareStoryMoments(occurred, firstTransferMorning) >= 0 && !event.inspection_result) {
+      throw new InvalidCalendarEvent("Record the ward inspection result actually observed this morning");
+    }
+  } else if (event.inspection_result !== undefined) {
+    throw new InvalidCalendarEvent("An inspection result requires a ward inspection");
   }
 }
 
 export function shelterTransferWindowOpen(state: WorldState): boolean {
-  return compareStoryMoments(getStoryMoment(state), feb(13, 6)) >= 0;
+  const { clock, milestones, inspection_result } = calendarFor(state);
+  const inspected = milestones.observation_inspected;
+  return isTempleRearHall(state.location, state.scene.location_label) && !!inspected && inspection_result === "rash" &&
+    compareStoryMoments(inspected, firstTransferMorning) >= 0 && compareStoryDates(inspected.date, clock.date) === 0;
 }
 
 // Earliest default dates are advisory. Confirmed events may move within causal bounds in the current playthrough.
 const schedule: Partial<Record<CalendarMilestone, Schedule>> = {
   player_first_sleep: { fixed: feb(10, 20) },
-  observation_inspected: { fixed: feb(12, 6) },
+  observation_inspected: { fixed: firstWardMorning },
   gu_fu_arranged: { fixed: feb(11, 7) },
   pianpian_old_clothes_obtained: { fixed: feb(11, 8) },
   laolintou_gate_dispute: { fixed: feb(11, 9) },
@@ -198,11 +249,11 @@ function verifyInquiry(state: WorldState, calendar: CalendarState, event: Extrac
 }
 
 function defaultDate(state: WorldState, calendar: CalendarState, key: CalendarMilestone): StoryMoment | null {
+  if (key === "observation_inspected") return nextWardInspection(state, calendar);
   const item = schedule[key];
   if (!allowsMilestone(state, calendar, key) || !item || calendar.milestones[key] || (planEvents.has(key) && planPaused(calendar)) ||
       item.requires?.some((required) => !calendar.milestones[required])) return null;
   if (key === "pianpian_illness_reported" && !illnessEstablished(state, calendar)) return null;
-  if (key === "observation_inspected" && state.location !== "observation_ward") return null;
   if (key === "courtyard_crack_blocked" && calendar.wall.site !== "courtyard") return null;
   const start = calendar.milestones.doduo_onset;
   if (item.offset && !start) return null;
@@ -261,36 +312,50 @@ export function isMainResidenceWall(state: WorldState): boolean {
 
 const labels: Record<StoryLocation, string> = {
   yongding_gate: "永定门外", road: "永定门外的路上", reception_shelter: "永定门外收容场院",
-  observation_ward: "痘神庙东偏院", pox_temple: "痘神庙", pox_temple_laundry: "痘神庙晾衣处",
+  observation_ward: "痘神庙后殿", pox_temple: "痘神庙前殿", pox_temple_laundry: "痘神庙后殿",
   huode_temple: "花市火德观", lumberyard: "木料行后场", city_street: "城内街面", clothing_shop: "衣饰铺",
   theater: "戏院", prince_residence: "多铎主府", prince_residence_doorway: "多铎主府门边",
   prince_residence_grooming: "多铎主府梳妆处", courtyard: "偏院门边", courtyard_outer_wall: "偏院门外",
   outside_beijing: "北京城外",
 };
+// Older events omitted labels. Replay them verbatim for archive snapshot verification.
+// New proposals persist the canonical temple label at approval time.
+const legacyTempleLabels: Partial<Record<StoryLocation, string>> = {
+  observation_ward: "痘神庙东偏院", pox_temple: "痘神庙", pox_temple_laundry: "痘神庙晾衣处",
+};
+export function templeMoveLabel(location: StoryLocation, label?: string): string | undefined {
+  if (location === "pox_temple" && (!label || label === "痘神庙" || label === "痘神庙大殿")) return labels.pox_temple;
+  if (isTempleRearHall(location, label) && (label === undefined ||
+      ["痘神庙墙边", "痘神庙东偏院", "痘神庙东偏院观察院", "痘神庙晾衣处"].includes(label))) return labels.observation_ward;
+  return label;
+}
 const outside = new Set<StoryLocation>(["yongding_gate", "road", "reception_shelter", "outside_beijing"]);
 const residence = new Set<StoryLocation>(["prince_residence", "prince_residence_doorway", "prince_residence_grooming"]);
 const publicStops = new Set<StoryLocation>([
-  "city_street", "pox_temple", "pox_temple_laundry", "huode_temple", "lumberyard", "clothing_shop", "theater", "courtyard_outer_wall",
+  "city_street", "pox_temple", "observation_ward", "pox_temple_laundry", "huode_temple", "lumberyard", "clothing_shop", "theater", "courtyard_outer_wall",
 ]);
 
 function move(state: WorldState, calendar: CalendarState, event: Extract<CalendarEvent, {type: "scene_moved"}>): WorldState {
   const { location, method } = event;
   const from = state.location;
   const enter = method === "city_admitted" || method === "observation_transfer" || method === "sick_entry" || method === "recovered_entry";
-  const label = event.location_label ?? labels[location];
+  const label = event.location_label ?? legacyTempleLabels[location] ?? labels[location];
   if (location === from && label === state.scene.location_label) throw new InvalidCalendarEvent("Scene must change");
   if (enter) {
     const expected = method === "observation_transfer" ? "observation_ward" : method === "sick_entry" ? "lumberyard" : "city_street";
-    if (!outside.has(from) || location !== expected || (method === "observation_transfer" && from !== "yongding_gate")) {
+    const wardRelease = isTempleRearHall(from, state.scene.location_label) && (method === "city_admitted" || method === "recovered_entry") &&
+      calendar.inspection_result === "recovered" && !!calendar.milestones.observation_inspected &&
+      compareStoryDates(calendar.milestones.observation_inspected.date, calendar.clock.date) === 0;
+    if ((!outside.has(from) && !wardRelease) || location !== expected || (method === "observation_transfer" && from !== "yongding_gate")) {
       throw new InvalidCalendarEvent("Invalid city entry");
     }
-    if (!calendar.first_entry && method === "recovered_entry" && calendar.milestones.doduo_onset) {
+    if (!wardRelease && !calendar.first_entry && method === "recovered_entry" && calendar.milestones.doduo_onset) {
       const sinceOnset = compareStoryDates(calendar.clock.date, calendar.milestones.doduo_onset.date);
       if (sinceOnset < 0 || sinceOnset > 7) throw new InvalidCalendarEvent("Recovered first entry outside D0 to D+7");
     }
     if (!calendar.first_entry) calendar = { ...calendar, first_entry: { occurred_at: calendar.clock, method } };
   } else if (method === "shelter_transfer") {
-    if (from !== "observation_ward" || location !== "reception_shelter" || !calendar.milestones.observation_inspected) {
+    if (!isTempleRearHall(from, state.scene.location_label) || location !== "reception_shelter" || !calendar.milestones.observation_inspected) {
       throw new InvalidCalendarEvent("Transfer requires the actual ward inspection");
     }
   } else if (method === "residence_authorized" || method === "residence_disguise") {
@@ -307,6 +372,10 @@ function move(state: WorldState, calendar: CalendarState, event: Extract<Calenda
   }
   const disguise = method === "residence_disguise" ||
     (calendar.disguised_residence_visit && residence.has(from) && residence.has(location));
+  if (isTempleRearHall(from, state.scene.location_label) && !isTempleRearHall(location, label) && calendar.inspection_result) {
+    calendar = { ...calendar };
+    calendar.inspection_result = null;
+  }
   return {
     ...state, calendar: { ...calendar, disguised_residence_visit: disguise, recognized_pianpian: hasRecognizedPianpian(state) },
     location, gate_queue: false, identity_known: false, visibility: "offstage",
@@ -317,8 +386,13 @@ function move(state: WorldState, calendar: CalendarState, event: Extract<Calenda
 
 function recordMilestone(state: WorldState, calendar: CalendarState, event: Extract<CalendarEvent, {type: "calendar_milestone"}>): WorldState {
   const { milestone, basis, statement } = event;
-  const occurred = event.occurred_at ?? calendar.clock;
-  if (calendar.milestones[milestone] || compareStoryMoments(occurred, calendar.clock) > 0 ||
+  const previous = calendar.milestones[milestone];
+  const missingFinding = milestone === "observation_inspected" && event.inspection_result ? unresolvedWardInspection(calendar) : undefined;
+  const occurred = event.occurred_at ?? missingFinding ?? calendar.clock;
+  // A new day's check advances the milestone. Completing a legacy check keeps its original clock.
+  const duplicate = previous && (milestone !== "observation_inspected" || compareStoryDates(occurred.date, previous.date) <= 0);
+  if ((duplicate && !(missingFinding && compareStoryMoments(occurred, missingFinding) === 0)) ||
+      compareStoryMoments(occurred, calendar.clock) > 0 ||
       (basis && milestone !== "doduo_onset")) throw new InvalidCalendarEvent("Unexpected calendar event timing");
   const item = schedule[milestone];
   const requirements = milestone === "doduo_onset" && basis === "independent_onset" ? [] : item?.requires ?? [];
@@ -376,9 +450,13 @@ function recordMilestone(state: WorldState, calendar: CalendarState, event: Extr
     if (wall.site !== "courtyard") throw new InvalidCalendarEvent("No courtyard crack to block");
     wall = { ...wall, site: "blocked_courtyard" };
   }
-  return { ...state, calendar: { ...calendar, wall, milestones: { ...calendar.milestones, [milestone]: occurred },
-    ...(statement && calendar.inquiry ? { inquiry: { ...calendar.inquiry, statement } } : {}),
-  } };
+  const updated = { ...calendar, wall, milestones: { ...calendar.milestones, [milestone]: occurred } };
+  if (milestone === "observation_inspected") {
+    if (event.inspection_result) updated.inspection_result = event.inspection_result;
+    else delete updated.inspection_result;
+  }
+  if (statement && calendar.inquiry) updated.inquiry = { ...calendar.inquiry, statement };
+  return { ...state, calendar: updated };
 }
 
 function transferSachet(state: WorldState, calendar: CalendarState, event: Extract<CalendarEvent, {type: "sachet_transfer"}>): WorldState {
@@ -440,6 +518,7 @@ export function calendarNarrativeContext(state: WorldState) {
   const calendar = calendarFor(state);
   return {
     clock: calendar.clock, established: calendar.milestones, default_candidates: calendarDue(state),
+    ...(calendar.inspection_result ? { inspection_result: calendar.inspection_result } : {}),
     next_default_candidate: nextCalendarDeadline(state), first_entry: calendar.first_entry,
     ...(calendar.milestones.doduo_onset ? {} : { doduo_onset_window: { earliest: firstDoduoOnset.date, latest: defaultDoduoOnset.date } }),
     wall: calendar.wall, sachet: calendar.sachet, disguised_residence_visit: calendar.disguised_residence_visit,

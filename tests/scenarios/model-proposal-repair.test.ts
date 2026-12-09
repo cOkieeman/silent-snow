@@ -274,12 +274,12 @@ it("keeps an ordinary beat moving when the table falsely refers to a question ab
 });
 
 it.each([
-  ["last_dialogue", "别急，一个个来。姓名，年岁。"],
-  ["guard", "报名字，哪里来的，进京做什么。"],
-])("copies unpunctuated dialogue for a %s reference without a retry", async (question_from, text) => {
+  "别急，一个个来。姓名，年岁。",
+  "报名字，哪里来的，进京做什么。",
+])("copies unpunctuated dialogue for a last_dialogue reference without a retry: %s", async text => {
   const blocks = [{ kind: "dialogue", speaker: "guard", text }];
   const run = await open([{ blocks }, {
-    events: [{ type: "story_time_advanced", minutes: 3 }], response_point: { ...questionReference, question_from },
+    events: [{ type: "story_time_advanced", minutes: 3 }], response_point: questionReference,
   }]);
   const turnId = await run.start("我往官差那里走。");
   expect(await run.terminal(turnId)).toMatchObject({ phase: "committed", error: null });
@@ -290,6 +290,18 @@ it.each([
   const ledger = await run.sqlite.query<{ type: string }>(
     "SELECT json_extract(payload, '$.event.type') AS type FROM xl_events WHERE json_extract(payload, '$.turn_id') = ? ORDER BY rowid", [turnId]);
   expect(ledger).toEqual([{ type: "story_time_advanced" }, { type: "response_point_set" }]);
+});
+
+it("repairs a speaker ID used as question_from on an ordinary turn without rewriting the dialogue", async () => {
+  const blocks = [{ kind: "dialogue", speaker: "guard", text: "报名字，哪里来的，进京做什么。" }];
+  const run = await open([{ blocks }, { events: [], response_point: { ...questionReference, question_from: "guard" } },
+    { events: [], response_point: questionReference }]);
+  const turn = await run.terminal(await run.start("我往官差那里走。"));
+  expect(turn.phase).toBe("committed");
+  expect(turn.response_point).toEqual({ type: "npc_question_pending", question: blocks[0]!.text, asker_display_name: "守卫" });
+  expect(run.prompts).toHaveLength(3);
+  expect(run.prompts[2]!.system).toBe(run.prompts[1]!.system);
+  expect(expectPromptRepair(run.prompts[1]!.user, run.prompts[2]!.user)).toContain("last_dialogue");
 });
 
 it("rejects fields smuggled into an unresolved question reference even on an ordinary turn", async () => {
@@ -316,13 +328,13 @@ it("uses a numbered observation ward event and keeps a natural weather tail with
   const line = "京里可有落脚的地方？";
   const tail = "门帘底下刮进几星碎雪，灯焰微微一偏。";
   const blocks = [
-    { kind: "narration", text: "到了痘神庙东偏院，值守的看院人把你领到通铺边。" },
+    { kind: "narration", text: "到了痘神庙后殿，值守的看院人把你领到通铺边。" },
     { kind: "dialogue", text: line },
     { kind: "narration", text: tail },
   ];
   const run = await open([{ blocks }, ({ user }: { user: string }) => {
     const context = JSON.parse(user) as { event_choices: { choice: number; meaning: string }[] };
-    const option = context.event_choices.find(choice => /转送.*东偏院/u.test(choice.meaning));
+    const option = context.event_choices.find(choice => /转送.*后殿/u.test(choice.meaning));
     expect(option).toBeDefined();
     return { events: [{ choice: option!.choice }], response_point: questionReference };
   }]);
@@ -330,7 +342,7 @@ it("uses a numbered observation ward event and keeps a natural weather tail with
   expect(await run.terminal(turnId)).toMatchObject({ phase: "committed", error: null });
   expect(run.prompts).toHaveLength(2);
   const state = await run.game.getPlayerState(run.cid);
-  expect(state.scene_meta.location_label).toBe("痘神庙东偏院");
+  expect(state.scene_meta.location_label).toBe("痘神庙后殿");
   expect(state.response_point).toEqual({ type: "npc_question_pending", question: line });
   expect(state.latest_blocks.at(-1)?.text).toBe(tail);
 });
@@ -380,7 +392,7 @@ it("commits ward intake after a cart journey and attributed dialogue", async () 
   const draft = {
     blocks: [
       { kind: "narration", text: "板车载着你进了城。街面蒙着一层灰雪，几间小店才卸下门板。风从窄巷里灌过来。" },
-      { kind: "narration", text: "到了痘神庙东偏院，门槛上还积着薄雪，木轮这才停稳。屋檐低低的。柴垛上压着几块碎砖。窗纸透出一点灯光。" },
+      { kind: "narration", text: "到了痘神庙后殿，门槛上还积着薄雪，木轮这才停稳。屋檐低低的。柴垛上压着几块碎砖。窗纸透出一点灯光。" },
       { kind: "narration", text: "一个系旧围裙的看院人走到你跟前。" },
       { kind: "dialogue", text: line },
     ],
@@ -392,7 +404,7 @@ it("commits ward intake after a cart journey and attributed dialogue", async () 
   const turnId = await run.start("我愿上板车，跟车夫去观察院。");
   expect(await run.terminal(turnId)).toMatchObject({ phase: "committed", error: null });
   const { scene_meta, response_point, latest_blocks } = await run.game.getPlayerState(run.cid);
-  expect(scene_meta.location_label).toBe("痘神庙东偏院");
+  expect(scene_meta.location_label).toBe("痘神庙后殿");
   expect(response_point).toEqual({ type: "npc_question_pending", question: line });
   expect(latest_blocks.at(-1)).toMatchObject({ kind: "dialogue", text: line });
   expect(latest_blocks.at(-1)).not.toHaveProperty("speaker");

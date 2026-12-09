@@ -5,7 +5,7 @@ import path from 'node:path';
 /**
  * Non-destructive Writer Hot-Reload Story Overlay + 0.1s Anchor & Truncation Validator.
  *
- * Official `哀鸿·雪落无声_v20.0` remains 100% READ-ONLY at all times.
+ * Official `哀鸿·雪落无声_v23.3` remains 100% READ-ONLY at all times.
  * Overridden Markdown files come either from a user-chosen local folder (PC/Dev)
  * or imported file contents stored in `dataDir/story-override.json` (all platforms).
  */
@@ -145,15 +145,14 @@ export function createOverlayStoryLoader(officialRoot, getConfig, defaultWorldbo
         }
       }
     }
-    const officialPath = resolveDiskFileWithPrefixFallback(officialRoot, cleanRel);
     if (
       cleanRel === WORLDBOOK_FILE &&
-      !fs.existsSync(officialPath) &&
       defaultWorldbookPath &&
       fs.existsSync(defaultWorldbookPath)
     ) {
       return { kind: 'disk', fullPath: defaultWorldbookPath };
     }
+    const officialPath = resolveDiskFileWithPrefixFallback(officialRoot, cleanRel);
     return { kind: 'disk', fullPath: officialPath };
   };
 

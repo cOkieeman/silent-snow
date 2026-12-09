@@ -75,7 +75,7 @@ export function WriterWorkbenchPanel({ session }: WriterWorkbenchPanelProps) {
   const [sbTightened, setSbTightened] = useState(false);
   const [sbLeftEstate, setSbLeftEstate] = useState(false);
   const [sbPremise, setSbPremise] = useState(
-    '你与林翩翩在痘神庙墙边重逢，旧忆已回笼，眼下正谈及往后去向。'
+    '你与林翩翩在痘神庙后殿衣架旁重逢，旧忆已回笼，眼下正谈及往后去向。'
   );
 
   const refreshStatus = useCallback(async () => {
@@ -439,7 +439,7 @@ export function WriterWorkbenchPanel({ session }: WriterWorkbenchPanelProps) {
         <div className="mac-group" style={{ padding: 14, display: 'flex', flexDirection: 'column', gap: 12 }}>
           <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
             <strong style={{ fontSize: 13.5 }}>
-              {status?.active ? '当前状态：自定义修改生效中' : '当前状态：官方原稿 v22.8'}
+              {status?.active ? '当前状态：自定义修改生效中' : '当前状态：官方原稿 v23.3'}
             </strong>
             <span className="mac-row-desc">
               改完测试满意后，把整套剧本文件（00 主持 + 01 人物 + 03 尾部强提醒 + 04 原文世界书）导出发给程序即可直接封进正式版。

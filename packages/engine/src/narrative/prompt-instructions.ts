@@ -90,7 +90,7 @@ export function buildExtractorInstructions(ctx: StoryContext, preset: ReturnType
   }
   if (state.location !== "yongding_gate" || state.calendar?.milestones.doduo_onset) lines.push(calendar);
   if (state.calendar?.inquiry || (atEstate && state.calendar?.milestones.doduo_onset)) lines.push(investigation);
-  if (atEstate || state.location === "observation_ward" || (state.location === "city_street" && state.calendar?.wall.discovered_at)) lines.push(wall);
+  if (atEstate || (state.location === "city_street" && state.calendar?.wall.discovered_at)) lines.push(wall);
   if (type === "player_action" || state.visibility === "face_to_face" || preset.scene_contacts.some(event => event.mode === "face_to_face")) lines.push(expression);
   if (hasIllustrations) lines.push(presentation);
   if (atEstate || state.ending) lines.push(endingEvidenceInstructions);

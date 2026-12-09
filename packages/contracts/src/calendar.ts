@@ -57,9 +57,12 @@ const VerifiedInquirySchema = z.strictObject({
   }).optional(),
   statement: InquiryFactSchema.optional(),
 });
+const WardInspectionResultSchema = z.enum(["fever_only", "rash", "recovered"]);
 export const CalendarStateSchema = z.strictObject({
   clock: StoryMomentSchema,
   milestones: z.record(CalendarMilestoneSchema, StoryMomentSchema),
+  // Absent on legacy inspections, null when the patient has already left this stay.
+  inspection_result: WardInspectionResultSchema.nullable().optional(),
   wall: z.strictObject({
     site: z.enum(["main_residence", "courtyard", "blocked_courtyard"]),
     discovered_at: StoryMomentSchema.nullable(),
@@ -74,6 +77,7 @@ export const CalendarStateSchema = z.strictObject({
 const MilestoneEventSchema = z.strictObject({
   type: z.literal("calendar_milestone"), milestone: CalendarMilestoneSchema,
   occurred_at: StoryMomentSchema.optional(), basis: z.literal("independent_onset").optional(),
+  inspection_result: WardInspectionResultSchema.optional(),
   statement: InquiryFactSchema.optional(),
 });
 const InquiryVerifiedSchema = z.strictObject({ type: z.literal("inquiry_verified"), basis: InquiryBasisSchema });

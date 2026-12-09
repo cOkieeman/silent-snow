@@ -347,8 +347,22 @@ describe("S02–S03 narrative and presentation", () => {
     expect((await runtime.getPlayerState(initial.campaign_id)).state_version).toBe(initial.state_version);
   });
 
+  it.each([
+    "00_开团与主持手册.md", "01_人物.md", "03_编剧补充规则.md", "04_原文世界书.json",
+    "source_refs", "event_choices", "fast_forward_limit_minutes", "departure_evidence",
+    "reconciliation_spoken", "pianpian_expression", "context_mode", "est_total_tokens", "inspection_result",
+  ])("keeps private source names and prompt fields out of OOC replies (%s)", async marker => {
+    const reply: NarrativeProposal = { ...outcome(""), blocks: [{ kind: "ooc_answer", text: "请参阅 " + marker }] };
+    const { runtime, initial } = await boot(fixed(reply), court.initial_state);
+    const ask = await submit(runtime, initial, { command_type: "ooc_question", payload: { text: "这条规则怎么用？" } });
+    const turn = await waitTurn(runtime, initial.campaign_id, ask.turn_id!, t => t.phase === "failed" || t.phase === "committed");
+    expect(turn.error?.code).toBe("INVALID_PROPOSAL");
+    expect(turn.candidates).toHaveLength(0);
+    expect(JSON.stringify([turn, await runtime.getPlayerState(initial.campaign_id)])).not.toContain(marker);
+  });
+
   it("answers out of character without advancing time, granting knowledge, or clearing the pending question", async () => {
-    const reply = { ...outcome("场外答疑：判定用 d20。"), blocks: [{ kind: "ooc_answer", text: "场外答疑：判定用 d20。" }] } satisfies NarrativeProposal;
+    const reply = { ...outcome(""), blocks: [{ kind: "ooc_answer", text: "人物遇到风险时，按规则用 d20 判定。" }] } satisfies NarrativeProposal;
     const { runtime, initial } = await boot(fixed(court.proposals[0]!, reply), court.initial_state);
     const action = await submit(runtime, initial, { command_type: "player_action", payload: { text: "我可以替你问清车马。" } });
     await waitTurn(runtime, initial.campaign_id, action.turn_id!, ({ phase }) => phase === "committed");

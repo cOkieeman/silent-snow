@@ -71,11 +71,11 @@ export function resolveFallbackBgId(locationLabel: string): string {
   if (/火德观/.test(locationLabel)) {
     return 'bg_huode_temple';
   }
-  if (/痘神庙|晾衣/.test(locationLabel)) {
-    return 'bg_pox_temple';
-  }
-  if (/观察院|东偏院|收容|客栈|木料行|歇脚|住处/.test(locationLabel)) {
+  if (/后殿|观察院|东偏院|收容|客栈|木料行|歇脚|住处/.test(locationLabel)) {
     return 'bg_observation_ward';
+  }
+  if (/痘神庙|前殿|晾衣/.test(locationLabel)) {
+    return 'bg_pox_temple';
   }
   if (/王府|主府|花朝|夜宴/.test(locationLabel)) {
     return 'bg_prince_residence';
@@ -95,7 +95,7 @@ export function resolveFallbackBgId(locationLabel: string): string {
 function getSnowIntensity(scene: SceneMeta): 'none' | 'light' | 'snowing' {
   const loc = scene.location_label || '';
   const isIndoor =
-    /门边|东偏院|梳妆|衣饰铺|戏院|后场|主府|里屋|屋内|屋里|室内|卧房|书房|厢房|厅堂|客舍|茶楼|酒楼|阁楼|禅房/.test(loc) &&
+    /门边|前殿|后殿|东偏院|观察院|梳妆|衣饰铺|戏院|后场|主府|里屋|屋内|屋里|室内|卧房|书房|厢房|厅堂|客舍|茶楼|酒楼|阁楼|禅房/.test(loc) &&
     !/门外|窗外|墙外|外墙|路上|城外|场院|院外|屋顶/.test(loc);
   if (isIndoor) return 'none';
   if (/二月十三|二月十四|二月十五/.test(scene.lunar_date || '')) return 'snowing';

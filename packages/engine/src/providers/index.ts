@@ -254,8 +254,8 @@ export function createModelService(http: HttpTransport, secrets: SecretStore, de
       headers["x-api-key"] = key;
       headers["anthropic-version"] = "2023-06-01";
       url = route(base_url, "messages", "v1");
-      // M4 always thinks. Its default effort is max and can spend the entire output budget before producing JSON.
-      const tuneEffort = format === "json" && /^minimax-m4$/i.test(model) &&
+      // Connection probes have no generation role. M4 can exhaust their short budget on reasoning alone.
+      const tuneEffort = (format === "json" || role === undefined) && /^minimax-m4$/i.test(model) &&
         miniMaxAnthropicHosts.has(new URL(base_url).hostname);
       body = { model, system, messages: [{ role: "user", content: user }],
         ...(tuneEffort ? { output_config: { effort: "low" } } : {}) };

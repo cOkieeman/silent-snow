@@ -272,18 +272,21 @@ describe("BYOK requests over the injected local transport", () => {
   it.each([
     ["anthropic", "https://api.minimaxi.com/anthropic/v1", "MiniMax-M4", true],
     ["anthropic", "https://api.minimax.cn/anthropic/v1", "MiniMax-M4", true],
+    ["anthropic", "https://api.minimax.io/anthropic/v1", "MiniMax-M4", true],
     ["anthropic", "https://api.minimax.io/anthropic/v1", "claude-example", false],
     ["anthropic", "https://example.test", "MiniMax-M4", false],
     ["openai_compatible", "https://api.minimaxi.com/v1", "MiniMax-M4", false],
   ] as const)("scopes M4 effort to native Anthropic model calls (%s, %s, %s)", async (provider, base_url, model, tuned) => {
     const http = transport(envelopes[provider]("OK"));
     const service = createModelService(http, secretStore());
-    const settings = await service.save({ ...config(provider), base_url, model }, null);
-    await service.test(settings);
+    const settings = await service.save({ ...config(provider), base_url, model, extractor_model: model }, null);
+    expect(await service.test(settings)).toEqual({ ok: true });
+    expect(http.request).toHaveBeenCalledTimes(1);
     await service.generate(settings, "正文", "玩家输入", undefined, "json", "writer");
     await service.generate(settings, "提取", "正文", undefined, "json", "extractor");
     const [probe, ...storyCalls] = http.request.mock.calls.map(([req]) => JSON.parse(req.body!));
-    expect(probe.output_config).toBeUndefined();
+    expect(probe.max_tokens).toBe(256);
+    expect(probe.output_config).toEqual(tuned ? { effort: "low" } : undefined);
     for (const storyCall of storyCalls) {
       expect(storyCall.output_config).toEqual(tuned ? { effort: "low" } : undefined);
       expect(storyCall.max_tokens).toBe(8192);
@@ -459,6 +462,7 @@ describe("BYOK requests over the injected local transport", () => {
 
   it("reports the effective default and persists explicit timeouts over SQLite reopen", async () => {
     const sqlite = await createSqliteSandbox();
+    const clock = vi.spyOn(performance, "now").mockReturnValue(0);
     try {
       const http = transport(envelopes.openai_compatible("OK"));
       const shared = { http, secrets:secretStore(), storySource };
@@ -483,7 +487,10 @@ describe("BYOK requests over the injected local transport", () => {
       const provider = createModelService(http,shared.secrets);
       await provider.generate(saved,"JSON","故事",undefined,"json");
       expect(http.request.mock.calls.map(([request]) => request.timeoutMs)).toEqual([90_000,15_000,75_000,75_000]);
-    } finally { await sqlite.dispose(); }
+    } finally {
+      clock.mockRestore();
+      await sqlite.dispose();
+    }
   });
 
   it.each([14,180.1,181,"60"])("rejects invalid timeout %s before contacting a provider", async timeout_seconds => {
@@ -763,6 +770,19 @@ describe("model proposal parsing", () => {
     expect(summary).toBe("$.events[3].[field]=custom");
     const result = () => validateProposal({...sourced,blocks:[{kind:"narration",text:"secret",super_secret_key:"private"}]},ctx);
     expect(result).toThrow(expect.objectContaining({message:"INVALID_PROPOSAL", internalReason: "proposal unexpected fields: $.blocks[0]=unrecognized_keys"}));
+  });
+  it("reports known usage and budget paths while masking unrecognized telemetry keys and values", () => {
+    const paths = [
+      ["usage", "prompt_tokens"], ["usage", "prompt_tokens_details", "cached_tokens"],
+      ["usage", "input_tokens"], ["usage", "output_tokens"], ["usage", "completion_tokens"],
+      ["usage", "cache_read_input_tokens"], ["usage", "cache_creation_input_tokens"],
+      ["usageMetadata", "promptTokenCount"], ["usageMetadata", "candidatesTokenCount"],
+      ["usageMetadata", "cachedContentTokenCount"], ["max_completion_tokens"], ["max_tokens"],
+    ];
+    for (const path of paths) {
+      const summary = summarizeZodIssues([{ code: "custom", path: [...path, "untrusted-key"], message: "private value" }]);
+      expect(summary).toBe("$." + path.join(".") + ".[field]=custom");
+    }
   });
   it("preserves distinct reasons for speaker ownership and hidden identity", () => {
     const base = { ...sourced, decision:undefined };

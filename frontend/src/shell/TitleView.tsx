@@ -232,7 +232,7 @@ export function TitleView({ session, active = true }: TitleViewProps) {
 
       {/* Discreet bottom-right authorial seal mark */}
       <div className="title-cover-colophon" aria-hidden="true">
-        <span>卷二十二</span>
+        <span>卷二十三</span>
         <span className="cinnabar-seal-mark" style={{ width: 25, height: 25, fontSize: 9.5 }}>
           <span>哀</span>
           <span>鸿</span>

@@ -4,7 +4,8 @@ import { CalendarMilestoneSchema, NarrativeProposalSchema, PublicNpcRoleSchema }
 import type { NarrativeProposal, StoryContext, WorldEvent, WorldState } from "@xueluo/contracts/internal";
 import { canEavesdrop, GATE_RULE, usefulOrdinaryRoll } from "./rules.js";
 import { reduceEvent } from "./reducer.js";
-import { assertCurrentCalendarEvent, calendarFor, calendarHas, getStoryMoment, hasRecognizedPianpian, InvalidCalendarEvent, MissingLegacyMilestonePrerequisite, shelterTransferWindowOpen } from "./calendar.js";
+import { assertCurrentCalendarEvent, calendarFor, calendarHas, getStoryMoment, hasRecognizedPianpian, InvalidCalendarEvent,
+  isTempleRearHall, MissingLegacyMilestonePrerequisite, shelterTransferWindowOpen, templeMoveLabel } from "./calendar.js";
 import { compareStoryDates, storyTimeMismatch } from "./story-clock.js";
 import { fastForwardBudget, maxPlayerActionMinutes, narratesPlayerSleep, playerSleepAuthorization } from "./fast-forward.js";
 import { checkFastForwardBoundary, narratedMinutes, writerWait } from "./fast-forward-boundary.js";
@@ -37,10 +38,15 @@ const internalTerms = [
   "shared_knowledge", "publicly_known", "previously_disclosed", "幕后人物记忆", "waited_minutes",
   "active_stage", "stage_expression_set", "prompt_trace", "raw_system", "raw_user", "repair_attempts",
   "suggested_actions", "language_repairs", "latin_words", "npc_knowledge_options", "minutes_until_next_dawn",
+  "source_refs", "event_choices", "fast_forward_limit_minutes", "departure_evidence", "reconciliation_spoken",
+  "pianpian_expression", "context_mode", "est_total_tokens", "inspection_result",
 ];
 export const pianpianName = /林翩翩|翩翩|林姑娘|林氏|林悔儿|pianpian/iu;
 const privateReflection = (note: string) => Array.from(note.replace(/[\p{P}\p{Z}\s]/gu, "")).length >= 5;
-const reservedPhrases = ["Reflection", "主持私记", "私用索引", "02_原作文本.md"];
+const reservedPhrases = [
+  "Reflection", "主持私记", "私用索引", "00_开团与主持手册.md", "01_人物.md", "02_原作文本.md",
+  "03_编剧补充规则.md", "04_原文世界书.json",
+];
 type PublicScope = "response_point" | "fact" | "decision";
 
 function rejectPrivate(scope?: PublicScope): never {
@@ -259,6 +265,7 @@ export function approveNarrative(context: StoryContext, raw: unknown, warn?: (re
   const events: WorldEvent[] = [];
   let next = state;
   let lastContact = state;
+  let presentSince = getStoryMoment(state);
   let elapsed = 0;
   let reachedChoice = false;
   for (const proposed of recordBeforeFarewell(proposal.events, state)) {
@@ -279,16 +286,22 @@ export function approveNarrative(context: StoryContext, raw: unknown, warn?: (re
         if (outsideAuthorization) throw new InvalidProposal("Time elapsed outside the authorized interval");
         break;
       }
-      case "scene_moved":
+      case "scene_moved": {
         if (!playerAction || decision?.succeeded === false) {
           throw new InvalidProposal("Scene change lacks an authorized action and result");
         }
         if (event.location_label !== undefined) assertVisible(event.location_label, context, "fact");
+        const label = templeMoveLabel(event.location, event.location_label);
+        if (label !== undefined && label !== event.location_label) event = { ...event, location_label: label };
+        if (event.method === "travel" && isTempleRearHall(next.location, next.scene.location_label) && isTempleRearHall(event.location, label) &&
+            label === "痘神庙后殿" && templeMoveLabel(next.location, next.scene.location_label) === label) continue;
+        presentSince = getStoryMoment(next);
         // This specific transfer still records an official inspection route.
         if (event.method === "shelter_transfer" && !shelterTransferWindowOpen(next)) {
           throw new InvalidProposal("Shelter transfer is before the scheduled morning");
         }
         break;
+      }
       case "scene_contact":
         if (event.mode !== "offstage" && event.mode !== next.visibility &&
             (decision?.succeeded === false || (!playerAction && !forward) || (next.location === "yongding_gate" && next.gate_queue) ||
@@ -313,6 +326,10 @@ export function approveNarrative(context: StoryContext, raw: unknown, warn?: (re
         }
         break;
       case "calendar_milestone":
+        if (event.milestone === "observation_inspected" && !event.inspection_result) {
+          const { date } = event.occurred_at ?? getStoryMoment(next);
+          if (date.month === 2 && (date.day === 11 || date.day === 12)) event = { ...event, inspection_result: "fever_only" };
+        }
         if (event.statement && !state.facts.includes(event.statement)) {
           throw new InvalidProposal("An alternative statement must first be established in the story");
         }
@@ -378,7 +395,7 @@ export function approveNarrative(context: StoryContext, raw: unknown, warn?: (re
           `Event is engine-owned or outside the current story scope (${event.type})`);
     }
     try {
-      if (event.type === "calendar_milestone") assertCurrentCalendarEvent(next, event);
+      if (event.type === "calendar_milestone") assertCurrentCalendarEvent(next, event, presentSince);
       next = reduceEvent(next, event);
     }
     catch (error) {
@@ -398,7 +415,7 @@ export function approveNarrative(context: StoryContext, raw: unknown, warn?: (re
   }
   // Closing a door does not retroactively reveal the identity of an anonymous contact.
   const publicIdentity = next.visibility === "offstage" ? lastContact : next;
-  if (next.location === "pox_temple" && !hasRecognizedPianpian(state)) {
+  if ((next.location === "pox_temple" || isTempleRearHall(next.location, next.scene.location_label)) && !hasRecognizedPianpian(state)) {
     const recognizedInProse = proposal.blocks.some(block => block.kind === "narration" &&
       block.text.split(/[。！？\n]/u).some(line =>
         /(?:认出了?|认得出|就是|^是)[^，。！？\n]{0,14}(?:林翩翩|翩翩)(?=[，、\s]|$)/u.test(line.trim()) &&

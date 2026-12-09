@@ -1,5 +1,5 @@
-// Paths are relative to the read-only v22.8 source root supplied by the platform.
-export const storyVersion = "v22.8" as const;
+// Paths are relative to the read-only v23.3 source root supplied by the platform.
+export const storyVersion = "v23.3" as const;
 export const manualPath = "00_开团与主持手册.md";
 export const charactersPath = "01_人物.md";
 export const originalPath = "02_原作文本.md";
@@ -9,11 +9,12 @@ export const legacyStoryReleases = {
   "v19.0": "4290b18ea5388a0f5a2d717261a136cd70ce16f9241ddf19c93b2fe7f32616b7",
   "v20.0": "516762253a4c8d81a4300522da0f3ec303c20a296184ba6de0446d9067a56ec6",
   "v22.0": "c16b174aa72b33f59a8adeaebc2ded6f91092b5453e6403a402257bb2536c93e",
+  "v22.8": "075dd581536f7d669858d469f2818b00253127bd72401a817510ee92800180ba",
 } as const;
 
 export const sourceInventory = [
-  { path: manualPath, size: 198046, sha256: "a7e4c1af284db12b93ae85a150ecfee5c7012a13d00004732bf9bb57dd012160" },
-  { path: charactersPath, size: 105178, sha256: "3f2173c899fafaa35f566702307426162dc6bb7553164cfcec617c821befba2e" },
+  { path: manualPath, size: 202996, sha256: "f9954351c329b6f2abb3111c21520070b345e58d56cc9acf121f760b6c5aebb3" },
+  { path: charactersPath, size: 112595, sha256: "297d25172ae2a408f5c00412e9c4feabc92ce5d1ce0566e7eb4be284a54c5887" },
   { path: originalPath, size: 7146449, sha256: "e14915d0e263ce80f50800ffbe81dd2e97daac95ba79760be9bcef5cb20b58e2" },
   { path: "CG/01.png", size: 2843206, sha256: "e482b8b2ced8ae3b9e44e53aac860ca62d2fd893b38d127d88f8b8b62c935c7d" },
   { path: "CG/02.png", size: 2824588, sha256: "b28c1b2616ffa667afd0d068b2082f90c5648eb51d5f170104f842d0eb66cfd3" },
@@ -29,8 +30,12 @@ export const ruleSources = {
   gateOpening: { path: manualPath, title: "第一段 队伍里", kind: "author_rule" },
   gateTutorial: { path: manualPath, title: "第三段 偷听教学", kind: "author_rule" },
   ordinaryRoll: { path: manualPath, title: "2.2 一颗骰子，两种结果", kind: "author_rule" },
+  templeInspection: { path: manualPath, anchor: "temple-night", kind: "author_rule" },
+  day12Fan: { path: manualPath, anchor: "fan-12", kind: "author_rule" },
+  npcEvidence: { path: manualPath, anchor: "npc-evidence", kind: "author_rule" },
   reflection: { path: charactersPath, anchor: "reflection", kind: "character_guidance" },
   reflectionRecognition: { path: charactersPath, anchor: "ref-r0", kind: "character_guidance" },
+  reflectionBeijing: { path: charactersPath, anchor: "ref-r05", kind: "character_guidance" },
   reflectionFarewell: { path: charactersPath, anchor: "ref-r7", kind: "character_guidance" },
   reflectionContinuity: { path: charactersPath, anchor: "ref-continuity", kind: "character_guidance" },
   reflectionReconcile: { path: charactersPath, anchor: "ref-reconcile", kind: "character_guidance" },

@@ -1,4 +1,5 @@
 import { canShowSuggestedAction } from "../domain/narrative.js";
+import { currentScene } from "../domain/calendar.js";
 import { PendingDecisionSchema, PlayerSnapshotSchema, TurnDetailSchema, RuntimeErrorSchema } from "@xueluo/contracts";
 import type { CommandType, PendingDecision, RuntimeErrorDto, PlayerSnapshot, TurnDetail } from "@xueluo/contracts";
 import type { WorldState } from "@xueluo/contracts/internal";
@@ -142,7 +143,7 @@ export async function snapshot(tx: StoryTransaction, campaign: CampaignRow, bran
   const { updated_at, ...publicCampaign } = campaign;
   return PlayerSnapshotSchema.parse({
     ...publicCampaign, branch_id: branch.branch_id, state_version: branch.state_version, turn_id: turnId,
-    turn_phase: turn?.phase ?? null, response_point: await readingResponse(tx, branch, branch.history, latest, response), scene_meta: branch.state.scene,
+    turn_phase: turn?.phase ?? null, response_point: await readingResponse(tx, branch, branch.history, latest, response), scene_meta: currentScene(branch.state),
     intro_pending: branch.state.intro_pending, specialty: branch.state.player_specialty,
     pending_decision: decision && turn?.phase !== "needs_character_setup" ? decisionView(decision) : null,
     ...(fate ? { pending_fate: fate } : {}),

@@ -442,7 +442,7 @@ export class FixtureReplayRuntime implements GameRuntimePort {
 
     const snapshot: PlayerSnapshot = {
       contract_version: '0.2.0',
-      story_version: 'v22.8',
+      story_version: 'v23.3',
       campaign_id: campaignId,
       branch_id: branchId,
       branch_label: '主线',
@@ -698,7 +698,7 @@ export class FixtureReplayRuntime implements GameRuntimePort {
     const camp = this.requireCampaign(campaignId);
     return {
       format_version: '0.2.0',
-      story_version: 'v22.8',
+      story_version: 'v23.3',
       exported_at: nowIso(),
       campaign_id: camp.campaignId,
       checksum_hint: `demo-${camp.sessionRevision}-${Object.keys(camp.branches).length}`,
@@ -759,7 +759,7 @@ export class FixtureReplayRuntime implements GameRuntimePort {
     const lines: string[] = [
       `# 哀鸿·雪落无声`,
       '',
-      `> 分支：${br.meta.label}｜故事版本：v22.8`,
+      `> 分支：${br.meta.label}｜故事版本：v23.3`,
       ''
     ];
     for (const b of br.blocks) {

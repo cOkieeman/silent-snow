@@ -2,7 +2,7 @@ import type { NarrativeProposal, StoryContext } from "@xueluo/contracts/internal
 import { PublicNpcRoleSchema } from "@xueluo/contracts/internal";
 import type { PromptSegment, PromptSegmentKind } from "../runtime/development-checkpoints.js";
 import { z } from "zod";
-import { calendarHas, getStoryMoment, hasRecognizedPianpian } from "../domain/calendar.js";
+import { calendarHas, describeStoryMoment, getStoryMoment, hasRecognizedPianpian } from "../domain/calendar.js";
 import { fastForwardBudget, maxPlayerActionMinutes, playerSleepAuthorization } from "../domain/fast-forward.js";
 import { narratedMinutes } from "../domain/fast-forward-boundary.js";
 import { involvesPianpian } from "../retrieval/story-guidance.js";
@@ -118,11 +118,16 @@ function establishedSummary(state: StoryContext["state"], includesPianpian: bool
   if (cal?.first_entry) {
     const entryLabel: Record<string, string> = {
       city_admitted: "经永定门查验直接入城",
-      observation_transfer: "经永定门转送痘神庙观察院",
+      observation_transfer: "经永定门转送痘神庙后殿留观",
       sick_entry: "病中由木料行后场入城",
       recovered_entry: "病愈后入城",
     };
     items.push(`入城经过：${entryLabel[cal.first_entry.method] ?? cal.first_entry.method}`);
+  }
+  if (cal?.milestones.observation_inspected) {
+    const date = describeStoryMoment(cal.milestones.observation_inspected).lunar_date;
+    const findings = { fever_only: "仍发热，未见红疹", rash: "见到红疹", recovered: "已退热，未见红疹" };
+    items.push(`${date}看院人已晨检${cal.inspection_result ? "，当时" + findings[cal.inspection_result] : ""}。`);
   }
   const remembered = calendarHas(state, "player_first_sleep");
   const recognized = hasRecognizedPianpian(state);

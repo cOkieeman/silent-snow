@@ -34,6 +34,24 @@ function event(milestone: CalendarMilestone): CalendarEvent {
 }
 
 describe("late calendar prompt focus", () => {
+  it("offers only feasible inspection findings, including a result missing from a legacy morning record", () => {
+    const ctx = context(1, 7, {});
+    const state = ctx.state;
+    state.location = "observation_ward";
+    state.scene.location_label = "痘神庙后殿";
+    state.calendar!.clock = storyMoment(2, 12, 7);
+    const options = () => (buildTurnPreset(ctx).calendar_events ?? [])
+      .filter(event => event.milestone === "observation_inspected").map(event => event.inspection_result);
+    expect(options()).toEqual(["fever_only"]);
+    state.calendar!.clock = storyMoment(2, 13, 14);
+    expect(options()).toEqual([]);
+    state.calendar!.milestones.observation_inspected = storyMoment(2, 13, 7);
+    expect(options()).toEqual(["fever_only", "rash", "recovered"]);
+    state.calendar!.inspection_result = "rash";
+    expect(options()).toEqual([]);
+    expect(buildTurnPreset(ctx).scene_moves).toContainEqual({ type: "scene_moved", method: "shelter_transfer", location: "reception_shelter" });
+  });
+
   it.each([15, 16, 25, 26])("offers the actual-onset event before its default date only within the new window (%i)", day => {
     const candidate = context(1, 9, { pianpian_original_action_completed: storyMoment(2, 15, 21) });
     candidate.state.calendar!.clock = storyMoment(2, day, 23);

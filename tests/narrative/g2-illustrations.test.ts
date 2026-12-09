@@ -30,7 +30,7 @@ const outside = at("outside_beijing", 27);
 const escaped: WorldState = { ...outside, visibility: "offstage", ending: { ...endingFor(outside), left_estate: true, departed_via: "gate",
   together: true, zhiyou_alive: true, health: "risk_resolved", outcome: "HE", phase: "afterword" } };
 const samples: Record<IllustrationId, { state: WorldState; text: string; evidence: string; blocked: WorldState }> = {
-  cg01: { state: at("pox_temple", 12), text: "她把青布衫叠在臂上。隔着矮砖，她的眼睛正迎上你的。",
+  cg01: { state: at("observation_ward", 11), text: "她把青布衫叠在臂上。衣架上的布摆了一下，她的眼睛正迎上你的。",
     evidence: "她拾衣时和知宥互相看见。", blocked: at("pox_temple", 18) },
   cg02: { state: at("observation_ward", 11), text: "供案前一袭衣裾拖在地上。你在远处，只见那人朝佛俯身时背脊缓缓弯下。",
     evidence: "隔着殿望见她在神像前跪拜的背影。", blocked: at("courtyard", 11) },
@@ -151,19 +151,19 @@ describe("seven formal illustrations", () => {
       expect((await runtime.getPlayerState(start.campaign_id)).seen_cg_asset_ids).toContain(cg!.asset_id);
     } finally { await db.dispose(); }
   });
-  it("approves the observed laundry encounter on the arrival turn after real movement and contact events", async () => {
+  it("approves the rear-hall laundry encounter without a separate scene move", async () => {
     const db = await createSqliteSandbox();
     try {
       const startState: WorldState = { ...at("observation_ward",11),visibility:"offstage",identity_known:false };
       const text = samples.cg01.text;
       const narrator = createFixedNarrator(() => ({
-        blocks:[{kind:"narration",text:"你走到痘神庙的晾衣处。"+text}],events:[{type:"scene_moved",location:"pox_temple_laundry",method:"travel"},
-          {type:"scene_contact",mode:"face_to_face"}],sources:[],response_point:{type:"free_action"},
+        blocks:[{kind:"narration",text:"你从病铺走到衣架旁。"+text}],events:[{type:"scene_contact",mode:"face_to_face"}],
+        sources:[],response_point:{type:"free_action"},
         presentation:[{kind:"cg01",observed:"laundry_mutual_glance",evidence:text}],
       }));
       const runtime = await createFixtureRuntime({sqlite:db.open(),secrets:memorySecrets(),http:offlineHttp,storySource,narrator},startState);
       const start = await runtime.createCampaign({});
-      const submitted = await submit(runtime,start,{command_type:"player_action",payload:{text:"我走到晾衣处去看看。"}});
+      const submitted = await submit(runtime,start,{command_type:"player_action",payload:{text:"我走到衣架旁看看。"}});
       const turn = await waitTurn(runtime,start.campaign_id,submitted.turn_id!,t => t.phase === "failed" || t.phase === "committed");
       expect(turn).toMatchObject({phase:"committed",error:null});
       expect((await runtime.getPlayerState(start.campaign_id)).cues.map(c => c.asset_id)).toEqual(["cg_01"]);
@@ -174,11 +174,11 @@ describe("seven formal illustrations", () => {
     try {
       const text = samples.cg01.text;
       const proposals: NarrativeProposal[] = [
-        {blocks:[{kind:"narration",text:"守卫点点头。板车将你转送到了痘神庙东偏院。"}],
+        {blocks:[{kind:"narration",text:"守卫点点头。板车将你送到了痘神庙，看院人带你进了后殿。"}],
           events:[{type:"scene_moved",location:"observation_ward",method:"observation_transfer"}],response_point:{type:"free_action"},sources:[]},
         {blocks:[{kind:"narration",text:"你在院里睡了一夜，直到次日早上才醒。"}],events:[{type:"story_time_advanced",minutes:840}],
           response_point:{type:"free_action"},sources:[]},
-        {blocks:[{kind:"narration",text:"你走到痘神庙的晾衣处。"+text}],events:[{type:"scene_moved",location:"pox_temple_laundry",method:"travel"},{type:"scene_contact",mode:"face_to_face"}],
+        {blocks:[{kind:"narration",text:"你走近后殿的衣架。"+text}],events:[{type:"scene_contact",mode:"face_to_face"}],
           presentation:[{kind:"cg01",observed:"laundry_mutual_glance",evidence:text}],response_point:{type:"free_action"},sources:[]},
       ];
       const replies = proposals.flatMap(({ blocks, presentation, ...proposal }) => [
@@ -198,7 +198,7 @@ describe("seven formal illustrations", () => {
       await runtime.saveModelConfig({provider:"openai_compatible",model:"fixture",base_url:"https://example.test",api_key:"local-test-only"});
       let current = await runtime.createCampaign({});
       current = (await submit(runtime,current,{command_type:"skip_intro",payload:{}})).snapshot;
-      for (const action of ["我同意转送，随守卫去东偏院。","我在院里休息一夜，等到次日早上。","我顺着看院人的指引再往里走。"]) {
+      for (const action of ["我同意转送，随守卫去痘神庙。","我在铺上歇一夜，等到次日早上。","我从病铺走到衣架旁瞧瞧。"]) {
         const result = await submit(runtime,current,{command_type:"player_action",payload:{text:action}});
         const turn = await waitTurn(runtime,current.campaign_id,result.turn_id!,t => t.phase === "failed" || t.phase === "committed");
         expect(turn).toMatchObject({phase:"committed",error:null});
@@ -206,7 +206,7 @@ describe("seven formal illustrations", () => {
       }
       expect(replies).toHaveLength(0);
       expect(extractorOptions.at(-1)).toContain("cg01");
-      expect(current.scene_meta).toMatchObject({lunar_date:"顺治六年二月十一",location_label:"痘神庙晾衣处"});
+      expect(current.scene_meta).toMatchObject({lunar_date:"顺治六年二月十一",location_label:"痘神庙后殿"});
       expect(current.cues.map(c => c.asset_id)).toEqual(["cg_01"]);
     } finally { await db.dispose(); }
   });

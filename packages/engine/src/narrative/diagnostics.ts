@@ -17,6 +17,9 @@ const fields = new Set(`
   closure_ready reconciliation reconciliation_notes
   asker_display_name until waited_minutes identified shared_knowledge publicly_known previously_disclosed
   choices candidates finish_reason finishReason message content parts thought stop_reason
+  usage usageMetadata prompt_tokens prompt_tokens_details completion_tokens input_tokens cached_tokens output_tokens
+  candidatesTokenCount cachedContentTokenCount promptTokenCount
+  cache_read_input_tokens cache_creation_input_tokens max_completion_tokens max_tokens
 `.trim().split(/\s+/));
 const issueCodes = new Set<string>(Object.values(ZodIssueCode));
 

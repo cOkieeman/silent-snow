@@ -170,19 +170,20 @@ const discoveredAt = storyMoment(2, 23, 18);
 
 const writerCheckpoints = {
   W01_FIRST_NIGHT: {
-    title: "初到观察院 · 入睡前", opening: "守门的差役把你转送到痘神庙东偏院。看院人给你指了歇脚的铺位，屋里已点灯。",
-    clock: storyMoment(2, 10, 20), timeLabel: "夜", location: "observation_ward", locationLabel: "痘神庙东偏院观察院",
+    title: "痘神庙后殿 · 初夜留观", opening: "你还发着热。看院人将你领到痘神庙后殿，指了靠边的病铺。铺上叠着薄被，衣架上搭着几件旧衫。",
+    clock: storyMoment(2, 10, 20), timeLabel: "夜", location: "observation_ward", locationLabel: "痘神庙后殿",
     calendar: { first_entry: entry },
   },
   W02_POX_TEMPLE_DAY11: {
-    title: "痘神庙 · 二月十一", opening: "昨夜睡过一觉，你今晨到痘神庙来。刚跨进大殿，供案前的香烟还未散。",
-    clock: storyMoment(2, 11, 9), location: "pox_temple", locationLabel: "痘神庙大殿",
-    calendar: { first_entry: entry, milestones: afterSleep },
+    title: "痘神庙后殿 · 二月十一梦醒", opening: "昨夜梦里，扬州的旧事又回来了。今早看院人查过，你还发着热，身上没起疹子，仍在后殿留观。病铺不远，衣架旁传来翻动竹筐的轻响。",
+    clock: storyMoment(2, 11, 9), location: "observation_ward", locationLabel: "痘神庙后殿",
+    calendar: { first_entry: entry, milestones: { ...afterSleep, observation_inspected: storyMoment(2, 11, 7) }, inspection_result: "fever_only" },
   },
   W03_POX_TEMPLE_DAY12_TALK: {
-    title: "痘神庙墙边 · 谈同行", opening: "你在庙墙边又见着林翩翩。你方才提过想同她一道走，她还没应下。",
-    clock: storyMoment(2, 12, 14), location: "pox_temple", locationLabel: "痘神庙墙边",
-    visibility: "face_to_face", identified: true, relationship: "offered", calendar: { first_entry: entry, milestones: afterSleep },
+    title: "痘神庙后殿 · 二月十二取扇", opening: "昨日你与林翩翩在衣架旁相认。她走得急，团扇落在筐边，两人也没约下再见的时辰。今晨看院人查过，你仍有热、没起疹，如今腕上才见几粒红点。林翩翩走进后殿来取扇，抬眼看见了你。",
+    clock: storyMoment(2, 12, 14), location: "observation_ward", locationLabel: "痘神庙后殿",
+    visibility: "face_to_face", identified: true,
+    calendar: { first_entry: entry, milestones: { ...afterSleep, observation_inspected: storyMoment(2, 12, 7) }, inspection_result: "fever_only" },
   },
   W04_HUODE_OLD_LIN: {
     title: "火德观法事 · 老林头", opening: "你到了火德观。前头正做法事，老林头在廊柱边站着。",

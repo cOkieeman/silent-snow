@@ -52,8 +52,8 @@ async function savedState(repo: SqliteRepository, campaignId: string, branchId: 
 
 const checkpoints = [
   ["W01_FIRST_NIGHT", 2, 10, 1200, "observation_ward", "offstage", false],
-  ["W02_POX_TEMPLE_DAY11", 2, 11, 540, "pox_temple", "offstage", false],
-  ["W03_POX_TEMPLE_DAY12_TALK", 2, 12, 840, "pox_temple", "face_to_face", true],
+  ["W02_POX_TEMPLE_DAY11", 2, 11, 540, "observation_ward", "offstage", false],
+  ["W03_POX_TEMPLE_DAY12_TALK", 2, 12, 840, "observation_ward", "face_to_face", true],
   ["W04_HUODE_OLD_LIN", 2, 13, 540, "huode_temple", "offstage", true],
   ["W05_CITY_SHOP_INVESTIGATION", 2, 14, 840, "clothing_shop", "offstage", true],
   ["W06_DAY15_BANQUET", 2, 15, 1100, "prince_residence_grooming", "face_to_face", true],
@@ -84,12 +84,34 @@ it.each(checkpoints)("creates and plays %s offline", async (id, month, day, minu
   expect((await waitTurn(runtime, snapshot.campaign_id, turn.turn_id!, t => t.phase === "committed" || t.phase === "failed")).phase).toBe("committed");
   const trace = await runtime.getLastTurnTrace(snapshot.campaign_id);
   expect(trace).toMatchObject({ turn_id: turn.turn_id, status: "completed", context_mode: "full_document" });
+  if (id === "W02_POX_TEMPLE_DAY11" || id === "W03_POX_TEMPLE_DAY12_TALK") {
+    expect(JSON.parse(trace!.raw_user!).前情纪要).toContain(snapshot.scene_meta.lunar_date + "看院人已晨检，当时仍发热，未见红疹。");
+  }
   for (const [kind, path] of [["manual", manualPath], ["characters", charactersPath]] as const) {
     const segment = trace?.segments?.find(item => item.kind === kind);
     expect(segment?.truncated).toBe(false);
     expect(segment?.text === await storySource.readText(path)).toBe(true);
   }
   expect(http.request).toHaveBeenCalledTimes(2);
+});
+
+it("opens the three temple checkpoints at the rear hall with their own illness and encounter history", async () => {
+  const { runtime, repo } = await boot([]);
+  for (const [id, day, detail] of [
+    ["W01_FIRST_NIGHT", 10, "靠边的病铺"], ["W02_POX_TEMPLE_DAY11", 11, "翻动竹筐的轻响"],
+    ["W03_POX_TEMPLE_DAY12_TALK", 12, "团扇落在筐边"],
+  ] as const) {
+    const snapshot = await runtime.createCheckpointCampaign(id);
+    const state = await savedState(repo, snapshot.campaign_id, snapshot.branch_id);
+    expect(snapshot.scene_meta.location_label).toBe("痘神庙后殿");
+    expect(snapshot.latest_blocks[0]!.text).toContain(detail);
+    expect(state.relationships).toBe("none");
+    const calendar = calendarFor(state);
+    expect(calendar.milestones.observation_inspected).toEqual(day === 10 ? undefined : storyMoment(2, day, 7));
+    expect(calendar.inspection_result).toBe(day === 10 ? undefined : "fever_only");
+    expect(calendar.recognized_pianpian).toBe(day === 12);
+    expect(calendar.sachet.held_by).toBe("pianpian");
+  }
 });
 
 it("seeds the wall and inquiry at their separate facts and loads their distinct chapters", async () => {
@@ -143,6 +165,21 @@ const spec: WriterSandboxSpec = {
   location_label: "偏院门边", visibility: "face_to_face", identity_known: true,
   relationships: "considering", opening_premise: "门边挂着一盏灯。你在檐下等人。",
 };
+
+it.each([
+  ["observation_ward", "痘神庙东偏院观察院", "痘神庙后殿"],
+  ["pox_temple_laundry", "痘神庙晾衣处", "痘神庙后殿"],
+  ["observation_ward", "庙后药房", "庙后药房"],
+] as const)("resumes %s / %s with the same place in the snapshot and both model prompts", async (location, location_label, current) => {
+  const { runtime, http } = await boot([quiet]);
+  const initial = await runtime.createCustomCheckpointCampaign({ ...spec, location, location_label, opening_premise: "你在此处稍歇。" });
+  expect(initial.scene_meta.location_label).toBe(current);
+  const turn = await submit(runtime, initial, { command_type: "player_action", payload: { text: "我听听身边的动静。" } });
+  await waitTurn(runtime, initial.campaign_id, turn.turn_id!, item => item.phase === "committed");
+  const messages = http.request.mock.calls.map(([request]) => JSON.parse(JSON.parse(request.body!).messages[1].content));
+  expect(messages[0].当前场景.地点).toBe(current);
+  expect(messages[1].scene.location_label).toBe(current);
+});
 
 it("accepts the workbench defaults and distinguishes valid and invalid lunar month ends", async () => {
   const { runtime } = await boot([]);
@@ -255,7 +292,10 @@ it("forces anonymous voice even when both recognition switches are set and keeps
 });
 
 it("skips missing and blank optional rules without adding them to the official fingerprint", async () => {
-  const missing = vi.fn(storySource.readText);
+  const missing = vi.fn(async path => {
+    if (path === supplementRulesPath) throw new Error("Optional file missing");
+    return storySource.readText(path);
+  });
   const absent = createStoryIndex({ ...storySource, readText: missing });
   await expect(absent.supplementRules()).resolves.toBeNull();
   expect(missing).toHaveBeenCalledExactlyOnceWith(supplementRulesPath);

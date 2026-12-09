@@ -39,6 +39,44 @@ describe("real-model JSON formatting", () => {
     expect(decodeModelOutput(draft)).toEqual({ blocks: [{ kind: "narration", text }] });
   });
 
+  it("recovers quoted Chinese in a complete Extractor question, event fact and CG evidence", () => {
+    const expected = { ...proposal,
+      response_point: { type: "npc_question_pending", question: '你说的"旧物"是什么？' },
+      events: [{ type: "player_observed", fact: '匣盖上刻着"长安"' }],
+      presentation: [{ kind: "cg03", evidence: '签纸上写着"平安"，她双手合十。' }],
+    };
+    const malformed = JSON.stringify(expected).replaceAll('\\"', '"');
+    expect(NarrativeProposalSchema.parse(decodeModelOutput(malformed))).toEqual(expected);
+  });
+
+  it.each(["note", "observation", "action_summary", "success_stakes", "failure_stakes"])(
+    "keeps balanced quotes in the %s prose field", field => {
+      const text = '门上刻着"春"字。';
+      expect(decodeModelOutput(`{"${field}":"${text}"}`)).toEqual({ [field]: text });
+    },
+  );
+
+  it.each([
+    '{"question":"你说的"旧物"呢？"',
+    '{"fact":"匣盖上刻着"长安""} {"fact":"又一件事"}',
+    '{"not_in_protocol":"匣盖上刻着"长安""}',
+    '{"question":"你说的"旧物呢？"}',
+    '{"evidence":"她指向"旧物"。" "note":"缺少逗号"}',
+    '{"question":"{"fact":"旧物"}"}',
+  ])("rejects truncated, ambiguous or structurally broken Extractor JSON %#", wire => {
+    expect(() => decodeModelOutput(wire)).toThrow(ModelOutputSyntaxError);
+  });
+
+  it("preserves unknown fields and wrong value types for strict Extractor validation", () => {
+    const point = { type: "npc_question_pending", question: '是谁说的"旧物"？' };
+    for (const response_point of [{ ...point, private_note: "私记" }, { ...point, question: { fact: '他说"旧物"。' } }]) {
+      const expected = { ...proposal, response_point };
+      const decoded = decodeModelOutput(JSON.stringify(expected).replaceAll('\\"', '"'));
+      expect(decoded).toEqual(expected);
+      expect(NarrativeProposalSchema.safeParse(decoded).success).toBe(false);
+    }
+  });
+
   it("does not erase unknown keys or infer missing values while repairing punctuation", () => {
     const draft = '{"blocks":[{"kind":"narration","text":"只说了一句"慢些"。",}],"private_note":null,}';
     expect(decodeModelOutput(draft)).toEqual({ blocks: [{ kind: "narration", text: '只说了一句"慢些"。' }], private_note: null });
