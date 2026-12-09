@@ -1,7 +1,36 @@
 # 《哀鸿·雪落无声》项目改动与验收记录（CHANGELOG）
 
 > 本仓库已初始化 Git 并托管于公开仓库 `https://github.com/cOkieeman/silent-snow`（原名 `xueluo-wusheng`，分支 `main`），本文档持续作为**主改动台账与验收记录**。  
-> 故事基线：`哀鸿·雪落无声_v20.0`（默认加载，只读原稿；保留 `v19.0` 历史目录只读）｜架构基线：`Local-First v0.2 / 契约 v0.3.0 / SQLite 迁移 005`
+> 故事基线：`哀鸿·雪落无声_v23.3`（默认加载，只读原稿；兼容保留 `v19.0` / `v20.0` / `v22.0` / `v22.8` 只读对照）｜架构基线：`Local-First v0.2 / 契约 v0.3.0 / SQLite 迁移 008`
+
+---
+
+## [2026-12-09] `v0.8.8` 故事基线升级至 `v23.3`、文档截图与四端再打包
+
+> 承接 `v0.6.0 → v0.8.7`（期间演进记录见 [docs/handoff/SESSION_PROGRESS_v0.8.7_HANDOFF.md](./docs/handoff/SESSION_PROGRESS_v0.8.7_HANDOFF.md) 及各专项交接单），本版完成 `v23.3` 故事升级、仓库规范整理与客户端版本号统一发版。
+
+### 核心变更
+- **默认故事基线升级至 `v23.3`（SQLite 迁移 `008`）**：
+  - 全量接入 `哀鸿·雪落无声_v23.3/`（含 `00_开团与主持手册.md`、`01_人物.md`、`02_原作文本.md`、`03_编剧补充规则.md`、`04_原文世界书.json` 与 `CG/01`–`07.png`）。
+  - 领域层统一「痘神庙前殿 / 后殿」地名与室内落雪判定，落地每日留观晨检（初十一/十二发热无疹不转走、十二日晨检显疹、`5.3b 二月十二 她亲自来取扇`）与 `R0.5 你为什么来北京？` 独立引用；支持从 `v19.0 / v20.0 / v22.0 / v22.8` 旧库及加密存档包无损迁移并回放旧地名与旧晨检记录。
+  - 新增 `03_编剧补充规则.md` 按 `[global]` + `[stage:W01..W11]` 自动切片注入尾部规则；清洗整理 17 条干净版 `04_原文世界书.json`（移除错别字与繁简混排残留），同步写入前端默认词条库 `frontend/public/default-worldbook.json` 与编剧工作台。
+  - 提取器拆分并强化非法 `question_from` 单独重试逻辑，`W01–W03` 检查点及 `TitleView.tsx` 封面印章（「卷二十三」）全面对齐 `v23.3`。
+- **仓库与多分支协作规范**：
+  - GitHub 公开仓库更名为 `cOkieeman/silent-snow`；建立独立纯剧本孤立分支 [`script`](https://github.com/cOkieeman/silent-snow/tree/script)（附 `.github/workflows/validate-script.yml` 自动校验）；确定 **`main` 为唯一源码基准并由其统一下发、`feat/mac-ios` 仅同步 `main` 触发苹果端 CI 打包**。
+  - 重写 [README.md](./README.md) 并补充 5 张无密钥静态公开夹具 UI 展示截图（[docs/screenshots/](./docs/screenshots/)）。
+  - 在 `.gitattributes` 锁定各版本只读原稿文本 `-text` 字节保护，修复 Windows `autocrlf` 导致 `02_原作文本.md` 及历史版本目录 SHA-256 校验偏移的问题。
+
+### 离线检验与本地发行产物
+- 根目录：`npm run check:fixtures`、`npm run typecheck`、`npm test` 通过（**39 个测试文件 / 740 项全绿**）；
+- 前端目录：`npm run typecheck`、`npm run check:public-boundary`（`0` 泄漏）通过。
+- 本地构建产物（`versionName = 0.8.8`，Android `versionCode = 808`）：
+
+| 产物 | 大小 | 说明 |
+| --- | ---: | --- |
+| `frontend/release/雪落无声_0.8.8_绿色便携版.exe` | 106.93 MiB（112,122,622 字节） | Windows x64 Electron 单文件便携版 |
+| `frontend/release/雪落无声_0.8.8_Android_release.apk` | 46.16 MiB（48,398,577 字节） | Android 正式签名版（`versionCode 808`） |
+| `frontend/release/雪落无声_0.8.8_Android_debug.apk` | 48.19 MiB（50,527,450 字节） | Android Debug 覆盖升级版 |
+| macOS `.dmg` / `.zip` & iOS `.ipa` | 云端产线产出 | 由 `feat/mac-ios` 同步触发 `.github/workflows/build-apple-platforms.yml` |
 
 ---
 

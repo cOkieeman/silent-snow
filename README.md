@@ -4,7 +4,7 @@
 
 **顺治六年早春北京 · 完全本地优先（Local-First）单故事 AI 互动叙事与轻跑团客户端**
 
-![应用版本](https://img.shields.io/badge/App-v0.8.7-8c2d19?style=flat-square)
+![应用版本](https://img.shields.io/badge/App-v0.8.8-8c2d19?style=flat-square)
 ![故事基线](https://img.shields.io/badge/Story-v23.3-2f4858?style=flat-square)
 ![平台支持](https://img.shields.io/badge/Platforms-Windows%20%7C%20macOS%20%7C%20Android%20%7C%20iOS-4a6b53?style=flat-square)
 ![自动化测试](https://img.shields.io/badge/Tests-39%20files%20%2F%20740%20passed-3a5a40?style=flat-square)

@@ -1187,7 +1187,7 @@ export function useGameSession() {
         snapshot && runtime.isRealEngine
           ? await fetchHostSqliteDiagnostics(snapshot.campaign_id)
           : null;
-      const appVersion = typeof __APP_VERSION__ !== 'undefined' ? __APP_VERSION__ : '0.8.6';
+      const appVersion = typeof __APP_VERSION__ !== 'undefined' ? __APP_VERSION__ : '0.8.8';
       const platformLabel = platform.isNativeAndroid
         ? 'Android APK'
         : platform.isNativeIos

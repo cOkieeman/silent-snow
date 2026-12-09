@@ -18,11 +18,11 @@ if (!fs.existsSync(iosRoot)) {
 }
 
 const pkg = JSON.parse(fs.readFileSync(path.join(frontendRoot, 'package.json'), 'utf8'));
-const versionName = String(pkg.version || '0.8.6').trim();
+const versionName = String(pkg.version || '0.8.8').trim();
 const match = versionName.match(/^(\d+)\.(\d+)\.(\d+)/);
 const versionCode = match
   ? Number(match[1]) * 10000 + Number(match[2]) * 100 + Number(match[3])
-  : 806;
+  : 808;
 
 // 1. Update Xcode project.pbxproj: version, build number, and iOS 16.4 minimum target
 const pbxprojPath = path.join(iosRoot, 'App.xcodeproj', 'project.pbxproj');
