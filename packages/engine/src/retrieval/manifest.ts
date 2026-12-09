@@ -1,5 +1,5 @@
-// Paths are relative to the read-only v23.3 source root supplied by the platform.
-export const storyVersion = "v23.3" as const;
+// Paths are relative to the read-only v23.4 source root supplied by the platform.
+export const storyVersion = "v23.4" as const;
 export const manualPath = "00_开团与主持手册.md";
 export const charactersPath = "01_人物.md";
 export const originalPath = "02_原作文本.md";
@@ -10,6 +10,7 @@ export const legacyStoryReleases = {
   "v20.0": "516762253a4c8d81a4300522da0f3ec303c20a296184ba6de0446d9067a56ec6",
   "v22.0": "c16b174aa72b33f59a8adeaebc2ded6f91092b5453e6403a402257bb2536c93e",
   "v22.8": "075dd581536f7d669858d469f2818b00253127bd72401a817510ee92800180ba",
+  "v23.3": "30d5a64e1b89dbc5bab88bd7f1d98417af8b86955a508e9f91fa121a1060f28b",
 } as const;
 
 export const sourceInventory = [
