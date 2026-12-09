@@ -1,0 +1,35 @@
+name: Validate Script Branch
+
+on:
+  push:
+    branches:
+      - script
+  pull_request:
+    branches:
+      - script
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout script branch
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Validate script files, anchors, and worldbook
+        env:
+          SCRIPT_MANIFEST_OUT_DIR: ${{ runner.temp }}/script-meta
+        run: node ./.github/scripts/validate-script.mjs
+
+      - name: Upload read-only script manifest artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: script-manifest
+          path: ${{ runner.temp }}/script-meta/script-manifest.json
