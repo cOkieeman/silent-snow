@@ -114,14 +114,14 @@ if (app.isPackaged && !fs.existsSync(dbPath)) {
   }
 }
 const storyRoot = app.isPackaged
-  ? (fs.existsSync(path.join(process.resourcesPath, 'story-v23-3'))
-      ? path.join(process.resourcesPath, 'story-v23-3')
-      : fs.existsSync(path.join(process.resourcesPath, '哀鸿·雪落无声_v23.3'))
-        ? path.join(process.resourcesPath, '哀鸿·雪落无声_v23.3')
+  ? (fs.existsSync(path.join(process.resourcesPath, 'story-v23-4'))
+      ? path.join(process.resourcesPath, 'story-v23-4')
+      : fs.existsSync(path.join(process.resourcesPath, '哀鸿·雪落无声_v23.4'))
+        ? path.join(process.resourcesPath, '哀鸿·雪落无声_v23.4')
         : fs.existsSync(path.join(process.resourcesPath, 'story-v22-8'))
           ? path.join(process.resourcesPath, 'story-v22-8')
           : path.join(process.resourcesPath, 'story-v22'))
-  : path.join(repoRoot, '哀鸿·雪落无声_v23.3');
+  : path.join(repoRoot, '哀鸿·雪落无声_v23.4');
 const engineBundlePath = path.join(frontendRoot, 'dist-electron', 'engine.mjs');
 const distRoot = path.join(frontendRoot, 'dist');
 const defaultWorldbookPath = fs.existsSync(path.join(distRoot, 'default-worldbook.json'))

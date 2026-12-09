@@ -10,6 +10,7 @@ import type { SqliteTx } from "@xueluo/contracts/ports";
 import { migration005 } from "../../packages/engine/migrations/005-story-v20.js";
 import { migration006 } from "../../packages/engine/migrations/006-story-v22.js";
 import { migration007 } from "../../packages/engine/migrations/007-story-v22-8.js";
+import { migration008 } from "../../packages/engine/migrations/008-story-v23-3.js";
 import { createStoryIndex, isGateOpening } from "../../packages/engine/src/retrieval/index.js";
 import { legacyStoryReleases, manualPath } from "../../packages/engine/src/retrieval/manifest.js";
 import { SqliteRepository, type ArchiveData } from "../../packages/engine/src/storage/index.js";
@@ -24,12 +25,12 @@ import { createSqliteSandbox } from "../support/sqlite-sandbox.js";
 
 const encoder = new TextEncoder();
 type LegacyVersion = typeof LEGACY_STORY_VERSIONS[number];
-const lastLegacyMigration = { "v19.0": 4, "v20.0": 5, "v22.0": 6, "v22.8": 7 } as const;
+const lastLegacyMigration = { "v19.0": 4, "v20.0": 5, "v22.0": 6, "v22.8": 7, "v23.3": 8 } as const;
 
 async function installLegacySchema(db: SqliteTx, version: LegacyVersion) {
   await db.exec("CREATE TABLE xl_migrations (version INTEGER PRIMARY KEY)");
-  const migrations = [migration001, [migration002], migration003, migration004, migration005, migration006, migration007];
-  const releases = new Map<number, LegacyVersion>([[2, "v19.0"], [5, "v20.0"], [6, "v22.0"], [7, "v22.8"]]);
+  const migrations = [migration001, [migration002], migration003, migration004, migration005, migration006, migration007, migration008];
+  const releases = new Map<number, LegacyVersion>([[2, "v19.0"], [5, "v20.0"], [6, "v22.0"], [7, "v22.8"], [8, "v23.3"]]);
   for (const [index, statements] of migrations.slice(0, lastLegacyMigration[version]).entries()) {
     const number = index + 1;
     for (const sql of statements) await db.exec(sql);
@@ -87,7 +88,7 @@ async function sealLegacyArchive(rawPayload: unknown, passphrase: string, versio
   });
 }
 
-describe("legacy SQLite and encrypted archive upgrades to v23.3", () => {
+describe("legacy SQLite and encrypted archive upgrades to v23.4", () => {
   it.each(LEGACY_STORY_VERSIONS)("upgrades an existing %s database with intact FKs, operations and exposures", async version => {
     const sandbox = await createSqliteSandbox();
     try {
@@ -102,7 +103,7 @@ describe("legacy SQLite and encrypted archive upgrades to v23.3", () => {
       const source = createStoryIndex({
         readText: path => readFile(new URL(`../../哀鸿·雪落无声_${version}/${path}`, import.meta.url), "utf8"),
       });
-      const usesManuscriptOpening = version === "v22.0" || version === "v22.8";
+      const usesManuscriptOpening = lastLegacyMigration[version] >= 6;
       const historicalOpening = usesManuscriptOpening
         ? (await source.section(manualPath, "gate-opening")).text.split(/\r?\n/u)
             .filter(line => line.startsWith("> ")).map(line => line.slice(2)).join("\n\n")
@@ -147,7 +148,8 @@ describe("legacy SQLite and encrypted archive upgrades to v23.3", () => {
 
         const upgradedDriver = legacyBox.open();
         const upgradedRepo = new SqliteRepository(upgradedDriver);
-        if (version === "v22.0" || version === "v22.8") {
+        const releaseOrder = [...LEGACY_STORY_VERSIONS, STORY_VERSION];
+        if (lastLegacyMigration[version] >= 6) {
           const nextMigration = lastLegacyMigration[version] + 1;
           upgradedDriver.setFaultHook(({ phase, operation, sql }) => {
             if (phase === "before" && operation === "run" && sql?.includes(`xl_migrations(version) VALUES (${nextMigration})`)) {
@@ -163,7 +165,7 @@ describe("legacy SQLite and encrypted archive upgrades to v23.3", () => {
           expect(await upgradedDriver.query("SELECT MAX(version) AS version FROM xl_migrations"))
             .toEqual([{ version: lastLegacyMigration[version] }]);
           expect(await upgradedDriver.query("SELECT story_version FROM xl_story_releases WHERE story_version=?",
-            [version === "v22.0" ? "v22.8" : STORY_VERSION])).toEqual([]);
+            [releaseOrder[releaseOrder.indexOf(version) + 1]!])).toEqual([]);
           expect(await upgradedDriver.query("PRAGMA foreign_keys")).toEqual([{ foreign_keys: 1 }]);
         }
         const [upgradedRuntime] = await Promise.all([
@@ -172,7 +174,7 @@ describe("legacy SQLite and encrypted archive upgrades to v23.3", () => {
         ]);
         expect(await upgradedRepo.exportData(created.campaign_id)).toEqual(snapshotExport);
         expect(await upgradedDriver.query("PRAGMA foreign_key_check")).toEqual([]);
-        expect(await upgradedDriver.query("SELECT MAX(version) AS version FROM xl_migrations")).toEqual([{ version: 8 }]);
+        expect(await upgradedDriver.query("SELECT MAX(version) AS version FROM xl_migrations")).toEqual([{ version: 9 }]);
         const [fk] = await upgradedDriver.query<{ foreign_keys: number }>("PRAGMA foreign_keys");
         expect(fk?.foreign_keys).toBe(1);
 
@@ -318,7 +320,7 @@ describe("legacy SQLite and encrypted archive upgrades to v23.3", () => {
     }
   });
 
-  it("retains a committed v22.0 March onset when importing and branching in v23.3", async () => {
+  it(`retains a committed v22.0 March onset when importing and branching in ${STORY_VERSION}`, async () => {
     const sandbox = await createSqliteSandbox();
     try {
       const sqlite = sandbox.open();

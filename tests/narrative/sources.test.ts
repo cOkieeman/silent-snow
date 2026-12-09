@@ -23,14 +23,14 @@ function context(fixture: keyof typeof internalFixtures): StoryContext {
     state_version: 0, session_revision: 0, state: f.initial_state, command: f.commands[0]!, history: [] };
 }
 
-describe("v23.3 author materials", () => {
+describe("v23.4 author materials", () => {
   it("verifies all 10 expanded files byte-for-byte", async () => {
     const index = createStoryIndex({ readText, readBytes: p => readFile(resolve(root, p)) });
     expect(await index.verifySourceFiles()).toEqual(sourceInventory.map(s => ({ path: s.path, matches: true })));
     expect(createHash("sha256").update(JSON.stringify(sourceInventory.map(s => [s.path, s.size, s.sha256]))).digest("hex"))
       .toBe("30d5a64e1b89dbc5bab88bd7f1d98417af8b86955a508e9f91fa121a1060f28b");
   });
-  it.each(["v20.0", "v22.0", "v22.8"] as const)("matches the legacy %s fingerprint", async version => {
+  it.each(["v20.0", "v22.0", "v22.8", "v23.3"] as const)("matches the legacy %s fingerprint", async version => {
     const release = resolve(`哀鸿·雪落无声_${version}`);
     const inventory = await Promise.all(sourceInventory.map(async source => {
       const bytes = await readFile(resolve(release, source.path));
@@ -488,6 +488,7 @@ describe("v23.3 author materials", () => {
 
   it.each([
     ["wb_1645_final_farewell", "藏身处"],
+    ["wb_lingyin_pavilion", "琵琶"],
     ["r2_07_exact_example", "因为你就是你呀，翩翩。你本来就值得被爱。"],
   ])("retrieves official worldbook entry %s in response to its keyword", async (id, text) => {
     const index = createStoryIndex({ readText });

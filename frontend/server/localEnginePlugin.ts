@@ -278,7 +278,7 @@ export function localEngineHostPlugin(repoRoot: string): Plugin {
   const dbPath = path.join(dataDir, 'xueluo.sqlite');
   const secretsPath = path.join(dataDir, 'secrets.json');
   const storyOverridePath = path.join(dataDir, 'story-override.json');
-  const storyRoot = path.join(repoRoot, '哀鸿·雪落无声_v23.3');
+  const storyRoot = path.join(repoRoot, '哀鸿·雪落无声_v23.4');
   const defaultWorldbookPath = path.join(repoRoot, 'frontend', 'public', 'default-worldbook.json');
 
   return {
