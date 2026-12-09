@@ -21,13 +21,18 @@ const envPath = path.join(frontendRoot, '.env.builtin.local');
 const electronTarget = path.join(frontendRoot, 'electron', 'builtin-model.local.json');
 const androidTarget = path.join(frontendRoot, 'dist', 'builtin-model.local.json');
 const includeMobile = process.argv.includes('--android') || process.argv.includes('--mobile');
+const skipBuiltin = process.env.XUELUO_SKIP_BUILTIN === '1';
 
-const profiles = loadBuiltinProfilesFromEnvFile(envPath);
+const profiles = skipBuiltin ? [] : loadBuiltinProfilesFromEnvFile(envPath);
 
 if (profiles.length === 0) {
   fs.rmSync(electronTarget, { force: true });
   fs.rmSync(androidTarget, { force: true });
-  console.log('[builtin-model] No .env.builtin.local key found — building clean public package (0 built-in keys).');
+  console.log(
+    skipBuiltin
+      ? '[builtin-model] XUELUO_SKIP_BUILTIN=1 — building clean package (0 built-in keys).'
+      : '[builtin-model] No .env.builtin.local key found — building clean public package (0 built-in keys).'
+  );
   process.exit(0);
 }
 

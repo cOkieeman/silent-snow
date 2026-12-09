@@ -8,9 +8,9 @@
 
 | 分支 | 用途 | 保护规则 | 严禁动作 |
 |---|---|---|---|
-| `script` | **编剧唯一交稿入口**（孤立分支，仅含 `00`–`04` 与 `CG/01–07.png`） | 禁止删除与强推 | 严禁直接将 `script` 分支 `git merge` 到 `main`（会破坏源码目录） |
-| `main` | 主代码与发布基线分支 | 禁止直推/强推/删除，**只接受 PR 合并** | 严禁 Agent 自行合并 PR（始终留给仓库 Owner 审阅后点击 Merge） |
-| `feat/mac-ios` | Apple 多端构建同步触发分支 | 禁止非 Owner 直推/强推/删除 | 不积累独立功能，只随 `main` 同步 |
+| `script` | **编剧唯一交稿入口**（孤立分支，仅含 `00`–`04` 与 `CG/01–07.png`） | 禁止删除与强推（GitHub Free 私库需靠协同约定） | 严禁直接将 `script` 分支 `git merge` 到 `main`（会破坏源码目录） |
+| `main` | 主代码与发布基线分支 | 禁止直推/强推/删除，**只接受 PR 合并**（Free 私库靠流程约定遵守） | 严禁 Agent 自行合并 PR（始终留给仓库 Owner 审阅后点击 Merge） |
+| `feat/mac-ios` | Apple 多端构建同步触发分支 | 禁止非 Owner 直推/强推/删除 | 不积累独立功能，只随 `main` 同步（注意私库 macOS runner 为 10x 分钟扣费） |
 
 **绝对红线**：
 1. **严禁污染用户当前本地工作区**：巡检与适配**必须从 `origin/main` 创建干净的独立工作区 / `git worktree`**（不要在主目录有未提交修改时切换分支或提交无关文件）。
@@ -99,3 +99,21 @@ gh pr create --base main --head story-sync/<YYYYMMDD>-<nextVersion> --title "fea
 5. 对照 Diff 完成必要的引擎/前端/测试适配，跑通根目录 `check:fixtures`、`typecheck`、`npm test` 及前端 `typecheck`、`check:public-boundary`。
 6. 全部通过后提交推送分支并调用 `gh pr create` 向 `main` 发起 PR，清理临时 worktree，并把 PR 链接与适配摘要汇报给我。
 ```
+
+---
+
+## 四、本地打包并上传私有 Release（Owner 合并后按需执行）
+
+由于仓库已转为私库（不浪费 GitHub Actions 限额且由本机出包），Owner 合并适配 PR 并 `git pull` 回本地后，可一键打包并上传到私库 Releases 供编剧下载：
+
+```powershell
+# 1) 零密钥纯净版（默认，0 内置 Key）：打 Windows .exe + Android Release APK 并发布到私有 Release
+node ./scripts/local-release-upload.mjs
+
+# 2) 若需顺便包含本机内置体验线路供协作者测试（仅限私库！脚本会自动校验仓库确实为 private）
+node ./scripts/local-release-upload.mjs --with-builtin
+
+# 3) 仅打特定端或先预览参数
+node ./scripts/local-release-upload.mjs --targets win,android-debug --dry-run
+```
+
