@@ -1,6 +1,6 @@
 # 《哀鸿·雪落无声》项目改动与验收记录（CHANGELOG）
 
-> 本仓库已初始化 Git 并托管于公开仓库 `https://github.com/cOkieeman/xueluo-wusheng`（分支 `main`），本文档持续作为**主改动台账与验收记录**。  
+> 本仓库已初始化 Git 并托管于公开仓库 `https://github.com/cOkieeman/silent-snow`（原名 `xueluo-wusheng`，分支 `main`），本文档持续作为**主改动台账与验收记录**。  
 > 故事基线：`哀鸿·雪落无声_v20.0`（默认加载，只读原稿；保留 `v19.0` 历史目录只读）｜架构基线：`Local-First v0.2 / 契约 v0.3.0 / SQLite 迁移 005`
 
 ---

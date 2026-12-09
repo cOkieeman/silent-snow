@@ -1,53 +1,112 @@
-# 哀鸿 · 雪落无声（XueLuo WuSheng）
+<div align="center">
 
-> 顺治六年早春北京 · Local-First 单故事 AI 互动叙事游戏（Windows 桌面端 + Android 独立 APK）
+# 哀鸿 · 雪落无声（Silent Snow）
 
-## 当前版本 v0.6.0
+**顺治六年早春北京 · 完全本地优先（Local-First）单故事 AI 互动叙事与轻跑团客户端**
 
-- 收录第 20 轮长局实跑的 28 项修复，涵盖 16,000 字近期上下文、跨夜记忆、全程防八股和人物去留联动、时钟、《礼拜》插图、相认与场外问答隔离、自定义目标快进、改写重发和首次检定说明。
-- 调整机械报时、快进时间写法、旁白人称、翩翩的交谈分寸和系统式总结。稳定提示前置，兼容 Anthropic 缓存标记和代理回退。
-- 林翩翩 15 张华贵冬装差分更新为 `winter-sumptuous-v0.6.0`，素材验收记录为身体锚点 0 像素位移。内置体验包可切换 GLM-4.7、MiniMax-M4、Claude Opus 5 和 Gemini 3.1 Pro，Windows、Android 与浏览器均可导出优化诊断日志。
+![应用版本](https://img.shields.io/badge/App-v0.8.7-8c2d19?style=flat-square)
+![故事基线](https://img.shields.io/badge/Story-v23.3-2f4858?style=flat-square)
+![平台支持](https://img.shields.io/badge/Platforms-Windows%20%7C%20macOS%20%7C%20Android%20%7C%20iOS-4a6b53?style=flat-square)
+![自动化测试](https://img.shields.io/badge/Tests-39%20files%20%2F%20740%20passed-3a5a40?style=flat-square)
 
-本地发行包含 Windows 便携版、Android 正式签名版与 Debug 覆盖版，并提供完整发布与源码总包。版本变更、产物大小与验签结果见[发布记录](CHANGELOG.md)。
+<p>
+  <a href="#界面一览">界面一览</a> ·
+  <a href="#核心架构与功能">核心架构</a> ·
+  <a href="#分支职责与编剧协作">分支与编剧协作</a> ·
+  <a href="#快速开始与四端构建">四端构建</a> ·
+  <a href="https://github.com/cOkieeman/silent-snow/tree/script">剧本维护分支 (script)</a>
+</p>
 
-## 项目简介
+<img src="./docs/screenshots/01-cover-desktop.png" alt="哀鸿·雪落无声 卷首封面" width="100%" />
 
-《哀鸿·雪落无声》是一款**完全本地优先（Local-First）**的单故事 AI 互动叙事与轻跑团游戏，基于故事基线 `v20.0` 构建（支持自动升级既有 `v19.0` 存档），无需搭建任何中心后端服务器：
-
-- **确定性本地规则引擎（`packages/engine/`、`packages/contracts/`）**：
-  - 采用 **Stage 1 作家 + Stage 2 填表员**双步叙事架构，将自然文学行文与结构化事件提取解耦，支持可选双模型分流（主模型执笔 + 轻量模型填表）与实时阶段进度反馈；
-  - 内置严格结构红线（农历日历 DAG、关键节点门禁、教学骰/普通骰/命运骰锁定、`behind_wall` 与 `unknown_voice` 零剧透隔离、场外 OOC 独立快通道）；
-  - 通过四个平台无关驱动端口（`SqliteDriver`、`HttpTransport`、`SecretStore`、`StorySourceLoader`），一套 TypeScript 核心同时运行于 Node/Vitest、Electron Windows 桌面端与 Capacitor Android APK；
-  - 支持多存档、故事分支树、回溯与润色/改写事实、口令加密完整存档迁移与 Markdown 小说导出。
-- **双端书卷美学客户端（`frontend/`）**：
-  - 宣纸日卷 / 寒夜墨卷双主题，内置开源 SIL OFL 1.1 书卷宋体离线子集（`Noto Serif SC`），支持宋体/楷体/黑体、墨韵逐句显文与字号行距实时预览；
-  - 33 张高分辨率 WebP 立绘/全场景 11 张背景/7 席正式 CG 离屏预解码双缓冲戏台、时辰光氛、换地题签、飘雪画布与 10 轨古风 OGG 配乐/环境声/拟音；
-  - PC 桌面端（Electron 35）支持可拖拽戏台分栏、快捷键与系统文件导出；Android 端（Capacitor 6）支持跟手阻尼三态书卷（赏画 / 图文 / 纯读）、原生 SAF 另存为与分享（存档/小说/画卷）及原生 SQLite 本地持久存储；
-  - 客户端本地直连玩家自备大模型 API（支持 OpenAI 兼容、智谱 Coding Plan、DeepSeek、硅基流动、Gemini、Claude 等），密钥仅保存在本机系统加密区。
+</div>
 
 ---
 
-## 目录结构
+## 界面一览
 
-| 目录 | 说明 |
-|---|---|
-| `packages/contracts/` | 公共/内部严格 TypeScript 契约、Zod 运行时 Schema 与 S01–S04 夹具 |
-| `packages/engine/` | Local-First 领域规则、双步叙事管线、本地 SQLite 仓储迁移与模型直连适配器 |
-| `frontend/` | React 19 + TS + Vite 6 + Electron 35 + Capacitor 6 双端客户端 |
-| `tests/` | 契约隔离、真实 SQLite 确定性联调与故障注入自动化测试（发布前全量基线 37 个文件 / 530 项测试） |
-| `哀鸿·雪落无声_v20.0/` | 默认故事基线只读原稿与插图资源（保留 `哀鸿·雪落无声_v19.0/` 历史基线只读） |
-| `docs/` | 架构对齐文档、发布打包手册与验收记录 |
-| `.github/workflows/` | Windows 便携版 `.exe` 与 Android `.apk` 云端自动构建工作流 |
+> 以下界面均截取自本地静态构建 UI（使用公开 S02 夹具数据，不含任何真实密钥、私密存档或剧透事件）。
+
+<table>
+  <tr>
+    <td width="50%" align="center">
+      <strong>宣纸日卷 · 戏台差分与编剧工具条</strong><br/>
+      <sub>S02 当面相会、冬装立绘差分、表情快捷栏与建议行动</sub><br/><br/>
+      <img src="./docs/screenshots/02-play-day-desktop.png" alt="宣纸日卷桌面端戏台" width="100%" />
+    </td>
+    <td width="50%" align="center">
+      <strong>寒夜墨卷 · 纯净玩家阅读模式</strong><br/>
+      <sub>夜间低对比护眼配色，零调试元素干扰的沉浸式双栏书卷</sub><br/><br/>
+      <img src="./docs/screenshots/03-play-dark-desktop.png" alt="寒夜墨卷纯玩家视图" width="100%" />
+    </td>
+  </tr>
+  <tr>
+    <td width="64%" align="center">
+      <strong>编剧实时视窗 · 17 条原文世界书热注入</strong><br/>
+      <sub>桌面/手机双端同步热编辑常驻手册、关键词词条与尾部强提醒（`03_编剧补充规则.md`）</sub><br/><br/>
+      <img src="./docs/screenshots/04-writer-worldbook.png" alt="编剧实时视窗与原文世界书" width="100%" />
+    </td>
+    <td width="36%" align="center">
+      <strong>移动端（390dp）三态书卷</strong><br/>
+      <sub>全屏立绘赏画 / 羽化文字遮罩 / 展卷长文回看</sub><br/><br/>
+      <img src="./docs/screenshots/05-play-mobile.png" alt="移动端 390dp 书卷界面" width="240" />
+    </td>
+  </tr>
+</table>
 
 ---
 
-## 快速开始
+## 核心架构与功能
+
+《哀鸿·雪落无声（Silent Snow）》不依赖任何中心游戏服务器，全部剧情推演、状态机校验、SQLite 持久化与大模型通信都在用户自己的设备本地完成（**Local-First**）：
+
+### 1. 确定性本地叙事引擎（`packages/engine/`、`packages/contracts/`）
+- **Writer + Extractor 双步流水线**：将文学正文生成（Stage 1）与结构化事件/回应点提取及纠错（Stage 2）解耦；支持配置独立 `extractor_model` 甚至跨站解析模型分流，以及 OpenAI 兼容 / Gemini / Anthropic（含 MiniMax 适配与 Anthropic 缓存控制）本地直连与可调超时（15–180s）。
+- **180,000 字符全本常驻上下文 + 按阶段注入**：每轮正戏常驻 `00_开团与主持手册.md` 与 `01_人物.md`，按 W01–W11 场景自动切片加载 `03_编剧补充规则.md`，按关键词触发 `04_原文世界书.json` 考据摘录；对话历史超限时优先按二分策略裁剪较早文本，完整保留核心规则与当前回合。
+- **严格因果与反剧透护栏**：
+  - 顺治六年农历日历 DAG（支持 `v23.3` 痘神庙前殿/后殿合并、每日晨检出疹时程、动态 `D0` 窗口 `二月十六–二月廿五`、自由快进目标与精确子时/丑时跨夜校时）；
+  - 教学骰 / 普通 d20 骰 / 命运骰锁定、隔墙与未知声源零身份/神态泄漏、OOC 场外快通道严格拦截内部字段与私有文档名。
+- **跨平台四端口抽象 & 存档升级**：通过 `SqliteDriver`、`HttpTransport`、`SecretStore`、`StorySourceLoader` 四个纯接口端口运行于 Node/Vitest、Electron 桌面端与 Capacitor Android/iOS 客户端；SQLite 迁移链已演进至 `migration 008`，无损自动升级 `v19.0` / `v20.0` / `v22.0` / `v22.8` 旧库与口令加密存档包至 `v23.3`。
+
+### 2. 四端书卷美学客户端（`frontend/`）
+- **书卷美学与视听舞台**：宣纸日卷 / 寒夜墨卷双主题，内置离线 `Noto Serif SC` 子集与宋体/楷体/黑体字号行距调节；33 张高分 WebP 立绘差分（`winter-sumptuous`）、11 张全场景背景、7 席正式 CG 曝光回执、时辰光氛、飘雪画布，以及 OGG / AAC `.m4a` 双格式 10 轨古风配乐与拟音。
+- **编剧工作台（Writer Workbench）**：支持连接本地原稿目录自动监听热重载、`Prompt 实时视窗` 查看各分段 Token 预估与修复轨迹、17 条原文世界书实时开关与检索、W01–W11 一键检查点与自定义日期/地点沙盒空降。
+- **多端原生集成**：Windows Electron 桌面端（DPAPI 密钥保护 + 便携 `.exe`）、macOS Electron（原生标题栏/菜单栏 + arm64/x64 `.dmg`）、Android Capacitor 6（原生 SQLite + SAF 导入导出）、iOS Capacitor 6（WKWebView + `.m4a` 音轨 + Swift 文件分享桥）。
+
+---
+
+## 分支职责与编剧协作
+
+| 分支 | 定位 | 说明与维护规则 |
+|---|---|---|
+| **`main`** | **主开发与唯一代码基准分支** | **所有源码、引擎、前端与文档改动均从 `main` 合入并统一下发。** |
+| **`feat/mac-ios`** | **打包触发分支** | 仅用于按 `main` 状态触发苹果/多端 CI 打包（由 `main` 向下同步，不独立积累功能分化）。 |
+| [`script`](https://github.com/cOkieeman/silent-snow/tree/script) | **独立纯剧本维护分支** | **孤立分支（无代码文件）**：根目录只含 `00`–`04` 剧本文档、`CG/01.png`–`07.png` 与编剧指引，供编剧直接在 GitHub 网页拖拽上传更新；自带 `.github/workflows/validate-script.yml` 自动检查必需锚点与世界书洁净度。 |
+
+---
+
+## 仓库目录结构
+
+```text
+silent-snow/
+├── packages/contracts/          # 公共 / 内部严格 TypeScript 契约、Zod Schema 与 S01–S04 夹具
+├── packages/engine/             # Local-First 领域规则、叙事管线、模型适配器、检索与 SQLite 迁移 (001–008)
+├── frontend/                    # React 19 + Vite 6 + Electron 35 + Capacitor 6 四端客户端与打包脚本
+├── tests/                       # 契约隔离、真实 SQLite 确定性联调与故障注入全量测试 (39 文件 / 740 项)
+├── 哀鸿·雪落无声_v23.3/         # 当前默认只读故事基线原稿（另保留 v19.0 / v20.0 / v22.0 / v22.8 只读对照）
+├── docs/                        # 协同交接文档、多端构建指南与 UI 展示截图
+└── .github/workflows/           # Windows/Android 双端构建与 macOS/iOS Apple 构建工作流
+```
+
+---
+
+## 快速开始与四端构建
 
 ### 环境要求
-- Node.js `22+`
-- 编译 Android APK 另需 JDK `17` 与 Android SDK `34`（也可直接使用 GitHub Actions 云端编译）
+- **Node.js `22+`** 与 `npm`
+- **本地预览 / 测试无需大模型 API Key**（公开 S01–S04 夹具可直接运行；真模型对局可在客户端「小笺」填写自有 API Key）。
 
-### 1. 安装依赖与运行引擎测试
+### 1. 安装依赖与运行核心校验（根目录）
 ```bash
 npm install
 npm run check:fixtures
@@ -55,34 +114,33 @@ npm run typecheck
 npm test
 ```
 
-### 2. 启动前端开发预览（浏览器）
+### 2. 启动前端开发调试（浏览器）
 ```bash
 cd frontend
 npm install
 npm run dev
 ```
 
-### 3. 本地打包 Windows 桌面便携版（`.exe`）
-```bash
-cd frontend
-npm run pack:win
-```
-输出位于 `frontend/release/`（可选：将 `frontend/.env.builtin.example` 复制为 `frontend/.env.builtin.local` 用于个人私有构建，该文件已被 `.gitignore` 忽略）。
+### 3. 各平台打包命令（在 `frontend/` 目录执行）
 
-### 4. 本地打包 Android 独立安装包（`.apk`）
-```powershell
-cd frontend
-npm run release:android
-```
-或在 Windows 上直接双击 `frontend/一键打包安卓APK.cmd`。
+| 目标平台 | 本地构建命令 | 对应 GitHub Actions 工作流 |
+|---|---|---|
+| **Windows 便携 `.exe`** | `npm run pack:win` 或 `npm run release:win` | `release-dual-platform.yml` |
+| **Android `.apk`** | `npm run release:android`（或双击 `frontend/一键打包安卓APK.cmd`） | `build-android-apk.yml` / `release-dual-platform.yml` |
+| **macOS `.dmg` / `.zip`** | `bash ./scripts/build-mac-release.sh`（macOS 环境） | `build-apple-platforms.yml` |
+| **iOS `.ipa`** | `bash ./scripts/build-ios-release.sh`（macOS + Xcode 环境） | `build-apple-platforms.yml` |
+
+> 各平台详细前置环境、签名与证书说明见 [BUILD_AND_RELEASE_GUIDE.md](./docs/handoff/BUILD_AND_RELEASE_GUIDE.md) 与 [MAC_AND_IOS_BUILD_GUIDE.md](./docs/handoff/MAC_AND_IOS_BUILD_GUIDE.md)。
 
 ---
 
-## 安全与隐私说明
+## 安全与隐私边界
 
-- 本仓库不包含任何 API Key、个人本地存档或二进制发布包；
-- 玩家在客户端「小笺」中填写的 API Key 仅保存在本机（Windows DPAPI 加密 / Android 应用私有存储），不会上传至任何第三方中转服务。
+- 本仓库**不包含**任何 API Key、个人本地存档（`.sqlite`）、签名密钥库（`.jks` / `.keystore`）或二进制安装包；
+- 玩家在客户端「小笺」填写的模型密钥仅存储于本机安全区（Windows DPAPI / macOS & iOS 原生存储 / Android 应用私有存储），全部对话请求由客户端直连所配模型端点，不经过第三方中转收集；
+- 公开界面严格受 `check:public-boundary` 与引擎投影约束，不会泄露主持私记、未公开身份或后台事件触发条件。
 
 ## 改动与验收台账
 
-完整开发演进与各阶段验证记录见 [CHANGELOG.md](./CHANGELOG.md)。
+- 完整历史发版说明见 [CHANGELOG.md](./CHANGELOG.md)；
+- 各条需求（R01–R28）的离线复核记录见 [tests/VERIFICATION.md](./tests/VERIFICATION.md)。

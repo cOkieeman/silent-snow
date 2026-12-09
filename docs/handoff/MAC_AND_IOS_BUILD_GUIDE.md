@@ -94,7 +94,7 @@ bash ./scripts/build-mac-release.sh
 
 仓库已预置 `.github/workflows/build-apple-platforms.yml`（`macos-latest`，**0 密钥公开构建**）。推送至 GitHub 后在网页端进入 **Actions → `Build Apple Platforms (macOS DMG & iOS IPA)` → `Run workflow`**，即可直接下载 `xueluo-macos-dmg` 与 `xueluo-ios-unsigned-ipa`。
 
-> 注意：当前 GitHub 仓库 `cOkieeman/xueluo-wusheng` 为 **Public 公开库**，切勿将任何 `.env.builtin.local` 或私人 API Key 提交或打进公开 GitHub Actions 产物中。
+> 注意：当前 GitHub 仓库 `cOkieeman/silent-snow` 为 **Public 公开库**，切勿将任何 `.env.builtin.local` 或私人 API Key 提交或打进公开 GitHub Actions 产物中。
 
 ---
 
