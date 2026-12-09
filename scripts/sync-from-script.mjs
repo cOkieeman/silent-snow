@@ -1,0 +1,1078 @@
+/**
+ * Deterministic `script` branch / `.zip` patrol, validation, diff diagnostic,
+ * and versioned baseline upgrade scaffold for 《哀鸿·雪落无声》.
+ *
+ * Rules:
+ * - Never merges the orphan `script` branch directly into `main`.
+ * - Never modifies or deletes historical read-only `哀鸿·雪落无声_v*` directories.
+ * - Preserves exact bytes when copying from git blobs or local packages.
+ * - Every `apply` creates (or requires) a dedicated `story-sync/<YYYYMMDD>-<version>` branch
+ *   and increments story baseline + SQLite migration deterministically.
+ */
+import crypto from "node:crypto";
+import { execFileSync } from "node:child_process";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const defaultRepoRoot = path.resolve(__dirname, "..");
+
+const REQUIRED_SCRIPT_FILES = [
+  "00_开团与主持手册.md",
+  "01_人物.md",
+  "02_原作文本.md",
+  "03_编剧补充规则.md",
+  "04_原文世界书.json",
+  "CG/01.png",
+  "CG/02.png",
+  "CG/03.png",
+  "CG/04.png",
+  "CG/05.png",
+  "CG/06.png",
+  "CG/07.png",
+];
+
+const INVENTORY_FILES = [
+  "00_开团与主持手册.md",
+  "01_人物.md",
+  "02_原作文本.md",
+  "CG/01.png",
+  "CG/02.png",
+  "CG/03.png",
+  "CG/04.png",
+  "CG/05.png",
+  "CG/06.png",
+  "CG/07.png",
+];
+
+const REQUIRED_MANUAL_TARGETS = [
+  "fixed-intro",
+  "gate-opening",
+  "第一段 队伍里",
+  "第三段 偷听教学",
+  "2.2 一颗骰子，两种结果",
+  "0.3 车卡",
+  "4.1 方知宥",
+  "6.2 人物意愿与外部可行性",
+  "temple-night",
+  "fan-12",
+  "theatre-14",
+  "banquet-15",
+  "dance-15",
+  "cg",
+];
+
+const REQUIRED_CHARACTER_TARGETS = [
+  "reflection",
+  "ref-r0",
+  "ref-r05",
+  "ref-r1",
+  "ref-r2",
+  "ref-r3",
+  "ref-r4",
+  "ref-r41",
+  "ref-r42",
+  "ref-r6",
+  "ref-r7",
+  "ref-continuity",
+  "ref-vitality",
+  "ref-reconcile",
+  "三、气口：在哪里把这一轮交给玩家",
+];
+
+const VALID_STAGE_IDS = new Set([
+  "W01_FIRST_NIGHT",
+  "W02_POX_TEMPLE_DAY11",
+  "W03_POX_TEMPLE_DAY12_TALK",
+  "W04_HUODE_OLD_LIN",
+  "W05_CITY_SHOP_INVESTIGATION",
+  "W06_DAY15_BANQUET",
+  "W07_COURTYARD_DAILY",
+  "W08_COURTYARD_WALL_SACHET",
+  "W09_INQUIRY_TIGHTENED",
+  "W10_DEPARTURE_FERRY_FATE",
+  "W11_RECONCILIATION",
+]);
+
+const PNG_MAGIC = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+const PROTECTED_BRANCHES = new Set(["main", "feat/mac-ios", "script"]);
+
+function runCommand(cmd, args, cwd, allowFail = false) {
+  try {
+    return {
+      ok: true,
+      stdout: execFileSync(cmd, args, {
+        cwd,
+        encoding: "utf8",
+        maxBuffer: 64 * 1024 * 1024,
+        stdio: ["ignore", "pipe", "pipe"],
+      }),
+    };
+  } catch (err) {
+    if (allowFail) {
+      return {
+        ok: false,
+        stdout: err.stdout ? String(err.stdout) : "",
+        stderr: err.stderr ? String(err.stderr) : err.message,
+      };
+    }
+    const stderr = err.stderr ? String(err.stderr).trim() : err.message;
+    throw new Error(`Command failed (${cmd} ${args.join(" ")}): ${stderr}`);
+  }
+}
+
+function runCommandBytes(cmd, args, cwd) {
+  return execFileSync(cmd, args, {
+    cwd,
+    maxBuffer: 64 * 1024 * 1024,
+    stdio: ["ignore", "pipe", "pipe"],
+  });
+}
+
+function printHelp() {
+  console.log(`Usage:
+  node ./scripts/sync-from-script.mjs patrol [options]
+  node ./scripts/sync-from-script.mjs validate [options]
+  node ./scripts/sync-from-script.mjs apply --next-version v23.4 [options]
+
+Options:
+  --source <spec>              origin/script (default), pr:<number>, zip:<path>, or dir:<path>
+  --next-version <vXX.X>       Explicit next story version (default: auto-increment minor, e.g. v23.3 -> v23.4)
+  --date <YYYYMMDD>            Date stamp for branch name (default: today's Asia/Shanghai YYYYMMDD)
+  --create-branch              Create & checkout branch story-sync/<YYYYMMDD>-<nextVersion> before apply
+  --allow-protected-branch     Allow apply on main / feat/mac-ios / script (not recommended)
+  --allow-shrink               Allow 02_原作文本.md size shrink > 15% vs baseline
+  --force                      Overwrite target 哀鸿·雪落无声_<nextVersion>/ if it already exists
+  --no-fetch                   Skip git fetch origin script
+  --skip-worldbook             Skip regenerating frontend/public/default-worldbook.json during apply
+  --report-out <path>          Write Markdown report to file
+  --json                       Print JSON summary to stdout
+  --repo-root <path>           Override repo root path (default: parent of scripts/)
+`);
+}
+
+function parseArgs(argv) {
+  const positional = [];
+  const opts = {
+    source: "origin/script",
+    nextVersion: null,
+    date: null,
+    createBranch: false,
+    allowProtectedBranch: false,
+    allowShrink: false,
+    force: false,
+    noFetch: false,
+    skipWorldbook: false,
+    reportOut: null,
+    json: false,
+    repoRoot: defaultRepoRoot,
+  };
+  for (let i = 0; i < argv.length; i += 1) {
+    const arg = argv[i];
+    if (arg === "-h" || arg === "--help") {
+      printHelp();
+      process.exit(0);
+    } else if (arg === "--source" && argv[i + 1]) {
+      opts.source = argv[++i];
+    } else if (arg === "--next-version" && argv[i + 1]) {
+      opts.nextVersion = argv[++i];
+    } else if (arg === "--date" && argv[i + 1]) {
+      opts.date = argv[++i];
+    } else if (arg === "--create-branch") {
+      opts.createBranch = true;
+    } else if (arg === "--allow-protected-branch") {
+      opts.allowProtectedBranch = true;
+    } else if (arg === "--allow-shrink") {
+      opts.allowShrink = true;
+    } else if (arg === "--force") {
+      opts.force = true;
+    } else if (arg === "--no-fetch") {
+      opts.noFetch = true;
+    } else if (arg === "--skip-worldbook") {
+      opts.skipWorldbook = true;
+    } else if (arg === "--report-out" && argv[i + 1]) {
+      opts.reportOut = argv[++i];
+    } else if (arg === "--json") {
+      opts.json = true;
+    } else if (arg === "--repo-root" && argv[i + 1]) {
+      opts.repoRoot = path.resolve(argv[++i]);
+    } else if (!arg.startsWith("-")) {
+      positional.push(arg);
+    } else {
+      throw new Error(`Unknown option: ${arg}`);
+    }
+  }
+  const command = positional[0] || "patrol";
+  if (!["patrol", "validate", "apply"].includes(command)) {
+    throw new Error(`Unknown subcommand "${command}". Expected patrol, validate, or apply.`);
+  }
+  return { command, opts };
+}
+
+function getDateStamp(explicitDate) {
+  if (explicitDate) {
+    if (!/^\d{8}$/.test(explicitDate)) throw new Error(`Invalid --date "${explicitDate}", expected YYYYMMDD.`);
+    return explicitDate;
+  }
+  const parts = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Asia/Shanghai",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).formatToParts(new Date());
+  const byType = Object.fromEntries(parts.map((p) => [p.type, p.value]));
+  return `${byType.year}${byType.month}${byType.day}`;
+}
+
+function suggestNextVersion(currentVersion) {
+  const m = /^v(\d+)\.(\d+)$/.exec(currentVersion);
+  if (!m) throw new Error(`Cannot parse current story version "${currentVersion}". Pass --next-version explicitly.`);
+  return `v${m[1]}.${Number(m[2]) + 1}`;
+}
+
+function slugUnderscore(version) {
+  return version.replace(/\./g, "_");
+}
+
+function slugHyphen(version) {
+  return version.replace(/\./g, "-");
+}
+
+function sha256Buffer(buf) {
+  return crypto.createHash("sha256").update(buf).digest("hex");
+}
+
+function computeManifestHash(entries) {
+  return sha256Buffer(Buffer.from(JSON.stringify(entries.map((e) => [e.path, e.size, e.sha256])), "utf8"));
+}
+
+function detectCurrentState(repoRoot) {
+  const publicTs = fs.readFileSync(path.join(repoRoot, "packages/contracts/src/public.ts"), "utf8");
+  const versionMatch = /export const STORY_VERSION = "(v\d+\.\d+)";/.exec(publicTs);
+  if (!versionMatch) throw new Error("Unable to locate STORY_VERSION in packages/contracts/src/public.ts");
+  const currentVersion = versionMatch[1];
+
+  const storageTs = fs.readFileSync(path.join(repoRoot, "packages/engine/src/storage/index.ts"), "utf8");
+  const migMatch = /const latestMigration = (\d+);/.exec(storageTs);
+  if (!migMatch) throw new Error("Unable to locate latestMigration in packages/engine/src/storage/index.ts");
+  const latestMigration = Number(migMatch[1]);
+
+  const manifestTs = fs.readFileSync(path.join(repoRoot, "packages/engine/src/retrieval/manifest.ts"), "utf8");
+  const baselineDir = path.join(repoRoot, `哀鸿·雪落无声_${currentVersion}`);
+  if (!fs.existsSync(baselineDir)) {
+    throw new Error(`Current baseline story folder missing: ${baselineDir}`);
+  }
+
+  const baselineInventory = INVENTORY_FILES.map((rel) => {
+    const buf = fs.readFileSync(path.join(baselineDir, rel));
+    return { path: rel, size: buf.length, sha256: sha256Buffer(buf) };
+  });
+  const currentManifestHash = computeManifestHash(baselineInventory);
+
+  return {
+    currentVersion,
+    latestMigration,
+    baselineDir,
+    baselineInventory,
+    currentManifestHash,
+    hasManifestHashInFile: manifestTs.includes(currentVersion),
+  };
+}
+
+function indexMarkdownSections(text) {
+  const sections = [];
+  const open = [];
+  let line = 0;
+  let offset = 0;
+  let anchor;
+  for (const row of text.split("\n")) {
+    line += 1;
+    const heading = /^(#{1,6}) +(.+?)\r?$/.exec(row);
+    const marker = /^<a id="([^"]+)"><\/a>\s*$/.exec(row);
+    const anchoredLabel = anchor ? /^\*\*(.+?)\*\*(?:\s|$)/u.exec(row) : null;
+    const title = heading?.[2] ?? anchoredLabel?.[1];
+    if (marker) {
+      anchor = marker[1];
+    } else if (title) {
+      const depth = heading ? heading[1].length : Math.min(6, (open.at(-1)?.depth ?? 0) + 1);
+      while (open.length && open[open.length - 1].depth >= depth) {
+        open.pop().end = offset;
+      }
+      const section = { title, depth, line, anchor, start: offset, end: text.length };
+      anchor = undefined;
+      sections.push(section);
+      open.push(section);
+    } else if (row.trim()) {
+      anchor = undefined;
+    }
+    offset += row.length + 1;
+  }
+  return sections;
+}
+
+function extractQuotedGateOpening(manualText) {
+  const parts = manualText.split(/### 第一段 队伍里\s*\r?\n/);
+  if (parts.length < 2) return null;
+  const sub = parts[1].split(/\r?\n### 第二段 前面两人说话/);
+  if (sub.length < 2) return null;
+  return sub[0]
+    .split(/\r?\n/)
+    .filter((row) => row.startsWith("> "))
+    .map((row) => row.slice(2))
+    .join("\n\n");
+}
+
+function findStoryRootInExtractedDir(rootDir) {
+  if (fs.existsSync(path.join(rootDir, "00_开团与主持手册.md"))) {
+    return rootDir;
+  }
+  const entries = fs.readdirSync(rootDir, { withFileTypes: true }).filter((d) => d.isDirectory());
+  for (const dir of entries) {
+    const candidate = path.join(rootDir, dir.name);
+    if (fs.existsSync(path.join(candidate, "00_开团与主持手册.md"))) {
+      return candidate;
+    }
+  }
+  return rootDir;
+}
+
+function stageGitRefFiles(repoRoot, gitRef) {
+  const tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), "xueluo-script-ref-"));
+  for (const rel of REQUIRED_SCRIPT_FILES) {
+    const check = runCommand("git", ["cat-file", "-e", `${gitRef}:${rel}`], repoRoot, true);
+    if (!check.ok) continue;
+    const bytes = runCommandBytes("git", ["cat-file", "blob", `${gitRef}:${rel}`], repoRoot);
+    const dst = path.join(tempRoot, rel);
+    fs.mkdirSync(path.dirname(dst), { recursive: true });
+    fs.writeFileSync(dst, bytes);
+  }
+  const commitSha = runCommand("git", ["rev-parse", "--short", gitRef], repoRoot).stdout.trim();
+  const commitSubject = runCommand("git", ["log", "-1", "--pretty=%s", gitRef], repoRoot).stdout.trim();
+  return {
+    dir: tempRoot,
+    cleanup: () => fs.rmSync(tempRoot, { recursive: true, force: true }),
+    meta: { kind: "git", ref: gitRef, sha: commitSha, subject: commitSubject },
+  };
+}
+
+function resolveIncomingSource(repoRoot, sourceSpec, noFetch) {
+  if (sourceSpec === "origin/script" || sourceSpec === "script") {
+    if (!noFetch) {
+      runCommand("git", ["fetch", "origin", "script"], repoRoot);
+    }
+    return stageGitRefFiles(repoRoot, "origin/script");
+  }
+  if (sourceSpec.startsWith("pr:")) {
+    const prNumber = sourceSpec.slice(3).trim();
+    if (!/^\d+$/.test(prNumber)) throw new Error(`Invalid PR number in --source: ${sourceSpec}`);
+    if (!noFetch) {
+      runCommand("git", ["fetch", "origin", `pull/${prNumber}/head:refs/tmp/pr-${prNumber}`], repoRoot);
+    }
+    const staged = stageGitRefFiles(repoRoot, `refs/tmp/pr-${prNumber}`);
+    staged.meta.prNumber = Number(prNumber);
+    return staged;
+  }
+  if (sourceSpec.startsWith("zip:") || sourceSpec.toLowerCase().endsWith(".zip")) {
+    const rawZip = sourceSpec.startsWith("zip:") ? sourceSpec.slice(4) : sourceSpec;
+    const zipPath = path.resolve(repoRoot, rawZip);
+    if (!fs.existsSync(zipPath)) throw new Error(`Zip file not found: ${zipPath}`);
+    const tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), "xueluo-script-zip-"));
+    const pyCheck = runCommand("python", ["-m", "zipfile", "-e", zipPath, tempRoot], repoRoot, true);
+    if (!pyCheck.ok) {
+      runCommand(
+        "powershell",
+        ["-NoProfile", "-Command", `Expand-Archive -LiteralPath '${zipPath.replace(/'/g, "''")}' -DestinationPath '${tempRoot.replace(/'/g, "''")}' -Force`],
+        repoRoot
+      );
+    }
+    return {
+      dir: findStoryRootInExtractedDir(tempRoot),
+      cleanup: () => fs.rmSync(tempRoot, { recursive: true, force: true }),
+      meta: { kind: "zip", path: zipPath },
+    };
+  }
+  const dirPath = path.resolve(repoRoot, sourceSpec.startsWith("dir:") ? sourceSpec.slice(4) : sourceSpec);
+  if (!fs.existsSync(dirPath) || !fs.statSync(dirPath).isDirectory()) {
+    throw new Error(`Directory not found: ${dirPath}`);
+  }
+  return {
+    dir: findStoryRootInExtractedDir(dirPath),
+    cleanup: () => {},
+    meta: { kind: "dir", path: dirPath },
+  };
+}
+
+function validateStoryDirectory(dir, baselineDir, allowShrink = false) {
+  const errors = [];
+  const warnings = [];
+  const files = [];
+
+  for (const rel of REQUIRED_SCRIPT_FILES) {
+    const full = path.join(dir, rel);
+    if (!fs.existsSync(full) || !fs.statSync(full).isFile()) {
+      errors.push(`缺少必需文件: ${rel}`);
+      continue;
+    }
+    const bytes = fs.readFileSync(full);
+    if (bytes.length === 0) {
+      errors.push(`文件不能为空: ${rel}`);
+      continue;
+    }
+    if (rel.endsWith(".png") && (bytes.length < 8 || Buffer.compare(bytes.subarray(0, 8), PNG_MAGIC) !== 0)) {
+      errors.push(`PNG 文件头损坏: ${rel}`);
+    }
+    files.push({ path: rel, size: bytes.length, sha256: sha256Buffer(bytes) });
+  }
+
+  const checkBook = (rel, targets) => {
+    const full = path.join(dir, rel);
+    if (!fs.existsSync(full)) return;
+    const text = fs.readFileSync(full, "utf8");
+    const sections = indexMarkdownSections(text);
+    for (const target of targets) {
+      const hit = sections.find((s) => s.anchor === target || s.title === target);
+      if (!hit) {
+        errors.push(`${rel} 缺少运行锚点或标题: ${target}`);
+        continue;
+      }
+      if (target === "fixed-intro") {
+        const body = text.slice(hit.start, hit.end);
+        if (!body.split(/\r?\n/).some((row) => row.startsWith(">"))) {
+          errors.push(`${rel} 的 fixed-intro 缺少 '>' 固定导语引用行`);
+        }
+      }
+    }
+  };
+
+  checkBook("00_开团与主持手册.md", REQUIRED_MANUAL_TARGETS);
+  checkBook("01_人物.md", REQUIRED_CHARACTER_TARGETS);
+
+  const baselineOrig = path.join(baselineDir, "02_原作文本.md");
+  const incomingOrig = path.join(dir, "02_原作文本.md");
+  if (fs.existsSync(baselineOrig) && fs.existsSync(incomingOrig)) {
+    const baseSize = fs.statSync(baselineOrig).size;
+    const incSize = fs.statSync(incomingOrig).size;
+    if (incSize < baseSize * 0.85) {
+      const msg = `02_原作文本.md 体积缩水超过 15%（${baseSize} -> ${incSize} 字节），疑似截断`;
+      if (allowShrink) warnings.push(msg);
+      else errors.push(msg);
+    }
+  }
+
+  const supPath = path.join(dir, "03_编剧补充规则.md");
+  if (fs.existsSync(supPath)) {
+    const supText = fs.readFileSync(supPath, "utf8");
+    for (const m of supText.matchAll(/^##[ \t]+\[stage:([A-Z0-9_]+)\]/gmu)) {
+      if (!VALID_STAGE_IDS.has(m[1])) {
+        warnings.push(`03_编剧补充规则.md 出现未登记阶段 ID: [stage:${m[1]}]（若属新阶段需同步扩展引擎）`);
+      }
+    }
+    if (supText.length > 16000) {
+      warnings.push(`03_编剧补充规则.md 总长 ${supText.length} 字符（建议控制在 16,000 字符内）`);
+    }
+  }
+
+  const wbPath = path.join(dir, "04_原文世界书.json");
+  if (fs.existsSync(wbPath)) {
+    try {
+      const doc = JSON.parse(fs.readFileSync(wbPath, "utf8"));
+      if (!doc || typeof doc !== "object" || doc.version !== 1 || !Array.isArray(doc.entries)) {
+        errors.push('04_原文世界书.json 顶层必须为 { "version": 1, "entries": [...] }');
+      } else {
+        const seenIds = new Set();
+        const junkTail = /([。！？…—”」』])\s*(?:[\]］]|[\\/`<>$+@!&:~^(){}|,;0-9A-Za-z"'])+$/u;
+        const uiNoise = /關閉對話方塊|载入此存盘|是否初始化所有设定|解锁条件：阅读/u;
+        for (const [idx, entry] of doc.entries.entries()) {
+          if (!entry || typeof entry !== "object") {
+            errors.push(`04_原文世界书.json entries[${idx}] 不是有效对象`);
+            continue;
+          }
+          const id = typeof entry.id === "string" ? entry.id.trim() : "";
+          const title = typeof entry.title === "string" ? entry.title.trim() : "";
+          const content = typeof entry.content === "string" ? entry.content.trim() : "";
+          if (!id) errors.push(`04_原文世界书.json entries[${idx}] 缺少非空 id`);
+          else if (seenIds.has(id)) errors.push(`04_原文世界书.json 存在重复 id: ${id}`);
+          else seenIds.add(id);
+          if (!title) errors.push(`04_原文世界书.json [${id || idx}] 缺少非空 title`);
+          if (typeof entry.enabled !== "boolean") errors.push(`04_原文世界书.json [${id || idx}] enabled 必须为布尔值`);
+          if (!Array.isArray(entry.keywords)) errors.push(`04_原文世界书.json [${id || idx}] keywords 必须为字符串数组`);
+          if (!content) {
+            errors.push(`04_原文世界书.json [${id || idx}] content 不能为空`);
+            continue;
+          }
+          if (uiNoise.test(content)) errors.push(`04_原文世界书.json [${id || idx}] 含疑似菜单/UI解包噪声`);
+          for (const [lno, line] of content.split(/\r?\n/).entries()) {
+            if (junkTail.test(line)) {
+              errors.push(`04_原文世界书.json [${id || idx}] 第 ${lno + 1} 行末尾含疑似解包残留字符`);
+            }
+          }
+        }
+      }
+    } catch (err) {
+      errors.push(`04_原文世界书.json 解析失败: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  }
+
+  return { ok: errors.length === 0, errors, warnings, files };
+}
+
+function diffBookSections(baseText, incText) {
+  const baseSecs = indexMarkdownSections(baseText);
+  const incSecs = indexMarkdownSections(incText);
+  const byKey = (list) => new Map(list.map((s) => [s.anchor ? `anchor:${s.anchor}` : `title:${s.title}`, s]));
+  const baseMap = byKey(baseSecs);
+  const incMap = byKey(incSecs);
+
+  const added = [];
+  const removed = [];
+  const modified = [];
+  for (const [k, s] of incMap) {
+    if (!baseMap.has(k)) added.push(s.anchor ? `${s.title} (#${s.anchor})` : s.title);
+    else {
+      const oldS = baseMap.get(k);
+      const oldSlice = baseText.slice(oldS.start, oldS.end);
+      const newSlice = incText.slice(s.start, s.end);
+      if (oldSlice !== newSlice) modified.push(s.anchor ? `${s.title} (#${s.anchor})` : s.title);
+    }
+  }
+  for (const [k, s] of baseMap) {
+    if (!incMap.has(k)) removed.push(s.anchor ? `${s.title} (#${s.anchor})` : s.title);
+  }
+  return { added, removed, modified };
+}
+
+function normalizeLfBuffer(buf) {
+  return Buffer.from(buf.toString("utf8").replace(/\r\n/g, "\n"), "utf8");
+}
+
+function isTextFile(rel) {
+  return /\.(md|txt|json)$/i.test(rel);
+}
+
+function inspectScriptDiff(incomingDir, baselineDir) {
+  const fileDiffs = [];
+  for (const rel of REQUIRED_SCRIPT_FILES) {
+    const baseFull = path.join(baselineDir, rel);
+    const incFull = path.join(incomingDir, rel);
+    const baseExists = fs.existsSync(baseFull);
+    const incExists = fs.existsSync(incFull);
+    const baseBuf = baseExists ? fs.readFileSync(baseFull) : null;
+    const incBuf = incExists ? fs.readFileSync(incFull) : null;
+    const baseHash = baseBuf ? sha256Buffer(baseBuf) : null;
+    const incHash = incBuf ? sha256Buffer(incBuf) : null;
+    let status = !baseExists ? "added" : !incExists ? "removed" : baseHash === incHash ? "unchanged" : "changed";
+    if (status === "changed" && isTextFile(rel) && baseBuf && incBuf) {
+      if (sha256Buffer(normalizeLfBuffer(baseBuf)) === sha256Buffer(normalizeLfBuffer(incBuf))) {
+        status = "line_ending_only";
+      }
+    }
+    fileDiffs.push({
+      path: rel,
+      status,
+      baseSize: baseBuf ? baseBuf.length : 0,
+      newSize: incBuf ? incBuf.length : 0,
+      baseSha256: baseHash,
+      newSha256: incHash,
+    });
+  }
+
+  const changedFiles = fileDiffs.filter((f) => f.status !== "unchanged" && f.status !== "line_ending_only");
+  const lineEndingOnlyFiles = fileDiffs.filter((f) => f.status === "line_ending_only");
+  const bookChanges = {};
+  for (const book of ["00_开团与主持手册.md", "01_人物.md"]) {
+    const b = path.join(baselineDir, book);
+    const n = path.join(incomingDir, book);
+    if (fs.existsSync(b) && fs.existsSync(n)) {
+      const bt = fs.readFileSync(b, "utf8").replace(/\r\n/g, "\n");
+      const nt = fs.readFileSync(n, "utf8").replace(/\r\n/g, "\n");
+      if (bt !== nt) bookChanges[book] = diffBookSections(bt, nt);
+    }
+  }
+
+  let gateOpeningChanged = false;
+  if (bookChanges["00_开团与主持手册.md"]) {
+    const oldOpening = extractQuotedGateOpening(fs.readFileSync(path.join(baselineDir, "00_开团与主持手册.md"), "utf8"));
+    const newOpening = extractQuotedGateOpening(fs.readFileSync(path.join(incomingDir, "00_开团与主持手册.md"), "utf8"));
+    gateOpeningChanged = oldOpening !== newOpening;
+  }
+
+  let worldbookDelta = null;
+  const wbChanged = changedFiles.some((f) => f.path === "04_原文世界书.json");
+  if (wbChanged) {
+    try {
+      const oldCount = JSON.parse(fs.readFileSync(path.join(baselineDir, "04_原文世界书.json"), "utf8")).entries.length;
+      const newCount = JSON.parse(fs.readFileSync(path.join(incomingDir, "04_原文世界书.json"), "utf8")).entries.length;
+      worldbookDelta = { oldCount, newCount };
+    } catch {
+      worldbookDelta = { parseError: true };
+    }
+  }
+
+  const cgChanged = changedFiles.some((f) => f.path.startsWith("CG/"));
+  const originalChanged = changedFiles.some((f) => f.path === "02_原作文本.md");
+  const ruleAttentionReasons = [];
+  if (gateOpeningChanged) ruleAttentionReasons.push("开场逐字正文（gateOpening）有改动，需核对 packages/engine/src/retrieval/index.ts 与旧档兼容判断");
+  if (bookChanges["00_开团与主持手册.md"]) ruleAttentionReasons.push("00_开团与主持手册.md 有章节变更，需核查日历/地点/阶段规则（calendar.ts / turn-preset.ts / writer.ts）");
+  if (bookChanges["01_人物.md"]) ruleAttentionReasons.push("01_人物.md 有章节变更，需核查 Reflection 锚点与 tests/narrative/sources.test.ts 断言");
+  if (originalChanged) ruleAttentionReasons.push("02_原作文本.md 正文内容有改动，需同步核查 tests/narrative/sources.test.ts 中的历史 SHA-256 一致性断言");
+  if (cgChanged) ruleAttentionReasons.push("CG 图片字节有变动，需同步检查 frontend/public/media/v0.1/ 与展示逻辑");
+
+  return {
+    hasChanges: changedFiles.length > 0,
+    fileDiffs,
+    changedFiles,
+    lineEndingOnlyFiles,
+    bookChanges,
+    gateOpeningChanged,
+    worldbookDelta,
+    needsRuleReview: ruleAttentionReasons.length > 0,
+    ruleAttentionReasons,
+  };
+}
+
+function patrolOpenScriptPrs(repoRoot) {
+  const res = runCommand(
+    "gh",
+    [
+      "pr",
+      "list",
+      "--base",
+      "script",
+      "--state",
+      "open",
+      "--json",
+      "number,title,author,headRefName,headRefOid,updatedAt,url,statusCheckRollup",
+    ],
+    repoRoot,
+    true
+  );
+  if (!res.ok) {
+    return { available: false, error: res.stderr, prs: [] };
+  }
+  return { available: true, prs: JSON.parse(res.stdout || "[]") };
+}
+
+function replaceExact(filePath, searchValue, replacement) {
+  const original = fs.readFileSync(filePath, "utf8");
+  const updated =
+    typeof searchValue === "string" ? original.split(searchValue).join(replacement) : original.replace(searchValue, replacement);
+  if (original === updated) {
+    throw new Error(`Pattern not matched in ${filePath}: ${String(searchValue)}`);
+  }
+  fs.writeFileSync(filePath, updated, "utf8");
+}
+
+function replaceIfPresent(filePath, searchValue, replacement) {
+  if (!fs.existsSync(filePath)) return false;
+  const original = fs.readFileSync(filePath, "utf8");
+  const updated =
+    typeof searchValue === "string" ? original.split(searchValue).join(replacement) : original.replace(searchValue, replacement);
+  if (original === updated) return false;
+  fs.writeFileSync(filePath, updated, "utf8");
+  return true;
+}
+
+function updateContractsAndFixtures(repoRoot, vOld, vNew) {
+  const publicTsPath = path.join(repoRoot, "packages/contracts/src/public.ts");
+  replaceExact(publicTsPath, `export const STORY_VERSION = "${vOld}";`, `export const STORY_VERSION = "${vNew}";`);
+  replaceExact(
+    publicTsPath,
+    /export const LEGACY_STORY_VERSIONS = \[(.*?)\] as const;/,
+    (_m, inner) => `export const LEGACY_STORY_VERSIONS = [${inner}, "${vOld}"] as const;`
+  );
+
+  const internalJsonPath = path.join(repoRoot, "packages/contracts/src/fixtures/internal.json");
+  replaceExact(internalJsonPath, `"story_version": "${vOld}"`, `"story_version": "${vNew}"`);
+  runCommand("node", ["packages/contracts/scripts/generate-public-fixtures.mjs"], repoRoot);
+
+  const contractsReadme = path.join(repoRoot, "packages/contracts/README.md");
+  replaceIfPresent(contractsReadme, `新档使用 ${vOld}，导入时也接受指纹匹配的 v19.0、v20.0、v22.0 与 v22.8 存档包。`, `新档使用 ${vNew}，导入时也接受指纹匹配的过往各版（含 ${vOld}）存档包。`);
+  replaceIfPresent(contractsReadme, `新档使用 ${vOld}`, `新档使用 ${vNew}`);
+}
+
+function updateManifestAndMigration(repoRoot, vOld, vNew, latestMigration, currentManifestHash, incomingDir) {
+  const nextMigration = latestMigration + 1;
+  const migrationStr = String(nextMigration).padStart(3, "0");
+  const newHyphen = slugHyphen(vNew);
+  const newUnderscore = slugUnderscore(vNew);
+
+  const newInventory = INVENTORY_FILES.map((rel) => {
+    const buf = fs.readFileSync(path.join(incomingDir, rel));
+    return { path: rel, size: buf.length, sha256: sha256Buffer(buf) };
+  });
+  const newManifestHash = computeManifestHash(newInventory);
+
+  const manifestPath = path.join(repoRoot, "packages/engine/src/retrieval/manifest.ts");
+  let manifestText = fs.readFileSync(manifestPath, "utf8");
+  manifestText = manifestText.replace(
+    `// Paths are relative to the read-only ${vOld} source root supplied by the platform.`,
+    `// Paths are relative to the read-only ${vNew} source root supplied by the platform.`
+  );
+  manifestText = manifestText.replace(
+    `export const storyVersion = "${vOld}" as const;`,
+    `export const storyVersion = "${vNew}" as const;`
+  );
+  manifestText = manifestText.replace(
+    /export const legacyStoryReleases = \{([\s\S]*?)\} as const;/,
+    (m, body) => `export const legacyStoryReleases = {${body.trimEnd()}\n  "${vOld}": "${currentManifestHash}",\n} as const;`
+  );
+  const varNameFor = (rel) => {
+    if (rel === "00_开团与主持手册.md") return "manualPath";
+    if (rel === "01_人物.md") return "charactersPath";
+    if (rel === "02_原作文本.md") return "originalPath";
+    return `"${rel}"`;
+  };
+  const inventoryBlock =
+    "export const sourceInventory = [\n" +
+    newInventory.map((item) => `  { path: ${varNameFor(item.path)}, size: ${item.size}, sha256: "${item.sha256}" },`).join("\n") +
+    "\n] as const;";
+  manifestText = manifestText.replace(/export const sourceInventory = \[[\s\S]*?\] as const;/, inventoryBlock);
+  fs.writeFileSync(manifestPath, manifestText, "utf8");
+
+  const migFileName = `${migrationStr}-story-${newHyphen}.ts`;
+  const migFilePath = path.join(repoRoot, "packages/engine/migrations", migFileName);
+  const migContent = `/** Update the version-locked campaign table and its successful operation receipts.
+ * Preserve rowids and historical prose across story version upgrades. */
+export const migration${migrationStr} = [
+  \`CREATE TABLE xl_campaigns_${newUnderscore} (
+    id TEXT PRIMARY KEY NOT NULL, payload TEXT NOT NULL CHECK(json_valid(payload)),
+    active_branch_id TEXT GENERATED ALWAYS AS (json_extract(payload, '$.active_branch_id')) VIRTUAL NOT NULL,
+    session_revision INTEGER GENERATED ALWAYS AS (json_extract(payload, '$.session_revision')) VIRTUAL NOT NULL,
+    CHECK(json_extract(payload,'$.campaign_id') IS id AND json_extract(payload,'$.story_version') IS '${vNew}'),
+    CHECK(typeof(session_revision)='integer' AND session_revision>=0),
+    FOREIGN KEY(id,active_branch_id) REFERENCES xl_branches(campaign_id,id) DEFERRABLE INITIALLY DEFERRED
+  )\`,
+  \`INSERT INTO xl_campaigns_${newUnderscore}(rowid, id, payload)
+    SELECT rowid, id, json_set(payload, '$.story_version', '${vNew}') FROM xl_campaigns\`,
+  \`DROP TABLE xl_campaigns\`,
+  \`ALTER TABLE xl_campaigns_${newUnderscore} RENAME TO xl_campaigns\`,
+  \`CREATE TRIGGER xl_campaign_revision BEFORE UPDATE ON xl_campaigns
+    WHEN NEW.session_revision < OLD.session_revision OR
+      (NEW.active_branch_id IS NOT OLD.active_branch_id AND NEW.session_revision <= OLD.session_revision)
+    BEGIN SELECT RAISE(ABORT,'stale campaign revision'); END\`,
+  \`CREATE INDEX xl_latest_campaign ON xl_campaigns(json_extract(payload,'$.updated_at') DESC)\`,
+  \`UPDATE xl_operations
+    SET payload = json_set(payload, '$.result.snapshot.story_version', '${vNew}')
+    WHERE json_extract(payload, '$.result.ok') = 1
+      AND json_extract(payload, '$.result.snapshot.story_version') IS '${vOld}'\`,
+];
+`;
+  fs.writeFileSync(migFilePath, migContent, "utf8");
+
+  const storagePath = path.join(repoRoot, "packages/engine/src/storage/index.ts");
+  let storageText = fs.readFileSync(storagePath, "utf8");
+  const prevStr = String(latestMigration).padStart(3, "0");
+  const oldHyphen = slugHyphen(vOld);
+  storageText = storageText.replace(
+    `import { migration${prevStr} } from "../../migrations/${prevStr}-story-${oldHyphen}";`,
+    `import { migration${prevStr} } from "../../migrations/${prevStr}-story-${oldHyphen}";\nimport { migration${migrationStr} } from "../../migrations/${migrationStr}-story-${newHyphen}";`
+  );
+  storageText = storageText.replace(
+    `const latestMigration = ${latestMigration};`,
+    `const latestMigration = ${nextMigration};`
+  );
+  const oldTailRegex = new RegExp(
+    `(if \\(versions\\.length < ${latestMigration}\\) \\{[\\s\\S]*?)(await db\\.run\\("INSERT INTO xl_story_releases\\(story_version,content_hash\\) VALUES \\(\\?,\\?\\)", \\[storyVersion, contentHash\\]\\);\\r?\\n\\s*await db\\.run\\("INSERT INTO xl_migrations\\(version\\) VALUES \\(${latestMigration}\\)"\\);\\r?\\n\\s*if \\(\\(await db\\.query\\("PRAGMA foreign_key_check"\\)\\)\\.length\\) throw new Error\\("Foreign key check failed after migration"\\);\\r?\\n\\s*\\})`
+  );
+  if (!oldTailRegex.test(storageText)) {
+    throw new Error(`Unable to patch migration block ${latestMigration} in packages/engine/src/storage/index.ts`);
+  }
+  storageText = storageText.replace(
+    oldTailRegex,
+    `$1await db.run("INSERT INTO xl_story_releases(story_version,content_hash) VALUES (?,?)",\n            ["${vOld}", legacyStoryReleases["${vOld}"]]);\n          await db.run("INSERT INTO xl_migrations(version) VALUES (${latestMigration})");\n        }\n        if (versions.length < ${nextMigration}) {\n          await verifyLegacyRelease(db, "${vOld}");\n          for (const sql of migration${migrationStr}) await db.exec(sql);\n          await db.run("INSERT INTO xl_story_releases(story_version,content_hash) VALUES (?,?)", [storyVersion, contentHash]);\n          await db.run("INSERT INTO xl_migrations(version) VALUES (${nextMigration})");\n          if ((await db.query("PRAGMA foreign_key_check")).length) throw new Error("Foreign key check failed after migration");\n        }`
+  );
+  fs.writeFileSync(storagePath, storageText, "utf8");
+
+  const engineReadme = path.join(repoRoot, "packages/engine/README.md");
+  replaceIfPresent(engineReadme, `故事基线为 ${vOld}。SQLite 迁移 ${prevStr}`, `故事基线为 ${vNew}。SQLite 迁移 ${migrationStr}`);
+  replaceIfPresent(engineReadme, `哀鸿·雪落无声_${vOld}/`, `哀鸿·雪落无声_${vNew}/`);
+
+  return { nextMigration, migrationStr, newManifestHash, newInventory };
+}
+
+function updateTests(repoRoot, vOld, vNew, latestMigration, nextMigration, currentManifestHash, newManifestHash) {
+  const curMigStr = migrationStr(latestMigration);
+  const prevLegacyMigStr = migrationStr(latestMigration - 1);
+  const oldHyphen = slugHyphen(vOld);
+
+  const sourcesTestPath = path.join(repoRoot, "tests/narrative/sources.test.ts");
+  let sourcesTest = fs.readFileSync(sourcesTestPath, "utf8");
+  sourcesTest = sourcesTest.replace(`describe("${vOld} author materials"`, `describe("${vNew} author materials"`);
+  sourcesTest = sourcesTest.replaceAll(currentManifestHash, newManifestHash);
+  sourcesTest = sourcesTest.replace(
+    /it\.each\(\[(.*?)\] as const\)\("matches the legacy %s fingerprint"/,
+    (_m, inner) => `it.each([${inner}, "${vOld}"] as const)("matches the legacy %s fingerprint"`
+  );
+  fs.writeFileSync(sourcesTestPath, sourcesTest, "utf8");
+
+  const migTestPath = path.join(repoRoot, "tests/storage/story-v20-migration.test.ts");
+  let migTest = fs.readFileSync(migTestPath, "utf8");
+  const prevImportRe = new RegExp(
+    `import \\{ migration${prevLegacyMigStr} \\} from "\\.\\./\\.\\./packages/engine/migrations/${prevLegacyMigStr}-story-[^"]+\\.js";`
+  );
+  if (!prevImportRe.test(migTest)) {
+    throw new Error(`Expected migration${prevLegacyMigStr} import in tests/storage/story-v20-migration.test.ts`);
+  }
+  migTest = migTest.replace(
+    prevImportRe,
+    (line) => `${line}\nimport { migration${curMigStr} } from "../../packages/engine/migrations/${curMigStr}-story-${oldHyphen}.js";`
+  );
+  migTest = migTest.replace(
+    /const lastLegacyMigration = \{ (.*?) \} as const;/,
+    (_m, inner) => `const lastLegacyMigration = { ${inner}, "${vOld}": ${latestMigration} } as const;`
+  );
+  migTest = migTest.replace(
+    /const migrations = \[(.*?)\];/,
+    (_m, inner) => `const migrations = [${inner}, migration${curMigStr}];`
+  );
+  migTest = migTest.replace(
+    /const releases = new Map<number, LegacyVersion>\(\[(.*?)\]\);/,
+    (_m, inner) => `const releases = new Map<number, LegacyVersion>([${inner}, [${latestMigration}, "${vOld}"]]);`
+  );
+  migTest = migTest.replace(`describe("legacy SQLite and encrypted archive upgrades to ${vOld}"`, `describe("legacy SQLite and encrypted archive upgrades to ${vNew}"`);
+  migTest = migTest.replace(
+    `const usesManuscriptOpening = version === "v22.0" || version === "v22.8";`,
+    `const usesManuscriptOpening = lastLegacyMigration[version] >= 6;`
+  );
+  migTest = migTest.replaceAll(currentManifestHash, newManifestHash);
+  migTest = migTest.replace(
+    `if (version === "v22.0" || version === "v22.8") {`,
+    `const releaseOrder = [...LEGACY_STORY_VERSIONS, STORY_VERSION];\n        if (lastLegacyMigration[version] >= 6) {`
+  );
+  migTest = migTest.replace(
+    `[version === "v22.0" ? "v22.8" : STORY_VERSION]`,
+    `[releaseOrder[releaseOrder.indexOf(version) + 1]!]`
+  );
+  migTest = migTest.replace(
+    `expect(await upgradedDriver.query("SELECT MAX(version) AS version FROM xl_migrations")).toEqual([{ version: ${latestMigration} }]);`,
+    `expect(await upgradedDriver.query("SELECT MAX(version) AS version FROM xl_migrations")).toEqual([{ version: ${nextMigration} }]);`
+  );
+  fs.writeFileSync(migTestPath, migTest, "utf8");
+}
+
+function migrationStr(n) {
+  return String(n).padStart(3, "0");
+}
+
+function updateFrontendReferences(repoRoot, vOld, vNew, skipWorldbook) {
+  const oldHyphen = slugHyphen(vOld);
+  const newHyphen = slugHyphen(vNew);
+
+  const relTargets = [
+    "frontend/electron-builder.json",
+    "frontend/electron/main.mjs",
+    "frontend/scripts/stage-android-story.mjs",
+    "frontend/scripts/stage-ios-story.mjs",
+    "frontend/scripts/build-starter-worldbook.py",
+    "frontend/scripts/build-all-in-one-zip.py",
+    "frontend/scripts/start-writer-preview.mjs",
+    "frontend/server/localEngineHostCore.mjs",
+    "frontend/server/storyOverrideLoader.mjs",
+    "frontend/src/api/mockAdapter.ts",
+    "frontend/public/media/v0.1/manifest.demo.json",
+    "frontend/src/settings/WriterWorkbenchPanel.tsx",
+  ];
+
+  const touched = [];
+  for (const rel of relTargets) {
+    const full = path.join(repoRoot, rel);
+    if (!fs.existsSync(full)) continue;
+    let text = fs.readFileSync(full, "utf8");
+    const prev = text;
+    if (rel === "frontend/electron-builder.json" || rel === "frontend/electron/main.mjs") {
+      text = text.split(`story-${oldHyphen}`).join(`story-${newHyphen}`);
+    }
+    if (rel === "frontend/scripts/build-all-in-one-zip.py") {
+      text = text.split(`默认故事基线 ${vOld}`).join(`默认故事基线 ${vNew}`);
+      text = text.split(`内含 ${vOld} 本地引擎`).join(`内含 ${vNew} 本地引擎`);
+      text = text.replace(`哀鸿·雪落无声_${vOld}/、`, `哀鸿·雪落无声_${vNew}/、哀鸿·雪落无声_${vOld}/、`);
+    } else {
+      text = text.split(`哀鸿·雪落无声_${vOld}`).join(`哀鸿·雪落无声_${vNew}`);
+      text = text.split(`'${vOld}'`).join(`'${vNew}'`);
+      text = text.split(`"${vOld}"`).join(`"${vNew}"`);
+      text = text.split(` ${vOld} `).join(` ${vNew} `);
+      text = text.split(`版本：${vOld}`).join(`版本：${vNew}`);
+      text = text.split(`原稿 ${vOld}`).join(`原稿 ${vNew}`);
+    }
+    if (text !== prev) {
+      fs.writeFileSync(full, text, "utf8");
+      touched.push(rel);
+    }
+  }
+
+  if (!skipWorldbook) {
+    const pyScript = path.join(repoRoot, "frontend/scripts/build-starter-worldbook.py");
+    if (fs.existsSync(pyScript)) {
+      const pyRes = runCommand("python", [pyScript], repoRoot, true);
+      if (pyRes.ok) touched.push("frontend/public/default-worldbook.json");
+    }
+  }
+  return touched;
+}
+
+function buildMarkdownReport(data) {
+  const lines = [
+    `# 剧本同步巡检与适配报告`,
+    ``,
+    `- **当前主线基线**：\`${data.currentState.currentVersion}\`（最新迁移 \`${migrationStr(data.currentState.latestMigration)}\`）`,
+    `- **建议下一版本**：\`${data.nextVersion}\`（分支名建议：\`${data.branchName}\`）`,
+    `- **来源**：\`${JSON.stringify(data.sourceMeta)}\``,
+    `- **静态校验**：${data.validation.ok ? "✅ 通过" : "❌ 未通过"}`,
+    ``,
+  ];
+  if (data.patrolPrs && data.patrolPrs.available) {
+    lines.push(`## 1. 指向 \`script\` 分支的待处理 PR（${data.patrolPrs.prs.length} 个）`);
+    if (data.patrolPrs.prs.length === 0) {
+      lines.push(`- 当前没有开放中的 \`script\` PR。`);
+    } else {
+      for (const pr of data.patrolPrs.prs) {
+        lines.push(`- #${pr.number} **${pr.title}**（@${pr.author?.login || "unknown"}，分支 \`${pr.headRefName}\`）-> ${pr.url}`);
+      }
+    }
+    lines.push(``);
+  }
+  if (!data.validation.ok) {
+    lines.push(`## 静态校验报错`);
+    for (const e of data.validation.errors) lines.push(`- ❌ ${e}`);
+    lines.push(``);
+  }
+  if (data.validation.warnings.length) {
+    lines.push(`## 静态校验提示`);
+    for (const w of data.validation.warnings) lines.push(`- ⚠️ ${w}`);
+    lines.push(``);
+  }
+  lines.push(`## 2. 文件变更清单（对比 \`${data.currentState.currentVersion}\`）`);
+  if (!data.diff.hasChanges) {
+    lines.push(`- 实质内容与当前 \`${data.currentState.currentVersion}\` 一致，无需同步。`);
+  } else {
+    for (const f of data.diff.changedFiles) {
+      lines.push(`- \`${f.path}\`：**${f.status}**（${f.baseSize} -> ${f.newSize} bytes）`);
+    }
+    for (const [book, bdiff] of Object.entries(data.diff.bookChanges)) {
+      lines.push(`- **${book} 章节差异**：`);
+      if (bdiff.added.length) lines.push(`  - 新增：${bdiff.added.join("、")}`);
+      if (bdiff.removed.length) lines.push(`  - 删除：${bdiff.removed.join("、")}`);
+      if (bdiff.modified.length) lines.push(`  - 修改：${bdiff.modified.slice(0, 12).join("、")}${bdiff.modified.length > 12 ? ` 等共 ${bdiff.modified.length} 节` : ""}`);
+    }
+  }
+  if (data.diff.lineEndingOnlyFiles?.length) {
+    lines.push(`- 仅换行符（LF/CRLF）差异、正文内容相同：${data.diff.lineEndingOnlyFiles.map((f) => `\`${f.path}\``).join("、")}`);
+  }
+  lines.push(``);
+  lines.push(`## 3. 规则适配关注点`);
+  if (!data.diff.needsRuleReview) {
+    lines.push(`- 未检测到开场正文、手册/人物章节或 CG 变动，预计仅需刷新版本目录与迁移即可通过全量测试。`);
+  } else {
+    for (const reason of data.diff.ruleAttentionReasons) {
+      lines.push(`- 🔍 ${reason}`);
+    }
+  }
+  if (data.applied) {
+    lines.push(``);
+    lines.push(`## 4. 本次 \`apply\` 已自动生成/更新`);
+    lines.push(`- 新只读原稿目录：\`哀鸿·雪落无声_${data.nextVersion}/\``);
+    lines.push(`- 新迁移文件：\`packages/engine/migrations/${data.applied.migrationStr}-story-${slugHyphen(data.nextVersion)}.ts\``);
+    lines.push(`- 新清单哈希：\`${data.applied.newManifestHash}\``);
+    lines.push(`- 已同步前端文件数：${data.applied.frontendTouched.length}`);
+  }
+  return lines.join("\n") + "\n";
+}
+
+function main() {
+  const { command, opts } = parseArgs(process.argv.slice(2));
+  const repoRoot = opts.repoRoot;
+  const currentState = detectCurrentState(repoRoot);
+  const nextVersion = opts.nextVersion || suggestNextVersion(currentState.currentVersion);
+  const dateStamp = getDateStamp(opts.date);
+  const branchName = `story-sync/${dateStamp}-${nextVersion}`;
+
+  const patrolPrs = command === "patrol" ? patrolOpenScriptPrs(repoRoot) : null;
+  const source = resolveIncomingSource(repoRoot, opts.source, opts.noFetch);
+  try {
+    const validation = validateStoryDirectory(source.dir, currentState.baselineDir, opts.allowShrink);
+    const diff = inspectScriptDiff(source.dir, currentState.baselineDir);
+    let applied = null;
+
+    if (command === "validate") {
+      const report = buildMarkdownReport({ currentState, nextVersion, branchName, sourceMeta: source.meta, validation, diff, patrolPrs, applied });
+      if (opts.reportOut) fs.writeFileSync(path.resolve(repoRoot, opts.reportOut), report, "utf8");
+      console.log(opts.json ? JSON.stringify({ validation, diff }, null, 2) : report);
+      if (!validation.ok) process.exit(1);
+      return;
+    }
+
+    if (command === "apply") {
+      if (!validation.ok) {
+        throw new Error(`Validation failed:\n- ${validation.errors.join("\n- ")}`);
+      }
+      if (!diff.hasChanges) {
+        throw new Error(`No file changes detected vs ${currentState.currentVersion}. Aborting apply.`);
+      }
+      if (opts.createBranch) {
+        const curBranch = runCommand("git", ["rev-parse", "--abbrev-ref", "HEAD"], repoRoot).stdout.trim();
+        if (curBranch !== branchName) {
+          runCommand("git", ["checkout", "-B", branchName], repoRoot);
+        }
+      } else if (!opts.allowProtectedBranch) {
+        const curBranch = runCommand("git", ["rev-parse", "--abbrev-ref", "HEAD"], repoRoot).stdout.trim();
+        if (PROTECTED_BRANCHES.has(curBranch)) {
+          throw new Error(`Refusing to apply directly on protected branch "${curBranch}". Pass --create-branch to create ${branchName}.`);
+        }
+      }
+
+      const targetDir = path.join(repoRoot, `哀鸿·雪落无声_${nextVersion}`);
+      if (fs.existsSync(targetDir)) {
+        if (!opts.force) {
+          throw new Error(`Target directory already exists: ${targetDir} (pass --force or choose another --next-version)`);
+        }
+        fs.rmSync(targetDir, { recursive: true, force: true });
+      }
+      const statusByPath = new Map(diff.fileDiffs.map((f) => [f.path, f.status]));
+      for (const rel of REQUIRED_SCRIPT_FILES) {
+        const dst = path.join(targetDir, rel);
+        fs.mkdirSync(path.dirname(dst), { recursive: true });
+        // Preserve baseline bytes when only LF/CRLF differs so unchanged 02_原作文本.md keeps legacy sha256 parity.
+        const srcFile =
+          statusByPath.get(rel) === "line_ending_only"
+            ? path.join(currentState.baselineDir, rel)
+            : path.join(source.dir, rel);
+        fs.copyFileSync(srcFile, dst);
+      }
+
+      updateContractsAndFixtures(repoRoot, currentState.currentVersion, nextVersion);
+      const migInfo = updateManifestAndMigration(
+        repoRoot,
+        currentState.currentVersion,
+        nextVersion,
+        currentState.latestMigration,
+        currentState.currentManifestHash,
+        targetDir
+      );
+      updateTests(
+        repoRoot,
+        currentState.currentVersion,
+        nextVersion,
+        currentState.latestMigration,
+        migInfo.nextMigration,
+        currentState.currentManifestHash,
+        migInfo.newManifestHash
+      );
+      const frontendTouched = updateFrontendReferences(repoRoot, currentState.currentVersion, nextVersion, opts.skipWorldbook);
+      applied = { ...migInfo, frontendTouched };
+    }
+
+    const report = buildMarkdownReport({ currentState, nextVersion, branchName, sourceMeta: source.meta, validation, diff, patrolPrs, applied });
+    if (opts.reportOut) fs.writeFileSync(path.resolve(repoRoot, opts.reportOut), report, "utf8");
+    console.log(
+      opts.json
+        ? JSON.stringify({ currentState, nextVersion, branchName, sourceMeta: source.meta, patrolPrs, validation, diff, applied }, null, 2)
+        : report
+    );
+  } finally {
+    source.cleanup();
+  }
+}
+
+main();
