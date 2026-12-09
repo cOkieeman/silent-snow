@@ -1,6 +1,6 @@
 # 《哀鸿 · 雪落无声》macOS 与 iOS 客户端构建与适配指南
 
-> 适用基线：`v0.8.6+`（Local-First v0.2 架构，默认故事基线 `v22.8`）  
+> 适用基线：`v0.8.8`（Local-First v0.2 架构，默认故事基线 `v23.3`）  
 > 目标平台：**macOS (`arm64` Apple Silicon + `x64` Intel `.dmg` / `.zip`)** 与 **iOS (`iphoneos arm64` Xcode 工程 + 未签名 `.ipa` + Simulator)**
 
 ---
