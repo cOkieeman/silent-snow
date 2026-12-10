@@ -1,7 +1,41 @@
 # 《哀鸿·雪落无声》项目改动与验收记录（CHANGELOG）
 
-> 本仓库已初始化 Git 并托管于公开仓库 `https://github.com/cOkieeman/silent-snow`（原名 `xueluo-wusheng`，分支 `main`），本文档持续作为**主改动台账与验收记录**。  
-> 故事基线：`哀鸿·雪落无声_v23.3`（默认加载，只读原稿；兼容保留 `v19.0` / `v20.0` / `v22.0` / `v22.8` 只读对照）｜架构基线：`Local-First v0.2 / 契约 v0.3.0 / SQLite 迁移 008`
+> 本仓库已初始化 Git 并托管于 `https://github.com/cOkieeman/silent-snow`（原名 `xueluo-wusheng`，分支 `main`；仓库可见性以发布时实际查询结果为准，私人内置配置严禁发布至公开目标），本文档持续作为**主改动台账与验收记录**。  
+> 故事基线：`哀鸿·雪落无声_v24.1`（默认加载，只读原稿；兼容保留 `v19.0` / `v20.0` / `v22.0` / `v22.8` / `v23.3` / `v23.4` 只读对照）｜架构基线：`Local-First v0.2 / 契约 v0.3.0 / SQLite 迁移 010`
+
+---
+
+## [2026-12-10] `v0.9.0` 故事基线 `v24.1` 王府地图打通、证据规则与本地安全发行链加固
+
+> 承接 `v0.8.8 / v23.3` → `v0.8.9 / v24.1`（SQLite 迁移 `009 → 010`）。本版客户端统一升至 `0.9.0`（Android `versionCode = 900`），完成王府规则与证据校验全面加固、玩家地图前端打通、玩家诊断公开白名单脱敏以及四端安全发行链收口。
+
+### 核心变更
+- **默认故事基线 `v23.3 → v23.4 → v24.1`**：
+  - `v23.4` 同步编剧分支，更新原稿登记、世界书生成、前端版本引用、桌面及移动端原稿装载，并接入 SQLite 迁移 `009`。
+  - `v24.1` 新增王府院落、日访与夜访、门房通报、春杏捎信、追逐及角色前史检索；W02 检查点停在二月十一日睁眼，起身后再接衣架旁响动。运行时十文件指纹与补充规则、世界书、四份王府地图分开核验。
+  - SQLite 迁移 `010` 衔接 `v19.0 / v20.0 / v22.0 / v22.8 / v23.3 / v23.4` 旧库与指纹匹配的加密存档包；覆盖导入、重开、中断回滚、旧墙缝事件及历史分支回执。公开契约维持 `v0.3.0`。
+- **王府规则与玩家地图**：
+  - 府内外兽视取决于观察者本人站位（含中性门边承接上一侧别）；区分前院实到与门外遥望、主府西墙与另址偏院、静物棋盘与真实日访、十五夜空府与实际归岗、门房当面留址与双口信不串号、普通私会追逐与府内行刺三关。
+  - 真实引擎按当前分支快照返回 `unlocked_map_asset_ids`；桌面与窄屏共用「画廊与回顾 → 王府堪舆图」，独立翻阅、标题展示、纯净看图与本地保存，不触发 CG 曝光回执。玩家地图与主持地图严格分离分发。
+- **宿主、诊断隐私与前端**：
+  - 桌面与移动端玩家诊断改为严格公开白名单：移除 `state.reflection`、`knowledge`、未发现前 `calendar.wall.site`、未采纳候选草稿、内部拒审原文与私密事件载荷。
+  - 桌面宿主引入加密凭据库；开发宿主 `LocalFileSecretStore` 改为实例内串行、同目录临时写入后原子替换，遇损坏拒绝覆盖且不外泄原始解析文本片段。
+  - 资源清单首次失败后支持随切页自动重试且防旧 `null` 回写；桌面快捷设置补齐主题与显文节奏单选组 ARIA 及方向键切换；开发服与预览服默认回环监听，本地引擎 RPC 默认仅允许回环访问。
+- **编剧协作与四端安全发行链**：
+  - 新增 `script` 分支巡检、版本适配脚手架与零依赖 HTML 交稿台。
+  - Windows / Android 改走本机出包与可选 Release 上传；保留 Apple 构建工作流。四端本地 staging 默认不封装私人体验配置（仅显式 `--with-builtin` / `-WithBuiltin` 才启用，`XUELUO_SKIP_BUILTIN=1` 最高优先）。
+  - Win / Android PowerShell 构建脚本逐条校验原生命令退出码，正式 Release 拒绝将未签名 APK 冒充正式包，并落盘 `.release-provenance.json`（含 SHA-256 与 clean/with-builtin 模式）；`local-release-upload.mjs` 在上传前强制校验来源记录与 APK 洁净性。
+  - 整合发布包与纯源码 ZIP 扩充 `.env*`/密钥过滤（保留 `.env.builtin.example` 模板并补齐 `v19.0` 原稿），两包校验全部通过后再替换正式文件。
+
+### 离线检验与本地发行产物
+- 离线验收：根目录 `check:fixtures`、`typecheck`、`npm test`（**44 个测试文件 / 839 项全绿**）；前端 `typecheck`、`check:public-boundary`（0 泄漏）、`vite build`、桌面与移动端引擎打包及 8 项诊断哨兵测试全部通过；纯 `MiniMax-M4` 真模型主干实跑验证 L1–L7a（含西墙开墙迁档、前院地图回溯、白日棋局、门房留址与春杏捎信）。详见 [tests/VERIFICATION.md](./tests/VERIFICATION.md)。
+- 发行配置：`versionName = 0.9.0`，Android `versionCode = 900`。
+
+| 产物 | 说明 |
+| --- | --- |
+| `frontend/release/雪落无声_0.9.0_绿色便携版.exe` | Windows x64 Electron 单文件便携版（附 `.release-provenance.json` SHA-256 与模式校验） |
+| `frontend/release/雪落无声_0.9.0_Android_release.apk` | Android 正式签名版（`versionCode 900`，拒绝未签名回退） |
+| macOS `.dmg` / `.zip`、iOS `.ipa` | 由 `feat/mac-ios` 同步触发 `.github/workflows/build-apple-platforms.yml` |
 
 ---
 

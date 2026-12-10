@@ -1,6 +1,6 @@
 # 《哀鸿 · 雪落无声》macOS 与 iOS 客户端构建与适配指南
 
-> 适用基线：`v0.8.8`（Local-First v0.2 架构，默认故事基线 `v23.3`）  
+> 适用基线：`v0.9.0`（Local-First v0.2 架构，默认故事基线 `v24.1`）  
 > 目标平台：**macOS (`arm64` Apple Silicon + `x64` Intel `.dmg` / `.zip`)** 与 **iOS (`iphoneos arm64` Xcode 工程 + 未签名 `.ipa` + Simulator)**
 
 ---
@@ -28,7 +28,7 @@
   - `frontend/scripts/ios/AppDelegate.template.swift` 内置 `XueluoBridgeViewController`（禁止 WKWebView 橡皮筋回弹、Ink-Pine `#132018` 底色防白闪、浅色状态栏）与 `XueluoIosNativePlugin`（`UIDocumentPickerViewController` 导出存档/日志到「文件」App、`UIActivityViewController` 保存画卷 CG 到相册或隔空投送分享）。
 - **版本/图标/启动屏/原稿同步工具链**：
   - `frontend/scripts/sync-ios-version.mjs`：同步版本号、`16.4` 最低系统、中文应用名 `雪落无声`、iPhone 竖屏锁定、相册写入说明与本地网络 ATS 许可。
-  - `frontend/scripts/stage-ios-story.mjs`：只读拷贝 `哀鸿·雪落无声_v22.8`（跳过 `CG/`）至 `ios/App/App/public/xueluo-story/` 并清理 `.map`。
+  - `frontend/scripts/stage-ios-story.mjs`：只读拷贝 `哀鸿·雪落无声_v24.1` 的 00–03 运行时文本（跳过 `CG/` 与 `王府图/`）至 `ios/App/App/public/xueluo-story/` 并清理 `.map`。
   - `frontend/scripts/stage-ios-assets.py`：生成 `1024x1024` 无透明通道 iOS AppIcon 与 `2732x2732` Ink-Pine 竖排标题启动图。
 
 ---
@@ -86,7 +86,7 @@ bash ./scripts/build-mac-release.sh
   bash ./scripts/build-ios-release.sh --target simulator
   ```
 
-> 注：如果仅在本地构建**含私人内置体验线路**的包，可在 Mac 上的 `frontend/` 目录手动放入 `.env.builtin.local`（**严禁提交进 Git**），打包脚本会自动封装；留空则为干净的 0 密钥公开版。
+> 注：打包脚本默认产出 **0 密钥纯净公开包**（即使本地存在 `.env.builtin.local` 也不会自动封装）。仅在本地构建含私人体验线路的亲友私测包时，请显式传入 `--with-builtin`（或设 `XUELUO_INCLUDE_BUILTIN=1`）；公开构建可强制 `XUELUO_SKIP_BUILTIN=1`。
 
 ---
 
@@ -94,7 +94,7 @@ bash ./scripts/build-mac-release.sh
 
 仓库已预置 `.github/workflows/build-apple-platforms.yml`（`macos-latest`，**0 密钥公开构建**）。推送至 GitHub 后在网页端进入 **Actions → `Build Apple Platforms (macOS DMG & iOS IPA)` → `Run workflow`**，即可直接下载 `xueluo-macos-dmg` 与 `xueluo-ios-unsigned-ipa`。
 
-> 注意：当前 GitHub 仓库 `cOkieeman/silent-snow` 为 **Public 公开库**，切勿将任何 `.env.builtin.local` 或私人 API Key 提交或打进公开 GitHub Actions 产物中。
+> 注意：仓库可见性以发布时实时查询结果为准，严禁将任何 `.env.builtin.local` 或私人 API Key 提交进 Git 或打进公开产物中。
 
 ---
 

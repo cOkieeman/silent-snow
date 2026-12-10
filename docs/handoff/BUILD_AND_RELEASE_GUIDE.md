@@ -13,16 +13,15 @@
   ```
 - **产物位置**（统一落在 `frontend/release/`）：
   - `frontend/release/win-unpacked/雪落无声.exe`（免解压秒开版，可直接右键「发送到 → 桌面快捷方式」）
-  - `frontend/release/雪落无声_0.2.0_绿色便携版.exe`（单文件独立便携版，发给朋友双击即玩）
+  - `frontend/release/雪落无声_<frontend/package.json 版本>_绿色便携版.exe`（单文件独立便携版，默认 0 密钥纯净包）
 
 ## 2. Android 独立 `.apk` 构建
 
-- **方式 A（本机有 JDK 17 + Android SDK）**：
-  - 直接双击 [frontend/一键打包安卓APK.cmd](../../frontend/一键打包安卓APK.cmd)，或运行 `npm.cmd run release:android`
-  - 产物自动复制到 `frontend/release/雪落无声_0.2.0_Android_debug.apk`
-- **方式 B（本机不想装 Android Studio，推荐）**：
-  - 将仓库推送到 GitHub，在网页端打开 **Actions → `Build Dual Platform Release` → `Run workflow`**
-  - 云端自动并行打出 **Windows 便携 `.exe`** 与 **Android `.apk`**，完成后直接在页面下载安装。
+- **本机构建（需要 JDK 17 + Android SDK）**：
+  - 直接双击 [frontend/一键打包安卓APK.cmd](../../frontend/一键打包安卓APK.cmd)，或运行 `npm.cmd run release:android`（传 `-BuildType release` 打正式签名包）
+  - 产物自动复制到 `frontend/release/雪落无声_<版本>_Android_<debug|release>.apk`，并写入构建来源记录 `.release-provenance.json`
+- **分发上传（可选）**：
+  - Win / Android 现统一走本机出包；验签、验来源后可使用 `node ./scripts/local-release-upload.mjs` 上传至 GitHub Releases（默认 `--clean` 强制校验 0 密钥洁净构建）。
 
 ## 3. macOS `.dmg` 与 iOS `.ipa` 构建（在 Mac 或 GitHub Actions `macos-latest`）
 
@@ -41,4 +40,4 @@
 | **Codex 更新了核心引擎** | 直接重新双击 `一键打包PC版.cmd` / `一键打包安卓APK.cmd`（脚本会自动重编最新引擎并合包） |
 | **新增正式 BGM / 环境音 / 背景图** | 放入 `frontend/public/media/v0.1/` 并在 `manifest.demo.json` 登记对应 `asset_id`，重新运行打包脚本即可 |
 | **备份或迁移存档** | 在客户端「小笺 → 存档备份」点击「导出存档」，或点「打开目录」直接拷贝 `xueluo.sqlite` |
-| **内置体验模型（自用/亲友包）** | 复制 `frontend/.env.builtin.example` 为 `frontend/.env.builtin.local` 并填入智谱 Coding Plan Key（该文件已加入 `.gitignore`，不进 Git），再双击 `一键打包PC版.cmd` 或 `一键打包安卓APK.cmd` 即可开箱即玩；删除该文件重打即恢复 0 密钥公开版 |
+| **内置体验模型（自用/亲友私测包）** | 复制 `frontend/.env.builtin.example` 为 `frontend/.env.builtin.local` 并填入 Key（已加入 `.gitignore`，不进 Git）。常规打包**默认不封装**（始终为 0 密钥公开包）；仅私测时显式传 `-WithBuiltin`（PowerShell）或 `--with-builtin`（macOS/iOS），且 `XUELUO_SKIP_BUILTIN=1` 始终具有最高跳过优先级（无需删本地文件） |

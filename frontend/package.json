@@ -1,11 +1,12 @@
 {
   "name": "xueluo-frontend",
   "private": true,
-  "version": "0.8.9",
+  "version": "0.9.0",
   "type": "module",
   "main": "electron/main.mjs",
   "scripts": {
-    "dev": "vite --host 0.0.0.0 --port 5173",
+    "dev": "vite --host 127.0.0.1 --port 5173",
+    "dev:lan": "vite --host 0.0.0.0 --port 5173",
     "build": "tsc -b && vite build",
     "build:icon": "python ./scripts/build-icon-from-logo.py",
     "build:engine": "node ./scripts/build-engine-bundle.mjs",
@@ -20,7 +21,7 @@
     "release:mac": "bash ./scripts/build-mac-release.sh",
     "release:ios": "bash ./scripts/build-ios-release.sh",
     "typecheck": "tsc --noEmit",
-    "preview": "vite preview --host 0.0.0.0 --port 4173",
+    "preview": "vite preview --host 127.0.0.1 --port 4173",
     "writer:preview": "node ./scripts/start-writer-preview.mjs",
     "sync:demo-assets": "node ../scripts/sync-demo-assets.mjs",
     "check:public-boundary": "node ./scripts/check-public-boundary.mjs"

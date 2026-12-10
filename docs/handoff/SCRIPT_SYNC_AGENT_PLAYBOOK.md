@@ -8,7 +8,7 @@
 
 | 分支 | 用途 | 保护规则 | 严禁动作 |
 |---|---|---|---|
-| `script` | **编剧唯一交稿入口**（孤立分支，仅含 `00`–`04` 与 `CG/01–07.png`） | 禁止删除与强推（GitHub Free 私库需靠协同约定） | 严禁直接将 `script` 分支 `git merge` 到 `main`（会破坏源码目录） |
+| `script` | **编剧唯一交稿入口**（孤立分支，含 `00`–`04` 与 `CG/01–07.png`；十个运行时指纹文件与额外地图素材分开登记交接） | 禁止删除与强推（依仓库策略与协同约定保护） | 严禁直接将 `script` 分支 `git merge` 到 `main`（会破坏源码目录） |
 | `main` | 主代码与发布基线分支 | 禁止直推/强推/删除，**只接受 PR 合并**（Free 私库靠流程约定遵守） | 严禁 Agent 自行合并 PR（始终留给仓库 Owner 审阅后点击 Merge） |
 | `feat/mac-ios` | Apple 多端构建同步触发分支 | 禁止非 Owner 直推/强推/删除 | 不积累独立功能，只随 `main` 同步（注意私库 macOS runner 为 10x 分钟扣费） |
 
@@ -51,7 +51,7 @@ node ./scripts/sync-from-script.mjs apply --source origin/script --next-version 
 脚本会自动完成：
 - 按精确字节拷贝 `00`–`04` 与 `CG/01–07.png` 到 `哀鸿·雪落无声_<nextVersion>/`（保留 `.gitattributes` `-text` 保护）；
 - 更新 `packages/contracts/src/public.ts`、`internal.json`、重新生成 `public.json`；
-- 计算 10 个核心文件的 `size` 与 `sha256`，把旧版哈希归档入 `legacyStoryReleases`，更新 `packages/engine/src/retrieval/manifest.ts`；
+- 计算 10 个核心运行时文件的 `size` 与 `sha256`，把旧版哈希归档入 `legacyStoryReleases`，更新 `packages/engine/src/retrieval/manifest.ts`（注：新增的额外地图素材如 `王府图/` 未进入自动同步清单，须专项交接并区分玩家图与主持图去向）；
 - 生成新 SQLite 迁移 `packages/engine/migrations/<NNN>-story-<slug>.ts` 并接入 `packages/engine/src/storage/index.ts`；
 - 更新 `tests/narrative/sources.test.ts`、`tests/storage/story-v20-migration.test.ts`、`frontend/` 版本引用并重跑 `build-starter-worldbook.py`。
 
@@ -102,9 +102,9 @@ gh pr create --base main --head story-sync/<YYYYMMDD>-<nextVersion> --title "fea
 
 ---
 
-## 四、本地打包并上传私有 Release（Owner 合并后按需执行）
+## 四、本地打包并上传 Release（Owner 合并后按需执行）
 
-由于仓库已转为私库（不浪费 GitHub Actions 限额且由本机出包），Owner 合并适配 PR 并 `git pull` 回本地后，可一键打包并上传到私库 Releases 供编剧下载：
+Windows / Android 统一由本机出包并按需上传到 Releases（目标仓库可见性以发布时实时查询结果为准，私人内置配置严禁发布至公开目标）：
 
 ```powershell
 # 1) 零密钥纯净版（默认，0 内置 Key）：打 Windows .exe + Android Release APK 并发布到私有 Release

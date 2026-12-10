@@ -10,7 +10,7 @@
   - `createCapacitorHttpTransport`（基于 `CapacitorHttp` 的免 CORS 直连推理传输）
   - `createAndroidSecretStore`（Android Keystore / App-Private Preferences 密钥隔离）
   - `createAndroidStorySourceLoader`（读取 APK 私有只读故事资源）
-- 只读原稿资产拷贝脚本：`frontend/scripts/stage-android-story.mjs`（不改动 `哀鸿·雪落无声_v19.0/`）
+- 只读原稿资产拷贝脚本：`frontend/scripts/stage-android-story.mjs`（默认来源为当前基线 `哀鸿·雪落无声_v24.1/`，只拷贝 00–03 运行时文本，跳过 `CG/` 与 `王府图/`）
 - Capacitor 配置文件：`frontend/capacitor.config.ts`
 
 ---
@@ -30,15 +30,26 @@ npx cap add android
 ```
 
 ### 3. 构建 Web 资源、同步原稿并生成 APK
+首选直接从 `frontend/` 目录执行一键脚本：
 ```powershell
-npm.cmd run build:icon
+npm.cmd run release:android
+# 或正式签名版（须已配置 keystore.properties，脚本拒绝将 unsigned 冒充正式包）：
+powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\build-android-release.ps1 -BuildType release
+```
+
+如需手工分步执行（顺序与 `build-android-release.ps1` 一致）：
+```powershell
+npm.cmd run typecheck
+npm.cmd run check:public-boundary
 npm.cmd run build
 npm.cmd run build:engine:android
 Copy-Item .\dist-android\android-engine.mjs .\dist\android-engine.mjs -Force
-node ./scripts/stage-android-story.mjs
+node .\scripts\stage-builtin-model.mjs --android
 npx cap sync android
+node .\scripts\sync-android-version.mjs
+node .\scripts\stage-android-story.mjs
 cd android
-.\gradlew.bat assembleDebug
+.\gradlew.bat assembleDebug --no-daemon
 ```
 
 调试包输出位置：
@@ -51,11 +62,7 @@ cd android
 
 ---
 
-## 方式 B：用 GitHub Actions 云端自动打 APK（本机免装 Android Studio，已配好一键工作流）
+## 产物位置与 Release 上传
 
-仓库中已预置可直接触发的工作流文件：`.github/workflows/build-android-apk.yml`。
-
-只需将仓库推送至 GitHub，打开仓库的 **Actions → Build Android APK → Run workflow**：
-1. 云端 `ubuntu-latest`（自带 JDK 17 与 Android SDK）自动编译 `dist/` 与 WebView 版 `android-engine.mjs`；
-2. 自动安装 Capacitor Android 插件、拷贝只读 `v19.0` 故事原稿并同步图标；
-3. 自动执行 `./gradlew assembleDebug` 并在运行结束后提供 `xueluo-android-debug-apk` 产物下载，直接安装到手机即可离线运行。
+- 本机一键脚本输出的 APK 统一落在 `frontend/release/雪落无声_<版本>_Android_<debug|release>.apk`，同时写入 `.release-provenance.json` 记录 SHA-256 与构建模式（`clean` / `with-builtin`）。
+- 正式签名版须验证 `CN=XueLuoWuSheng` 签名通过；如需分发，可在仓库根目录运行 `node ./scripts/local-release-upload.mjs --targets android-release`（脚本会先核验来源记录与 APK 内无私密 preset）。
