@@ -12,7 +12,7 @@ import { checkFastForwardBoundary, narratedMinutes, writerWait } from "./fast-fo
 import { approvesEndingEvent, normalizePendingReconciliation, ReconciliationProposalError } from "./ending-evidence.js";
 import { shouldRollFate } from "./ending.js";
 import { frontCourtyardArrival, insideMainMansion, InvalidMansionEvent, ordinaryDayVisitWindow } from "./mansion.js";
-import { assertMansionEvidence, assertObservedAppearance, observerDoorwaySide, pursuingLockedObstacle, sightedWall, wallActuallyOpened, wallOpeningEstablished, witnessedDayVisit } from "./mansion-evidence.js";
+import { assertMansionEvidence, assertObservedAppearance, crossedIntoNamedFrontCourt, observerDoorwaySide, pursuingLockedObstacle, sightedWall, wallActuallyOpened, wallOpeningEstablished, witnessedDayVisit, witnessedDispatch } from "./mansion-evidence.js";
 
 import { illustrations } from "./scene-illustrations.js";
 import { summarizeZodIssues } from "../narrative/diagnostics.js";
@@ -285,7 +285,7 @@ export function approveNarrative(context: StoryContext, raw: unknown, warn?: (re
     if (command.command_type !== "player_action" || decision || !insideMainMansion(next) || !ordinaryDayVisitWindow(next) ||
         next.mansion?.current_visit || (next.mansion?.day_visits?.length ?? 0) >= 2 ||
         stages.some(event => event.type === "mansion_day_visit") || events.some(event => event.type === "mansion_day_visit")) return;
-    const scene = witnessedDayVisit(narration, command.payload.text, next);
+    const scene = witnessedDayVisit(narration, command.payload.text, next, proposal.blocks);
     if (!scene) return;
     if (next.mansion?.day_visits?.some(v => v.scene === scene)) throw new InvalidProposal("A second ordinary visit must show the other scene");
     const event = { type: "mansion_day_visit", scene } as const;
@@ -293,7 +293,7 @@ export function approveNarrative(context: StoryContext, raw: unknown, warn?: (re
     events.push(event);
   }
   const openingShown = wallActuallyOpened(narration) && (stages.some(e => e.type === "wall_discovered" || e.type === "wall_opened") ||
-    (!!state.calendar?.wall.discovered_at && !state.calendar.wall.opened_at && /墙(?:边|身|缝)|裂缝|松砖|墙砖/u.test(narration + state.scene.location_label)));
+    (!!state.calendar?.wall.discovered_at && !state.calendar.wall.opened_at && /墙(?:边|身|缝|上)|西墙|西侧外墙|裂缝|松砖|墙砖/u.test(narration + state.scene.location_label)));
   if (openingShown && (!playerAction || !wallOpeningEstablished(command.payload.text, narration))) {
     throw new InvalidProposal("Opening the wall needs the player's choice and fallen bricks");
   }
@@ -369,6 +369,15 @@ export function approveNarrative(context: StoryContext, raw: unknown, warn?: (re
       case "mansion_private_talk": case "mansion_gate_report": case "mansion_message":
       case "mansion_chase_started": case "mansion_chase_step":
         if (event.type === "mansion_front_entered" && next.mansion?.front_courtyard_seen) continue;
+        if (playerAction && event.type === "mansion_message" && event.outcome === "delivered") {
+          const receipt = witnessedDispatch(next, proposal.blocks);
+          if (receipt && receipt.word === event.word && !next.mansion?.messages?.some(message => message.report_index === receipt.index || message.word === receipt.word)) {
+            const assignment = { ...event, outcome: "entrusted" } as const;
+            assertMansionEvidence(assignment, next, context, proposal, events);
+            next = reduceEvent(next, assignment);
+            events.push(assignment);
+          }
+        }
         assertMansionEvidence(event, next, context, proposal, events);
         break;
       case "inquiry_verified":
@@ -478,7 +487,30 @@ export function approveNarrative(context: StoryContext, raw: unknown, warn?: (re
     if (forward && (event.type === "player_observed" || (event.type === "scene_contact" && event.mode !== "offstage"))) reachedChoice = true;
   }
   recordMissingDayVisit();
+  if (playerAction && decision?.succeeded !== false && !next.mansion?.front_courtyard_seen &&
+      crossedIntoNamedFrontCourt(next, command.payload.text, narration)) {
+    const entered = { type: "mansion_front_entered" } as const;
+    next = reduceEvent(next, entered);
+    events.push(entered);
+  }
+  const receipt = playerAction && !decision && !events.some(event => event.type === "mansion_message") && witnessedDispatch(next, proposal.blocks);
+  if (receipt && !next.mansion?.messages?.some(message => message.report_index === receipt.index || message.word === receipt.word)) {
+    for (const outcome of ["entrusted", "delivered"] as const) {
+      const event = { type: "mansion_message", outcome, word: receipt.word } as const;
+      assertMansionEvidence(event, next, context, proposal, events);
+      next = reduceEvent(next, event);
+      events.push(event);
+    }
+  }
   const pendingWords = next.mansion?.messages ?? [];
+  const minute = getStoryMoment(next).minute_of_day;
+  if (playerAction && insideMainMansion(next) && (minute >= 18 * 60 || minute < 6 * 60) &&
+      state.visibility !== "face_to_face" && next.visibility !== "face_to_face" && /(?:敲|叩|扣)(?:了几下|了|响)?门/u.test(command.payload.text) &&
+      !/[「“『]|出声|开口|自报|我说|我答|我喊/u.test(command.payload.text) && !/认出你的声音|看清你的脸/u.test(narration) &&
+      proposal.blocks.some(block => (block.kind === "dialogue" && block.speaker === "pianpian" && /知宥/u.test(block.text)) ||
+        (block.kind === "narration" && /(?:她|翩翩|屋里的人).{0,8}(?:问|喊|唤|道|说)[：:「『“]{1,3}(?:方)?知宥/u.test(block.text)))) {
+    throw new InvalidProposal("A knock alone cannot identify the night visitor");
+  }
   try { assertObservedAppearance(narration, state, next, events); }
   catch (error) {
     if (error instanceof InvalidMansionEvent) throw new InvalidProposal("Invalid observer perspective", error.message);

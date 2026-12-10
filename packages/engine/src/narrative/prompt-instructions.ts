@@ -16,6 +16,7 @@ const extractionFormat = [
   '无事实变化且没有问题时用 {"events":[],"response_point":{"type":"free_action"}}。有现成话头、玩家无需回答且可直接接续时才用 continue_allowed。',
   '普通回合有 NPC 确实在等知宥回答时才设置 npc_question_pending，用 question 摘取或概括现场的问题。末条对白正好是待答内容时可用 {"type":"npc_question_pending","question_from":"last_dialogue"}。普通聊天和无须答复的指令收束时用 free_action。',
   '待答点可填写 asker_display_name，取正文中实际发问者已公开的称呼，例如守卫、看院人、掌柜。未辨身份填未知声源或省略。不可用场上的另一个人代替提问者。',
+  'question 和 question_from 二选一，不能同时出现。人名不是 question_from；引用末条对白时其值只能是 last_dialogue。',
   '普通聊天、试探、环境观察和闲逛没有重要变化时用 events: []。npc_question_pending、free_action 和 continue_allowed 只填在 response_point。显著耗时、地点或核心事实发生变化才记账。event_choices 提供可用的事件对象，可用 {"choice":1} 引用对应序号；没发生的绝不选。',
   '已说定的约见、已公开的发现用 {"type":"player_observed","fact":"一条已公开的事实"}。普通配角的交谈保留在正文；已经公开的重要线索才记作 player_observed。约见区分已说定与单方提议。',
 ];
@@ -27,9 +28,11 @@ const calendar = 'calendar.established 是已经发生的实际事件。default_
 const investigation = '病讯传递与调查分开记。原线有三项已有记录才用 {"type":"inquiry_verified","basis":{"kind":"original"}}；改线用 kind="corroborated"，accounts 取两个确有独立记录的 {witness,fact}，witness 为 chunxing、physician、steward 或 summons_attendant。附报、调查令分发出与实际抵达；改线成供引用春杏的新陈述为 statement。';
 const wall = '首次在眼前看到松砖裂缝，当回合必须记 wall_discovered。place 在主府西墙南段用 west_wall_south，在另址独立偏院用 separate_courtyard_wall。即使随即离开也先记发现；玩家只是听说或猜测则省略。只有玩家实际推开、砖确实塌落，另记 {"type":"wall_opened"}。香囊实际交接才用 sachet_transfer，字段为 from、to、intent、via。经墙缝递交填 wall_crack，当面交接填 in_person。人选 pianpian、chunxing、laolintou、player，意图 retain、hold、return_to_pianpian、deliver_to_player、deliver_if_lost。缝封死不能递物。';
 const mansion = [
+  '续接捎信时从 calendar.mansion.messages 查找 report_index 对应的 gate_reports，原样沿用已托付的同一句 word。若仅有通报而无托付，不得推定已送达。',
   '知宥实际跨过主府门槛才换兽视。scene_moved 选 prince_residence_doorway 时，mansion_side 依他本人的站位填 inside 或 outside。实际到了前院才可记 {"type":"mansion_front_entered"}。府门、另址独立偏院、什刹海分别记实际所到。',
   '普通白日专程来访实际遇到练舞或下棋，当回合记 {"type":"mansion_day_visit","scene":"dance"} 或 chess，可与 scene_moved、scene_contact 同时发生。根据知宥亲历的场面判断：翩翩反复走步、春杏用细竹给她打拍，就是练舞，即使正文没说“舞”字也要记；若只是门房转述或看旁人下棋，不记。第二次普通来访换另一景。',
   '两人实际私谈用 mansion_private_talk，beat 为 exchange、reflection_completed 或 guard_approaches，summary 写已发生的具体一拍。守卫确实走近才提末项，闲谈与谈到落定有别。十五夜多铎与护卫实际回府才记 {"type":"mansion_guards_returned"}，散席不等于回府。',
+  '通报被记下不等于回信已托付。送达时必须匹配该通报已托付的同一句 word，不改写。若正文明确交代托付与送达均已发生而分支还没有托付，依次记两步；仅说将来会送不算。',
   '门房实际收下通报，提 mansion_gate_report，participant 为 laolintou 或 zhiyou，word 记当场原话，address 只录本人亲留的去处。不要把老林头旧日的一次通报反复当新事。mansion_message 的 word 记原话，outcome 按实际依次分 entrusted（确已托付）、missed（扑空）、intermediary（代收）、delivered（知宥确已听见）。赴址报戏只照实际经过。',
   '主府私会或擅入已经败露才用 mansion_chase_started，kind 选 private_meeting；府内行刺已经事发才选 assassination。发现时那次失手只起追。当轮已经兑现玩家办法才提 mansion_chase_step，via 为 plan、success 为 true；若依据已锁骰值则 via 为 roll、success 与该骰一致。一个回合只结眼前一关。私会一成即脱身、三败被拿；行刺三关全过才脱身、一败即被拿。',
 ].join("\n");

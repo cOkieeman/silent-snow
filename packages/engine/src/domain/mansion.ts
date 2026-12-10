@@ -2,6 +2,16 @@ import type { CalendarEvent, MansionEvent, MansionState, WorldEvent, WorldState 
 import { getStoryMoment } from "./story-clock.js";
 
 export class InvalidMansionEvent extends Error {}
+export function unquotedNarration(text: string) {
+  let depth = 0;
+  let visible = "";
+  for (const character of text) {
+    if ("「『“".includes(character)) { if (depth++ === 0) visible += "；"; }
+    else if ("」』”".includes(character)) depth = Math.max(0, depth - 1);
+    else if (!depth) visible += character;
+  }
+  return visible;
+}
 function requireFact(condition: unknown, message: string): asserts condition {
   if (!condition) throw new InvalidMansionEvent(message);
 }
@@ -27,10 +37,11 @@ export function observedAppearance(state: WorldState, person: "pianpian" | "laol
 }
 
 export function afterMansionMove(from: WorldState, next: WorldState, move: Extract<CalendarEvent, {type:"scene_moved"}>): WorldState {
-  if (!from.mansion && move.mansion_side === undefined) return next;
+  if (!from.mansion && move.mansion_side === undefined && move.location !== "prince_residence_doorway") return next;
   if (move.mansion_side !== undefined) requireFact(move.location === "prince_residence_doorway", "Threshold side requires a mansion doorway");
   const mansion = { ...from.mansion };
-  if (move.mansion_side) mansion.doorway_side = move.mansion_side;
+  if (move.location === "prince_residence_doorway") mansion.doorway_side = move.mansion_side ??
+    labelledDoorwaySide(move.location_label ?? "") ?? (insideMainMansion(from) ? "inside" : "outside");
   else delete mansion.doorway_side;
   const arrived = { ...next, mansion };
   if (!insideMainMansion(arrived) || !insideMainMansion(from)) {
@@ -48,9 +59,19 @@ export function ordinaryDayVisitWindow(state: WorldState) {
 }
 
 /** Current (including undelivered) messages are tied to the actual gate report on this branch. */
+export function messageReportIndex(mansion: MansionState, event: Extract<MansionEvent, {type:"mansion_message"}>) {
+  const reports = mansion.gate_reports ?? [];
+  if (event.outcome === "entrusted") return reports.map(report => report.participant).lastIndexOf("zhiyou");
+  const latest = new Map(mansion.messages?.map(item => [item.report_index, item]));
+  const matches = [...latest.values()].filter(item => item.word === event.word && (item.outcome === "entrusted" ||
+    (item.outcome === "intermediary" && event.outcome === "delivered")));
+  requireFact(matches.length === 1, "Delivery must identify one pending dispatch");
+  return matches[0]!.report_index;
+}
+
 function recordMessage(mansion: MansionState, event: Extract<MansionEvent, {type:"mansion_message"}>, at: ReturnType<typeof getStoryMoment>) {
   const reports = mansion.gate_reports ?? [];
-  const index = reports.map(report => report.participant).lastIndexOf("zhiyou");
+  const index = messageReportIndex(mansion, event);
   const report = reports[index];
   requireFact(report?.address, "Chunxing needs a return address given by the player");
   const messages = mansion.messages ?? [];
@@ -94,7 +115,7 @@ export function reduceMansionEvent(state: WorldState, event: MansionEvent): Worl
         requireFact(current.some(beat => beat.beat === "reflection_completed") || current.filter(beat => beat.beat === "exchange").length >= 2,
           "Give the private conversation time before the warning");
         const milestones = state.calendar?.milestones;
-        requireFact(!(at.date.month === 2 && at.date.day === 15 && milestones?.pianpian_danced && !milestones.pianpian_summons_sent && !mansion.guards_returned_at),
+        requireFact(!(at.date.month === 2 && at.date.day === 15 && milestones?.pianpian_danced && !mansion.guards_returned_at),
           "No guard has returned to the empty mansion");
       }
       return { ...state, mansion: { ...mansion, current_talk_start: start,
@@ -130,13 +151,21 @@ export function reduceMansionEvent(state: WorldState, event: MansionEvent): Worl
 export function atFrontCourtyard(state: WorldState, narration: string) {
   if (!insideMainMansion(state) || state.location === "prince_residence_grooming") return false;
   const label = state.scene.location_label;
-  if (/前院/u.test(label) && !/前院(?:[的之]?外|门前|门外|对面|入口外)|望前院/u.test(label)) return true;
-  const present = narration.replace(/[「“][^」”]*[」”]/gu, "").split(/[。！？；，\n]/u)
-    .filter(line => !/遥望|远望|望向|想起|听说|据说|打算|准备|正要|正想|还未|尚未|未曾|没有|没能|仿佛|如果|要是|让你|请你|待会|从前|当年/u.test(line));
-  return present.some(line =>
-    /(?:^\s*|你(?:已经|已|才|也|正|如今)?)(?:站在|走到|来到|走进|跨入|踏入|进了|跨进|踏进|抵达)(?:了)?(?:王府的?|府里的?)?前院/u.test(line) ||
-    /(?:你(?:的)?|^\s*)(?:双脚|脚跟|脚尖|脚底|脚掌|鞋底|靴底|脚|靴子)(?:已经|正|已|稳稳地?)?(?:落|踏|踩|站)(?:了)?在?前院/u.test(line) ||
-    /(?:你(?:的)?脚下(?:已是|正是|就是)|你(?:此刻|已|已经)?(?:身在|身处|立在|到了))前院|前院的(?:青砖|石板|砖地)(?:就)?在你脚下/u.test(line));
+  const exterior = /^[的之]?(?:外|(?:大?门|入口)(?:口)?(?:以?外|前|对面)|对面)/u;
+  const clauses = unquotedNarration(narration).split(/[。！？；，\n]/u)
+    .filter(line => !/遥望|远望|望向|想起|听说|据说|打算|准备|正要|正想|还未|尚未|未曾|并未|没有|没能|仿佛|如果|要是|让你|请你|待会|从前|当年/u.test(line));
+  const destination = /(?:^\s*|你(?:已经|已|才|也|正|如今)?)(?:从前院(?:门外|对面|入口前))?(?:站在|走到|来到|走进|跨入|踏入|进了|跨进|踏进|抵达|身在|身处|立在|到了)(?:了)?(?:王府的?|府里的?)?前院/u;
+  const footing = /(?:你(?:的)?|^\s*)(?:双脚|脚跟|脚尖|脚底|脚掌|鞋底|靴底|脚|靴子)(?:已经|正|已|稳稳地?)?(?:落|踏|踩|站)(?:了)?在?前院|你(?:的)?脚下(?:已是|正是|就是)前院/u;
+  let outsideDestination = false;
+  for (const line of clauses) {
+    if (/前院的(?:青砖|石板|砖地)(?:就)?在你脚下/u.test(line)) return true;
+    const arrival = destination.exec(line) ?? footing.exec(line);
+    if (!arrival) continue;
+    if (!exterior.test(line.slice(arrival.index + arrival[0].length))) return true;
+    outsideDestination = true;
+  }
+  const front = label.indexOf("前院");
+  return !outsideDestination && front !== -1 && !/望前院/u.test(label) && !exterior.test(label.slice(front + 2));
 }
 export function frontCourtyardArrival(from: WorldState, to: WorldState, event: WorldEvent, narration: string) {
   return event.type === "scene_moved" && !to.mansion?.front_courtyard_seen && insideMainMansion(to) &&
@@ -144,7 +173,7 @@ export function frontCourtyardArrival(from: WorldState, to: WorldState, event: W
     (atFrontCourtyard(to, narration) ||
       (event.location === "prince_residence" && !insideMainMansion(from) && !event.location_label &&
        (event.method === "residence_authorized" || event.method === "residence_disguise") &&
-       narration.replace(/[「“][^」”]*[」”]/gu, "").split(/[，。！？；\n]/u).some(line =>
+       unquotedNarration(narration).split(/[，。！？；\n]/u).some(line =>
          !/正要|将要|尚未|还未|没有|远望|想起|打算|若|待你/u.test(line) &&
          /(?:^\s*|你)(?:已经|已|这才|随着[^，。]{1,6})?(?:迈过|跨过|穿过|跨进|踏入|走进)(?:王府|主府)?(?:正门|南门|府门)/u.test(line))));
 }

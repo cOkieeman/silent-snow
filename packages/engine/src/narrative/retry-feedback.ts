@@ -126,6 +126,13 @@ const writerCorrections = new Map([
 export function writerCorrection(error: unknown, proposal: NarrativeProposal | undefined, ctx: StoryContext): string | undefined {
   if (error instanceof WriterReviewRejection) return error.correction;
   if (error instanceof InvalidProposal) {
+    if (ctx.command.command_type === "player_action") {
+      const evidence = error.internalReason;
+      if (evidence.endsWith("Opening the wall needs the player's choice and fallen bricks")) return "保留玩家是否动砖的选择。若确已抽下，就写砖出来了、墙上留下豁口等眼前的结果；若没动或没打开，写清砖仍在原处，不造出破洞。";
+      if (evidence.endsWith("Daytime scene needs this visit's actual sight of Pianpian")) return "写清知宥亲见谁在做什么。如果眼前确是两人对弈，直接写翩翩正在和春杏下棋，再写这一手棋和各自的模样。如果只是静物或听闻，不要虚构来访。";
+      if (evidence.endsWith("No actual report taken at the gate")) return "区分玩家请求与门房的实际答复。实际应允请用门房自己的话说清记下什么、替谁通报；若未应允，明确拒绝，不补造接报或地址。";
+      if (evidence.endsWith("No approaching guard") || evidence.endsWith("No matching witnessed pursuit incident")) return "分清脚步接近与实际发现。若人已到门前写清是谁走近；若真撞见擅入并追来，明确谁撞见谁、做了什么。若尚未发现，不把它写成败露，更不要提前结算脱身。";
+    }
     if (error.internalReason === reconciliationRejection + "missing_speaker") return reconciliationSpeakerCorrection;
     if (error.message === "The historical correction was not applied" && proposal?.decision && ctx.fact_edit &&
         proposal.blocks.some(block => block.kind === ctx.fact_edit!.kind && block.text === ctx.fact_edit!.replacement)) return;

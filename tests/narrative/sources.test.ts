@@ -57,11 +57,25 @@ describe("v24.1 author materials", () => {
     for (const [anchor, text] of [
       ["palace-house", "跨进前院才给前院的图"], ["palace-visit", "同档第二次普通白日来访，给他另一景"],
       ["palace-prince", "海成站在多铎所在的房门口"], ["palace-chase", "三关全部过才脱身"],
-      ["5.3a 二月十一 那一眼", "梦醒只到他睁眼"], ["顾福愿意帮到哪儿", "顾福"], ["水关与城门人情", "旧水关"],
+      ["5.3a 二月十一 那一眼", "梦醒只到他睁眼"], ["顾福愿意帮到哪儿", "照前文主动请知宥跟他进城"], ["水关与城门人情", "知宥只得了一条可追问的线索"],
+      ["palace-prince", "回府后才又在房门前当差"], ["gate-visits", "知宥听到才算送达"],
     ] as const) expect((await index.section(manualPath, anchor)).text).toContain(text);
     expect((await index.section(charactersPath, "lin")).text).toContain("当年他替清兵带过路");
     expect((await index.section(manualPath, "banquet-15")).text).toContain("曲终、将散与回府");
     expect((await index.section(manualPath, "dance-15")).title).toBe("登台与献舞");
+  });
+
+  it("keeps Old Lin's private past out of unrelated and OOC lore retrieval", async () => {
+    const index = createStoryIndex({ readText });
+    expect((await index.section(charactersPath, "2. 旧经历与关系")).text).toContain("暗递警告");
+    for (const command of [{ command_type: "player_action", payload: { text: "我在街边看雪。" } },
+      { command_type: "ooc_question", payload: { text: "老林头旧事？" } }] as const) {
+      const ctx = context("S02");
+      ctx.history = [];
+      ctx.command = { ...ctx.command, ...command };
+      const { writer } = await buildStoryContext(index, ctx);
+      expect(writer.segments.filter(segment => segment.kind === "lore_excerpt").map(segment => segment.id).join(" ")).not.toContain("老林头");
+    }
   });
 
   it("resolves short citations to the new R0.5 chapter independently of R0", async () => {
@@ -426,6 +440,10 @@ describe("v24.1 author materials", () => {
     for (const key of ["mansion_side", "wall_opened", "mansion_private_talk", "mansion_chase_step", "mansion_message"]) {
       expect(result.extractor.system).toContain(key);
     }
+    expect(result.extractor.system).toContain("question 和 question_from 二选一");
+    expect(result.extractor.system).toContain("已托付的同一句 word");
+    expect(result.extractor.system).toContain("calendar.mansion.messages");
+    expect(record.现场结果).toContain("未收到不能提前听见原话");
     ctx.state.mansion!.doorway_side = "outside";
     result = await buildStoryContext(index, ctx);
     expect(JSON.parse(result.writer.user).主持用王府记录.当前兽视).toContain("人形如常");
@@ -526,6 +544,9 @@ describe("v24.1 author materials", () => {
   it.each([
     ["wb_1645_final_farewell", "藏身处"],
     ["wb_lingyin_pavilion", "弹琴"],
+    ["wb_oldlin_river", "水上营生"],
+    ["wb_oldlin_debt", "带路"],
+    ["wb_oldlin_care", "照护"],
     ["r2_07_exact_example", "因为你就是你呀，翩翩。你本来就值得被爱。"],
   ])("retrieves official worldbook entry %s in response to its keyword", async (id, text) => {
     const index = createStoryIndex({ readText });

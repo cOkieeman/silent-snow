@@ -4,9 +4,11 @@ import type { MansionEvent, NarrativeProposal, StoryContext, WorldEvent, WorldSt
 import { calendarFor, storyMoment } from "../../packages/engine/src/domain/calendar.js";
 import { canFastForward } from "../../packages/engine/src/domain/fast-forward.js";
 import { insideMainMansion, observedAppearance } from "../../packages/engine/src/domain/mansion.js";
+import { unlockedPlayerMaps } from "../../packages/engine/src/domain/player-maps.js";
 import { approveNarrative } from "../../packages/engine/src/domain/narrative.js";
 import { openingState, reduceEvent, reduceEvents } from "../../packages/engine/src/domain/reducer.js";
 import { makeDecision, lockRoll } from "../../packages/engine/src/domain/rules.js";
+import { missingWallDiscovery } from "../../packages/engine/src/narrative/extraction-check.js";
 
 function scene(location: WorldState["location"] = "prince_residence", label = "主府前院", day = 12): WorldState {
   const base = openingState();
@@ -29,6 +31,231 @@ const atDoor = (mansion_side: "inside" | "outside"): WorldEvent => ({
 const west = scene("courtyard_outer_wall", "主府西侧外墙南段");
 const loose = "墙上有一道细裂缝，缝边的砖已经松得歪了，看着一推就会塌。";
 const found = { type: "wall_discovered" } as const;
+
+it("accounts for a completed brick removal, never an imagined or refused opening", () => {
+  const state = play(context(west, "我察看西墙。"), loose, found);
+  const act = "我不推门，伸手把那块松砖抽出来";
+  const result = "砖出来了。墙上留下一个一砖宽的豁口。";
+  expect(play(context(state, act), result).calendar?.wall.opened_at).toBeDefined();
+  for (const text of ["一推就能掉。", "如果砖出来了，墙上就会留下一个一砖宽的豁口。", "你想起昨日砖出来了。", "你没能把松砖抽出来。"])
+    expect(play(context(state, act), text).calendar?.wall.opened_at).toBeUndefined();
+  for (const refusal of ["别踹墙", "莫掰砖", "先不抽砖"]) expect(() => play(context(state, refusal), result)).toThrow();
+});
+
+it("recognizes an observed seated game both when extracted and when omitted", () => {
+  const state = scene("prince_residence", "主府西路小院");
+  state.identity_known = true;
+  const ctx = context(state, "我来见翩翩。");
+  const prose = "穿藕色袄子的侍女正俯身去捏棋子——在你眼里，那是个青灰色的蛙妖。她对面的女子穿家常的靛青比甲，是翩翩的脸，和记忆里一样的人形。那粒棋子才轻轻搁回棋盒里。";
+  const event = { type: "mansion_day_visit", scene: "chess" } as const;
+  for (const events of [[], [event]]) expect(play(ctx, prose, ...events).mansion?.day_visits).toHaveLength(1);
+  expect(() => play(ctx, prose.replace("是翩翩的脸", "是陌生女子的脸"), event)).toThrow();
+  expect(play(ctx, "她对面坐着个十五六岁的丫头。翩翩捏着棋子，在指节上敲了两下，还没落。正房里只剩翩翩一个人坐在棋盘前。").mansion?.day_visits).toHaveLength(1);
+});
+
+it("accepts a gatekeeper repeating the actual address, not a bystander's promise", () => {
+  const ctx = context(scene("prince_residence_doorway", "主府门外"), "我住在瑞和客店，请通报。");
+  const proposal = draft("门房探出头。", { type: "mansion_gate_report", participant: "zhiyou", address: "瑞和客店", word: "求见" });
+  proposal.blocks.push({ kind: "dialogue", speaker: "门房", text: "瑞和客店，我记住了。" });
+  expect(approveNarrative(ctx, proposal).events).toContainEqual(proposal.events[0]);
+  proposal.blocks[1]!.speaker = "车夫";
+  expect(() => approveNarrative(ctx, proposal)).toThrow();
+  const writing = "门房听完，点了点头。他从台阶边的小几上取过一本簿子，蘸了蘸笔，一边写一边念：「方知宥，扬州人，非亲非眷，自称故交。回话送瑞和客店。」写完，他把簿子合上。";
+  expect(play(ctx, writing, report("瑞和客店")).mansion?.gate_reports?.[0]?.address).toBe("瑞和客店");
+});
+
+it("distinguishes the observed front-court crossing from an intention or another yard", () => {
+  const room = scene("prince_residence", "主府西偏厅");
+  const ctx = context(room, "我跨步走进前院，站在院子正中。");
+  const arrival = "你从廊下跨出去，靴底踏上扫开一半的石地。院子正中风大些，积雪只在墙根留着一线白，你站定的地方，青石被扫帚划出一道道湿痕。";
+  expect(play(ctx, arrival).mansion?.front_courtyard_seen).toBe(true);
+  expect(play(ctx, "你停在廊下，遥望院子正中。").mansion?.front_courtyard_seen).toBeUndefined();
+  expect(play(context(room, "我留在西偏厅。"), arrival).mansion?.front_courtyard_seen).toBeUndefined();
+  expect(play(ctx, arrival.replace("院子正中", "后院正中")).mansion?.front_courtyard_seen).toBeUndefined();
+});
+
+it("recognizes the audible chess stone on the board only with the window and speaker evidence", () => {
+  const ctx = context(scene("prince_residence", "主府西路小院"), "我白日专程来见翩翩。");
+  const observation = "你顺着廊下走近，窗纸上印着两个人影，隔着纸都能听清里头棋子落枰的轻响。";
+  const proposal = draft(observation);
+  proposal.blocks.push({ kind: "dialogue", speaker: "春杏", text: "姑娘，这里你方才就想下了吧？" });
+  expect(approveNarrative(ctx, proposal).events).toContainEqual({ type: "mansion_day_visit", scene: "chess" });
+  expect(play(ctx, observation).mansion?.day_visits).toBeUndefined();
+});
+
+function draft(text: string, ...events: WorldEvent[]): NarrativeProposal {
+  return { blocks: [{ kind: "narration", text }], response_point: { type: "free_action" }, sources: [], events };
+}
+
+it.each([
+  ["昨日落的雪已经化了，你看见王府西墙南段有一道裂缝。", true],
+  ["你记得昨日在西墙南段见过一道裂缝。", false],
+  ["听说昨日西墙南段裂了一道缝。", false],
+  ["听说昨日落的雪已经化了，你看见王府西墙南段有一道裂缝。", false],
+  ["昨日门前还积着雪，你此刻亲眼看到王府西墙南段有一道裂缝。", true],
+  ["昨日到了府门，你看见西墙南段有一道裂缝。", false],
+  ["回忆起从前墙根的裂缝。", false],
+] as const)("checks current sight consistently: %s", (text, current) => {
+  const ctx = context(west, "我察看西墙。");
+  expect(Boolean(missingWallDiscovery(draft(text), ctx))).toBe(current);
+  if (current) expect(play(ctx, text, found).calendar?.wall.discovered_place).toBe("west_wall_south");
+  else expect(() => play(ctx, text, found)).toThrow("Invalid calendar");
+});
+
+it("uses the same on-site observation for extraction and wall approval", () => {
+  const ctx = context(west, "我看看墙面。");
+  const sight = "你看见墙上有一道细缝。";
+  expect(missingWallDiscovery(draft(sight), ctx)).toBeDefined();
+  expect(play(ctx, sight, found).calendar?.wall.discovered_place).toBe("west_wall_south");
+  for (const prose of ["门子道：『西墙南段的砖松动了。』", "门房说：「西墙上有一道缝。」", "门子说：“西墙有细缝。”",
+    "门子道：「管事说『别碰』，西墙南段有一道缝。」", "西墙南段完好无损。对面东墙上有一道裂缝。"]) {
+    expect(missingWallDiscovery(draft(prose), ctx)).toBeUndefined();
+    expect(() => play(ctx, prose, found)).toThrow("Invalid calendar");
+  }
+});
+
+it("does not turn a refusal plus a falling brick into the player's choice", () => {
+  const known = play(context(west, "我仔细看。"), loose, found);
+  for (const action of ["别踹那块砖。", "莫掰，转身走。", "别抽那块砖。", "不砸墙。", "先不推这块砖。", "我先不抽这块松砖，只摸了一下。", "我抽出松砖，别动这块砖。"]) {
+    expect(() => play(context(known, action), "一块墙砖应声落地。", { type: "wall_opened" })).toThrow("player's choice");
+    expect(known.calendar?.wall.opened_at).toBeUndefined();
+  }
+  expect(play(context(known, "我踹那块砖。"), "一块墙砖应声落地。").calendar?.wall.opened_at).toBeDefined();
+  expect(play(context(known, "我不推门，伸手抽出松砖。"), "松砖应声落地。").calendar?.wall.opened_at).toBeDefined();
+});
+
+it("resolves compass directions against the relocated courtyard entity", () => {
+  const state = scene("courtyard_outer_wall", "独立偏院外墙");
+  state.calendar!.wall = { site: "courtyard", discovered_at: null };
+  const ctx = context(state, "我察看墙根。");
+  const prose = "西墙南段有一道裂缝。";
+  expect(missingWallDiscovery(draft(prose), ctx)).toBeDefined();
+  const discovered = play(ctx, prose, found);
+  expect(discovered.calendar?.wall.discovered_place).toBe("separate_courtyard_wall");
+  expect(unlockedPlayerMaps(discovered)).toEqual([]);
+  expect(() => play(ctx, prose, { ...found, place: "west_wall_south" })).toThrow("Invalid calendar");
+});
+
+it("carries both threshold perspectives through a neutral doorway move", () => {
+  const neutral = walk("prince_residence_doorway", "门边");
+  const inside = { ...scene(), mansion: { current_talk_start: 0 } };
+  const stay = play(context(inside, "我走到门边。"), "你停在门边。", neutral);
+  expect(stay.mansion?.current_talk_start).toBe(0);
+  expect(observedAppearance(stay, "haicheng")).toBe("black_bear");
+  const outside = play(context(stay, "我出去。"), "你跨出府门。", neutral);
+  expect(outside.mansion?.current_talk_start).toBeUndefined();
+  const wait = play(context(outside, "我挪到门边的柱旁。"), "你仍在门边。", walk("prince_residence_doorway", "门边柱旁"));
+  expect(observedAppearance(wait, "haicheng")).toBe("human");
+  expect(observedAppearance(play(context(wait, "我进去。"), "你跨进府门。", neutral), "haicheng")).toBe("black_bear");
+});
+
+it("binds Han exceptions and Haicheng's species to the described person", () => {
+  const ctx = context({ ...scene(), identity_known: true }, "我看着他们。");
+  for (const prose of ["翩翩身旁的侍女仍是人形。", "翩翩看向太监，太监依旧是人的模样。", "海成是一只蛇妖。"]) {
+    expect(() => play(ctx, prose)).toThrow("observer");
+  }
+  for (const prose of ["汉人侍女依旧是人形。", "海成是一头黑熊。", "海成捧着茶碗，侍女替他掀起帘子。"]) expect(() => play(ctx, prose)).not.toThrow();
+});
+
+const exchange = { type: "mansion_private_talk", beat: "exchange", summary: "答话" } as const;
+const approaching = { ...exchange, beat: "guard_approaches" } as const;
+const guardsBack = { type: "mansion_guards_returned" } as const;
+const contact = (): WorldState => ({ ...scene("prince_residence", "主府西路小院"), visibility: "face_to_face", identity_known: true });
+
+it("keeps the empty mansion unguarded after a summons until the actual joint return", () => {
+  const state = contact();
+  const night = storyMoment(2, 15, 21);
+  state.calendar!.clock = night;
+  state.calendar!.milestones = { pianpian_danced: night, pianpian_summons_sent: night };
+  state.mansion = { current_talk_start: 0, private_talk: [0, 1].map(() => ({ beat: "exchange", summary: "问答", at: night })) };
+  const ctx = context(state, "我听着。");
+  for (const prose of ["护卫明日才回府。", "王爷尚未回府。", "护卫随王爷明日才回府。", "若护卫随王爷回府，便会换岗。"]) expect(() => play(ctx, prose, guardsBack)).toThrow("Invalid calendar");
+  expect(() => play(ctx, "廊外守卫的靴声渐近。", approaching)).toThrow("Invalid calendar");
+  expect(play(ctx, "护卫随王爷进府当差。", guardsBack).mansion?.guards_returned_at).toEqual(night);
+});
+
+it("treats an unannounced night knock as an anonymous question, not a visit or exchange", () => {
+  const state = contact();
+  state.visibility = "behind_wall";
+  state.calendar!.clock = storyMoment(2, 12, 23);
+  const ctx = context(state, "我叩门。");
+  const prose = "屋里的人问：「谁？」";
+  expect(play(ctx, prose).mansion?.day_visits).toBeUndefined();
+  expect(() => play(ctx, prose, exchange)).toThrow("Invalid calendar");
+  expect(() => play(ctx, prose, { type: "mansion_day_visit", scene: "chess" })).toThrow("Invalid calendar");
+  expect(() => play(ctx, "她问：「知宥，是你吗？」")).toThrow("night visitor");
+});
+
+const gate = () => scene("prince_residence_doorway", "主府门外");
+const report = (address: string): MansionEvent => ({ type: "mansion_gate_report", participant: "zhiyou", address, word: "求见" });
+it("requires an address disclosed in this audience and rejects a refused report", () => {
+  const ctx = context(gate(), "我只报姓名。");
+  ctx.history.push({ kind: "player_action", text: "我去火德观买香。", seq: 1, block_id: "old", turn_id: "old", candidate_id: "old" });
+  expect(() => play(ctx, "门房记下你的姓名。", report("火德观"))).toThrow("Invalid calendar");
+  expect(() => play(context(gate(), "我去火德观买香。"), "门房记下你的姓名。", report("火德观"))).toThrow("Invalid calendar");
+  expect(() => play(ctx, "门房撵走老林头，今日不再替他通报。", { type: "mansion_gate_report", participant: "laolintou", word: "求见" })).toThrow("Invalid calendar");
+});
+
+it("keeps a relayed message pending through a poster and separates two dispatches", () => {
+  const send = (state: WorldState, address: string, word: string) => {
+    const named = play(context(state, `请去${address}回话。`), "门房应下，替你捎话。", report(address));
+    return play(context(named, "我听着。"), "管事托春杏去一趟。", { type: "mansion_message", outcome: "entrusted", word });
+  };
+  const first = send(gate(), "瑞和客店", "台前相见");
+  const relay = play(context(first, "我托掌柜代收。"), "春杏托掌柜转交口信。", { type: "mansion_message", outcome: "intermediary", word: "台前相见" });
+  const receipt = { type: "mansion_message", outcome: "delivered", word: "台前相见" } as const;
+  expect(() => play(context(relay, "我看告示。"), "墙上贴着鸣玉园告示。", receipt)).toThrow("Invalid calendar");
+  expect(relay.mansion?.messages?.at(-1)?.outcome).toBe("intermediary");
+  const second = send(relay, "火德观", "桥边碰面");
+  const ctx = context(second, "我问掌柜。");
+  const prose = "掌柜当面向你转达口信。";
+  expect(() => play(ctx, prose, { ...receipt, word: "桥边碰面" })).toThrow("Invalid calendar");
+  expect(play(ctx, prose, receipt).mansion?.messages?.at(-1)).toMatchObject({ report_index: 0, word: "台前相见" });
+});
+
+it("pairs the messenger's first-person commission and direct quotation only at the disclosed address", () => {
+  const atGate = play(context(gate(), "请去瑞和客店回话。"), "门房应下，替你捎话。", report("瑞和客店"));
+  const state = { ...atGate, location: "city_street" as const, scene: { ...atGate.scene, location_label: "瑞和客店大堂" } };
+  const ctx = context(state, "我在客店听她捎的原话。");
+  const intro = "方公子，我叫春杏，在林侧福晋跟前伺候。她听说您来了，叫我来给您捎句话。";
+  const word = "我们侧福晋说，二月十四鸣玉园有一出《荆轲刺秦王》。";
+  for (const explicit of [false, true]) {
+    const proposal = draft("丫鬟走近了，端端正正福了一礼。");
+    proposal.blocks.push({ kind: "dialogue", speaker: "春杏", text: intro }, { kind: "dialogue", speaker: "春杏", text: explicit ? word : `「${word}」` });
+    if (explicit) proposal.events.push({ type: "mansion_message", outcome: "delivered", word });
+    expect(reduceEvents(state, approveNarrative(ctx, proposal).events).mansion?.messages?.map(item => [item.outcome, item.report_index, item.word])).toEqual([["entrusted", 0, word], ["delivered", 0, word]]);
+    const wrong = context({ ...state, scene: { ...state.scene, location_label: "火德观" } }, "我听她说。");
+    if (explicit) expect(() => approveNarrative(wrong, proposal)).toThrow();
+    else expect(approveNarrative(wrong, proposal).events.some(event => event.type === "mansion_message")).toBe(false);
+  }
+});
+
+it("distinguishes protecting a teacup from a witnessed attack on the prince", () => {
+  const ctx = context(scene(), "我看看海成。");
+  const start = { type: "mansion_chase_started", kind: "assassination" } as const;
+  expect(() => play(ctx, "海成护住茶碗，护卫喝住了你。", start)).toThrow("Invalid calendar");
+  expect(play(context(scene(), "我挥刀刺向多铎。"), "你一刀刺向多铎，护卫喝住了你。", start).mansion?.chase?.kind).toBe("assassination");
+});
+
+it("requires an effective obstacle solution, not elapsed time, in either chase", () => {
+  for (const kind of ["private_meeting", "assassination"] as const) {
+    const ctx = context(pursuit(kind), "我推倒货架。");
+    expect(() => play(ctx, "过了一更。", plan)).toThrow("Invalid calendar");
+    expect(play(ctx, "门里追上来的那个狼妖收不住脚，一头撞进翻倒的架子。声音隔着倒架和门洞，已经追不上你的脚步。", plan).mansion?.chase?.rounds).toBe(1);
+    expect(play(ctx, "货架拦住追兵。", plan).mansion?.chase).toMatchObject({ rounds: 1, status: kind === "private_meeting" ? "escaped" : "active" });
+  }
+});
+
+it("counts the pair's exchanges and a guard's approach, not bystanders or the player's steps", () => {
+  const ctx = context(contact(), "我低声问她。");
+  const other = draft("春杏对门房交代。", exchange);
+  other.blocks.push({ kind: "dialogue", text: "你去回话。", speaker: "春杏" });
+  expect(() => approveNarrative(ctx, other)).toThrow("Invalid calendar");
+  const talking = play(context(play(ctx, "翩翩低声答你。", exchange), "我又问她。"), "她低声答了你。", exchange);
+  expect(talking.mansion?.private_talk).toHaveLength(2);
+  expect(() => play(context(talking, "我停步。"), "你的脚步停了。", approaching)).toThrow("Invalid calendar");
+  expect(play(context(talking, "我听着。"), "廊外守卫的靴声渐近。", approaching).mansion?.private_talk?.at(-1)?.beat).toBe("guard_approaches");
+});
 
 it("uses the observer's present side on every entry and after a night in a different room", () => {
   let now = reduceEvent(west, atDoor("inside"));
@@ -81,7 +308,7 @@ it("applies the observer's mansion perspective to Chunxing and an unnamed attend
 it("rejects a falsely reported daytime scene when only hearsay or someone else's game was established", () => {
   const ctx = context(scene("prince_residence", "主府西路小院"), "我专程来见翩翩。");
   const event = { type: "mansion_day_visit", scene: "chess" } as const;
-  for (const text of ["门房告诉你林翩翩正在同春杏下棋。", "你看见门房和车夫正在下棋。林翩翩在旁边看棋。"]) {
+  for (const text of ["案上搁着一只蒙尘的棋盘。", "门房告诉你林翩翩正在同春杏下棋。", "你看见门房和车夫正在下棋。林翩翩在旁边看棋。"]) {
     expect(() => play(ctx, text, event)).toThrow("Invalid calendar");
   }
 });

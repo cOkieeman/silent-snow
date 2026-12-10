@@ -1,4 +1,5 @@
 import type { NarrativeProposal, StoryContext } from "@xueluo/contracts/internal";
+import { observedWall } from "../domain/mansion-evidence.js";
 import { calendarFor } from "../domain/calendar.js";
 import type { buildTurnPreset } from "./turn-preset.js";
 
@@ -26,15 +27,9 @@ export function missingWallDiscovery(proposal: NarrativeProposal, ctx: StoryCont
       proposal.events.some(event => event.type === "wall_discovered")) return;
   const places = [{ location: ctx.state.location, location_label: ctx.state.scene.location_label },
     ...proposal.events.flatMap(event => event.type === "scene_moved" ? [event] : [])];
-  if (!places.some(({ location, location_label }) => {
-    const main = location.startsWith("prince_residence") || /主府|王府|主院/u.test(location_label ?? "");
-    return wall.site === "main_residence" ? main : !main && location === "courtyard_outer_wall";
-  })) return;
-  const seen = proposal.blocks.some(block => block.kind === "narration" && block.text.split(/[。！？\n]/u).some(sentence =>
-    !/据说|听说|听人|传言|想起|记得|倘若|也许|仿佛|似乎|是否|没有|没能|未曾|并无|并未|没见|没看|看不|找不到|不知|若有|「|『|“/u.test(sentence) &&
-    /墙|松砖/u.test(sentence) &&
-    /(?:你.{0,8}(?:看见|发现|看清|瞧见|望见)|(?:眼前|面前|墙上|墙面|砖墙|墙根|墙身|墙角|墙头|墙脚).{0,16}(?:有|现出|露出|显出)).{0,35}(?:裂缝|细缝|一道缝|松砖)/u.test(sentence)));
-  if (seen) return {
+  const prose = proposal.blocks.filter(block => block.kind === "narration").map(block => block.text).join("。");
+  if (places.some(({ location, location_label }) => observedWall({ ...ctx.state, location,
+    scene: { ...ctx.state.scene, location_label: location_label ?? "" } }, prose))) return {
     reason: "extractor omitted a visible wall discovery",
     correction: "正文已写知宥当场看见了墙缝。按那一步实际站位补 wall_discovered.place，主府取 west_wall_south，独立偏院取 separate_courtyard_wall。发现与随后推开、离开依发生次序分别记账。",
   };
