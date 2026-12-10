@@ -196,7 +196,7 @@ $prov.artifacts[(Split-Path $outApk -Leaf)] = @{
   signed = ($BuildType -eq 'release')
   builtAt = (Get-Date).ToUniversalTime().ToString('o')
 }
-$prov | ConvertTo-Json -Depth 6 | Set-Content -LiteralPath $provPath -Encoding UTF8
+[System.IO.File]::WriteAllText($provPath, ($prov | ConvertTo-Json -Depth 6), (New-Object System.Text.UTF8Encoding($false)))
 
 Write-Host "`n构建完成！APK 输出：$outApk" -ForegroundColor Green
 if ($OpenFolder) {

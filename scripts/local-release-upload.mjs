@@ -181,7 +181,7 @@ function verifyArtifactProvenance(repoRoot, appVersion, artifactPath, expectedMo
       `Refusing upload without verified build provenance (${provPath}). Rebuild without --skip-build first.`
     );
   }
-  const prov = JSON.parse(fs.readFileSync(provPath, "utf8"));
+  const prov = JSON.parse(fs.readFileSync(provPath, "utf8").replace(/^\uFEFF/, ""));
   const fileName = path.basename(artifactPath);
   const entry = prov?.artifacts?.[fileName];
   if (!entry || typeof entry !== "object") {

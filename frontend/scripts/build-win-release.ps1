@@ -84,7 +84,7 @@ $prov.artifacts[(Split-Path $outExe -Leaf)] = @{
   version = [string]$pkg.version
   builtAt = (Get-Date).ToUniversalTime().ToString('o')
 }
-$prov | ConvertTo-Json -Depth 6 | Set-Content -LiteralPath $provPath -Encoding UTF8
+[System.IO.File]::WriteAllText($provPath, ($prov | ConvertTo-Json -Depth 6), (New-Object System.Text.UTF8Encoding($false)))
 
 Write-Host "`n构建完成！产物目录：$releaseDir" -ForegroundColor Green
 Get-ChildItem $releaseDir -Filter '*.exe' | ForEach-Object {
