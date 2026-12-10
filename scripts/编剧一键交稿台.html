@@ -3,141 +3,234 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>《哀鸿 · 雪落无声》编剧一键交稿台</title>
+  <title>Soda Script Submitter · 《哀鸿 · 雪落无声》</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' fill='%23171815'/%3E%3Cpath d='M12 16h40v10H12zm0 22h26v10H12z' fill='%239a321f'/%3E%3Ccircle cx='48' cy='43' r='7' fill='%23d7e455'/%3E%3C/svg%3E" />
   <style>
     :root {
-      --bg: #f5efe3;
-      --paper: #fbf8f1;
-      --paper-2: #f1e9da;
-      --ink: #221d18;
-      --ink-soft: #645a4f;
-      --line: #dccfb8;
-      --seal: #8c2d19;
-      --seal-hover: #732312;
-      --ok: #26603f;
-      --ok-bg: #eaf4ed;
-      --warn: #8a5b00;
-      --warn-bg: #fdf4dc;
-      --err: #a3261d;
-      --err-bg: #fcebe9;
-      --shadow: 0 8px 28px rgba(42, 31, 20, 0.08);
+      --font-ui: "Avenir Next", "Microsoft YaHei UI", "PingFang SC", sans-serif;
+      --font-serif: "Iowan Old Style", "Palatino Linotype", "Source Han Serif SC", "Songti SC", Georgia, serif;
+      --font-code: "Cascadia Code", Consolas, "SFMono-Regular", monospace;
+      --ink: #171815;
+      --paper: #ece8dc;
+      --paper-deep: #d8d1bf;
+      --field-bg: #fffaf0;
+      --inverse-bg: #171815;
+      --inverse-text: #ece8dc;
+      --inverse-muted: #c8c0b2;
+      --signal: #9a321f;
+      --signal-fill: #9a321f;
+      --signal-hover: #782616;
+      --on-signal: #fff8eb;
+      --acid: #d7e455;
+      --on-acid: #171815;
+      --muted: #5b5a53;
+      --line: rgba(23, 24, 21, 0.19);
+      --shadow: 0 22px 55px rgba(29, 27, 20, 0.14);
+      --ok-bg: #e7eed0;
+      --ok-ink: #171815;
+      --err-bg: #f6e0da;
+      --err-ink: #782616;
+      --motion-fast: 140ms;
+      --motion-ease-out: cubic-bezier(0.2, 0.75, 0.2, 1);
     }
 
     * { box-sizing: border-box; }
+    html { background: #20211e; scroll-behavior: smooth; }
     body {
       margin: 0;
-      font-family: "Noto Serif SC", "Source Han Serif SC", "Songti SC", "Microsoft YaHei", sans-serif;
-      background: radial-gradient(circle at top right, #efe6d4 0%, var(--bg) 55%, #ede3cf 100%);
-      color: var(--ink);
-      line-height: 1.6;
       min-height: 100vh;
-      padding: 28px 16px 48px;
+      color: var(--ink);
+      font-family: var(--font-ui);
+      line-height: 1.5;
+      background:
+        radial-gradient(circle at 18% 12%, rgba(215, 228, 85, 0.11), transparent 30%),
+        linear-gradient(115deg, #292a25 0 33%, #1c1d1a 33% 100%);
+    }
+    body::before {
+      content: "";
+      position: fixed;
+      inset: 0;
+      pointer-events: none;
+      opacity: 0.17;
+      background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 180 180' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='.25'/%3E%3C/svg%3E");
+      mix-blend-mode: soft-light;
     }
 
-    .container {
-      max-width: 880px;
+    ::selection { background: var(--acid); color: var(--on-acid); }
+
+    button, input, textarea { font: inherit; }
+    button:focus-visible, input:focus-visible, textarea:focus-visible, a:focus-visible, summary:focus-visible {
+      outline: 3px solid var(--acid);
+      outline-offset: 2px;
+    }
+
+    .shell {
+      width: min(1360px, calc(100% - 32px));
       margin: 0 auto;
+      padding: 24px 0 56px;
+      position: relative;
+      z-index: 1;
+    }
+
+    /* Top Brand Bar (Soda Prompt Hub signature) */
+    .app-nav {
+      min-height: 68px;
+      margin-bottom: 18px;
+      display: flex;
+      align-items: stretch;
+      justify-content: space-between;
+      background: var(--paper);
+      box-shadow: var(--shadow);
+      border: 1px solid rgba(255, 255, 255, 0.18);
+    }
+    .app-brand {
+      background: var(--inverse-bg);
+      color: var(--inverse-text);
+      padding: 14px 24px;
+      border-right: 1px solid var(--line);
+      font: 700 1.2rem/1.3 var(--font-serif);
+      letter-spacing: 0.03em;
       display: flex;
       flex-direction: column;
+      justify-content: center;
+    }
+    .app-brand span {
+      display: block;
+      margin-top: 4px;
+      color: var(--acid);
+      font: 700 0.78rem/1.4 var(--font-ui);
+      letter-spacing: 0.16em;
+      text-transform: uppercase;
+    }
+    .app-nav-right {
+      display: flex;
+      align-items: stretch;
+      flex-wrap: wrap;
+    }
+    .nav-status {
+      display: inline-flex;
+      align-items: center;
+      padding: 0 18px;
+      border-left: 1px solid var(--line);
+      font-size: 0.875rem;
+      font-weight: 800;
+      letter-spacing: 0.04em;
+      color: var(--muted);
+    }
+    .nav-status.is-ok { background: var(--acid); color: var(--on-acid); }
+    .nav-status.is-err { background: var(--signal-fill); color: var(--on-signal); }
+
+    .nav-guide-btn {
+      border: 0;
+      border-left: 1px solid var(--line);
+      background: var(--paper-deep);
+      color: var(--ink);
+      padding: 0 20px;
+      cursor: pointer;
+      font: 800 0.875rem/1.4 var(--font-ui);
+      letter-spacing: 0.08em;
+      text-decoration: none;
+      display: inline-flex;
+      align-items: center;
+      transition: background var(--motion-fast) var(--motion-ease-out);
+    }
+    .nav-guide-btn:hover { background: var(--inverse-bg); color: var(--acid); }
+
+    /* Two-column Editorial Layout */
+    .home-page {
+      display: grid;
+      grid-template-columns: minmax(0, 1.45fr) minmax(300px, 0.55fr);
       gap: 18px;
+      align-items: stretch;
     }
 
-    .header {
+    .home-lead {
       background: var(--paper);
-      border: 1px solid var(--line);
-      border-radius: 14px;
-      padding: 22px 26px;
       box-shadow: var(--shadow);
+      border: 1px solid rgba(255, 255, 255, 0.18);
+      padding: 32px 34px 34px;
+      position: relative;
+      overflow: hidden;
+    }
+
+    .masthead-top {
       display: flex;
       justify-content: space-between;
       align-items: flex-start;
       gap: 16px;
       flex-wrap: wrap;
+      margin-bottom: 22px;
+      padding-bottom: 18px;
+      border-bottom: 1px solid var(--line);
     }
 
-    .brand-title {
-      margin: 0;
-      font-size: 22px;
-      font-weight: 700;
-      letter-spacing: 0.03em;
-      display: flex;
+    .eyebrow {
+      display: inline-flex;
+      gap: 9px;
       align-items: center;
-      gap: 10px;
+      font: 700 0.8rem/1.4 var(--font-code);
+      letter-spacing: 0.16em;
+      text-transform: uppercase;
+      color: var(--ink);
+    }
+    .eyebrow::before { content: ""; width: 24px; height: 8px; background: var(--signal-fill); }
+
+    .masthead-top h1 {
+      margin: 12px 0 8px;
+      font-family: var(--font-serif);
+      font-size: clamp(28px, 3.6vw, 44px);
+      line-height: 1.08;
+      letter-spacing: -0.03em;
+      font-weight: 700;
+    }
+    .subtitle {
+      margin: 0;
+      max-width: 680px;
+      color: var(--muted);
+      font-size: 0.94rem;
+      line-height: 1.65;
     }
 
-    .seal-badge {
-      display: inline-block;
-      background: var(--seal);
-      color: #fff;
-      font-size: 12px;
-      font-weight: 600;
-      padding: 2px 8px;
-      border-radius: 4px;
-      letter-spacing: 0.06em;
-    }
-
-    .brand-sub {
-      margin: 6px 0 0;
-      font-size: 13.5px;
-      color: var(--ink-soft);
-    }
-
-    .status-pill {
-      font-family: ui-sans-serif, system-ui, sans-serif;
-      font-size: 12.5px;
-      padding: 6px 12px;
-      border-radius: 999px;
-      border: 1px solid var(--line);
-      background: var(--paper-2);
-      color: var(--ink-soft);
+    .stamp {
+      border: 2px solid var(--signal);
+      color: var(--signal);
+      padding: 7px 12px 6px;
+      font: 800 0.78rem/1.3 var(--font-code);
+      letter-spacing: 0.14em;
+      text-transform: uppercase;
       white-space: nowrap;
-    }
-    .status-pill.is-ok { background: var(--ok-bg); color: var(--ok); border-color: #b7dcc3; }
-    .status-pill.is-err { background: var(--err-bg); color: var(--err); border-color: #efc0bb; }
-
-    .card {
-      background: var(--paper);
-      border: 1px solid var(--line);
-      border-radius: 14px;
-      padding: 20px 24px;
-      box-shadow: var(--shadow);
+      align-self: flex-start;
     }
 
-    .step-head {
+    /* Section blocks inside home-lead */
+    .stage-block {
+      position: relative;
+      z-index: 1;
+      padding: 20px 0;
+      border-bottom: 1px solid var(--line);
+    }
+    .stage-block:last-of-type { border-bottom: 0; padding-bottom: 0; }
+
+    .stage-head {
       display: flex;
       justify-content: space-between;
-      align-items: center;
+      align-items: baseline;
       gap: 12px;
       margin-bottom: 12px;
       flex-wrap: wrap;
     }
-
-    .step-title {
+    .stage-title {
       margin: 0;
-      font-size: 16.5px;
-      font-weight: 700;
+      font: 800 1.05rem/1.3 var(--font-ui);
       display: flex;
       align-items: center;
-      gap: 8px;
+      gap: 10px;
+      letter-spacing: 0.02em;
     }
-
-    .step-num {
-      width: 24px;
-      height: 24px;
-      border-radius: 50%;
-      background: var(--seal);
-      color: #fff;
-      display: inline-flex;
-      align-items: center;
-      justify-content: center;
-      font-size: 13px;
-      font-family: ui-sans-serif, system-ui, sans-serif;
-    }
-
-    .muted {
-      font-size: 13px;
-      color: var(--ink-soft);
-      margin: 0;
+    .stage-index {
+      color: var(--signal);
+      font: 800 0.9rem/1 var(--font-code);
+      letter-spacing: 0.08em;
     }
 
     .row {
@@ -146,305 +239,510 @@
       align-items: center;
       flex-wrap: wrap;
     }
-
-    input[type="text"],
-    input[type="password"],
-    textarea {
-      width: 100%;
-      font-family: ui-sans-serif, system-ui, "Microsoft YaHei", sans-serif;
-      font-size: 14px;
-      padding: 10px 12px;
-      border: 1px solid #cbbba0;
-      border-radius: 8px;
-      background: #fffdf8;
-      color: var(--ink);
-      outline: none;
-    }
-    input:focus, textarea:focus {
-      border-color: var(--seal);
-      box-shadow: 0 0 0 3px rgba(140, 45, 25, 0.1);
-    }
-
-    textarea {
-      min-height: 140px;
-      resize: vertical;
-      line-height: 1.55;
-    }
-
-    .token-input-wrap {
+    .token-wrap {
       flex: 1 1 320px;
       display: flex;
       gap: 8px;
     }
 
-    .btn {
-      font-family: ui-sans-serif, system-ui, "Microsoft YaHei", sans-serif;
-      font-size: 13.5px;
-      font-weight: 600;
-      padding: 9px 15px;
-      border-radius: 8px;
-      border: 1px solid #cbbba0;
-      background: var(--paper-2);
+    input[type="text"],
+    input[type="password"],
+    textarea {
+      width: 100%;
+      padding: 10px 12px;
+      border: 1px solid var(--line);
+      background: var(--field-bg);
       color: var(--ink);
+      font-size: 0.92rem;
+      border-radius: 0;
+    }
+    textarea { min-height: 136px; resize: vertical; line-height: 1.6; }
+
+    /* Signature Soda Buttons */
+    .btn {
+      border: 1px solid var(--ink);
+      background: transparent;
+      color: var(--ink);
+      padding: 10px 15px;
       cursor: pointer;
+      font: 800 0.85rem/1.3 var(--font-ui);
+      letter-spacing: 0.06em;
       display: inline-flex;
       align-items: center;
       gap: 6px;
-      transition: all 0.15s ease;
+      white-space: nowrap;
+      flex-shrink: 0;
       text-decoration: none;
+      transition: transform var(--motion-fast) ease, box-shadow var(--motion-fast) ease, background var(--motion-fast) ease;
     }
-    .btn:hover:not(:disabled) { background: #e7dcc7; }
-    .btn:disabled { opacity: 0.5; cursor: not-allowed; }
+    .btn:hover:not(:disabled) {
+      background: var(--paper-deep);
+      transform: translate(-2px, -2px);
+      box-shadow: 4px 4px 0 var(--ink);
+    }
+    .btn:active:not(:disabled) { transform: translate(0, 0); box-shadow: none; }
+    .btn:disabled { opacity: 0.45; cursor: not-allowed; }
 
     .btn-primary {
-      background: var(--seal);
-      color: #fff;
-      border-color: var(--seal);
-      padding: 11px 22px;
-      font-size: 14.5px;
+      background: var(--signal-fill);
+      border-color: var(--signal);
+      color: var(--on-signal);
+      padding: 13px 22px;
+      font-size: 0.92rem;
+      letter-spacing: 0.09em;
     }
-    .btn-primary:hover:not(:disabled) { background: var(--seal-hover); }
+    .btn-primary:hover:not(:disabled) {
+      background: var(--signal-hover);
+      box-shadow: 5px 5px 0 var(--ink);
+    }
 
-    .btn-ghost {
+    .btn-link {
+      border: 0;
+      border-bottom: 1px solid var(--signal);
+      padding: 4px 0;
+      color: var(--signal);
       background: transparent;
-      border-color: transparent;
-      color: var(--seal);
-      padding: 6px 10px;
+      font: 800 0.85rem/1.3 var(--font-ui);
+      text-decoration: none;
+      letter-spacing: 0.04em;
     }
-    .btn-ghost:hover:not(:disabled) { background: rgba(140, 45, 25, 0.08); }
+    .btn-link:hover { color: var(--signal-hover); border-bottom-width: 2px; }
 
-    details.guide {
-      margin-top: 12px;
-      background: var(--paper-2);
-      border: 1px solid var(--line);
-      border-radius: 10px;
-      padding: 10px 14px;
-      font-size: 13px;
-    }
-    details.guide summary {
-      cursor: pointer;
-      font-weight: 600;
-      color: var(--seal);
-    }
-    details.guide ol {
-      margin: 8px 0 4px;
-      padding-left: 20px;
-    }
-    details.guide li { margin-bottom: 4px; }
+    .muted { margin: 0; color: var(--muted); font-size: 0.84rem; }
 
+    /* Dropzone */
     .dropzone {
-      border: 2px dashed #bfa988;
-      border-radius: 12px;
-      background: #fffcf5;
-      padding: 32px 20px;
+      border: 2px dashed rgba(23, 24, 21, 0.35);
+      background: var(--field-bg);
+      padding: 28px 20px;
       text-align: center;
       cursor: pointer;
-      transition: all 0.15s ease;
+      transition: border-color var(--motion-fast) ease, background var(--motion-fast) ease;
     }
     .dropzone:hover, .dropzone.is-dragover {
-      border-color: var(--seal);
-      background: #fdf6eb;
+      border-color: var(--signal);
+      background: #f9ede6;
     }
     .dropzone-main {
-      font-size: 15.5px;
-      font-weight: 700;
+      font: 800 1rem/1.4 var(--font-ui);
       margin-bottom: 6px;
     }
     .dropzone-sub {
-      font-size: 13px;
-      color: var(--ink-soft);
+      font-size: 0.85rem;
+      color: var(--muted);
     }
 
+    /* Callout Banners (Soda source-sync-message style) */
     .banner {
-      padding: 12px 14px;
-      border-radius: 10px;
-      font-size: 13.5px;
       margin-top: 12px;
-      border: 1px solid transparent;
+      padding: 11px 14px;
+      border-left: 5px solid var(--ink);
+      background: var(--paper-deep);
+      color: var(--ink);
+      font-size: 0.875rem;
+      line-height: 1.6;
+      overflow-wrap: anywhere;
     }
-    .banner.is-ok { background: var(--ok-bg); color: var(--ok); border-color: #b7dcc3; }
-    .banner.is-warn { background: var(--warn-bg); color: var(--warn); border-color: #ead39a; }
-    .banner.is-err { background: var(--err-bg); color: var(--err); border-color: #efc0bb; }
-
+    .banner.is-ok { border-left-color: var(--ink); background: var(--ok-bg); }
+    .banner.is-warn { border-left-color: var(--acid); background: var(--paper-deep); }
+    .banner.is-err { border-left-color: var(--signal); background: var(--err-bg); color: var(--err-ink); }
     .banner ul { margin: 6px 0 0; padding-left: 20px; }
 
+    /* Diff Table */
+    .source-sync-list {
+      margin-top: 14px;
+      border-top: 1px solid var(--line);
+    }
     table.file-table {
       width: 100%;
       border-collapse: collapse;
-      margin-top: 12px;
-      font-size: 13px;
-      font-family: ui-sans-serif, system-ui, "Microsoft YaHei", sans-serif;
+      font-size: 0.86rem;
     }
     table.file-table th, table.file-table td {
       text-align: left;
-      padding: 8px 10px;
+      padding: 10px 8px;
       border-bottom: 1px solid var(--line);
+      vertical-align: middle;
     }
     table.file-table th {
-      color: var(--ink-soft);
-      font-weight: 600;
-      font-size: 12px;
+      color: var(--muted);
+      font-size: 0.78rem;
+      font-weight: 800;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
     }
+    table.file-table input[type="checkbox"] {
+      width: 17px;
+      height: 17px;
+      accent-color: var(--signal);
+      cursor: pointer;
+    }
+
     .tag {
       display: inline-block;
-      padding: 2px 7px;
-      border-radius: 5px;
-      font-size: 11.5px;
-      font-weight: 600;
+      padding: 3px 7px;
+      font: 800 0.76rem/1.3 var(--font-ui);
+      letter-spacing: 0.04em;
     }
-    .tag-change { background: #fde9d9; color: #8c2d19; }
-    .tag-add { background: #e4f2e8; color: #26603f; }
-    .tag-same { background: #ece6da; color: #6c6257; }
-    .tag-note { background: #e8eef8; color: #244a80; }
+    .tag-change { background: var(--signal-fill); color: var(--on-signal); }
+    .tag-add { background: var(--acid); color: var(--on-acid); }
+    .tag-same { background: var(--paper-deep); color: var(--muted); }
+    .tag-note { background: var(--inverse-bg); color: var(--acid); }
 
     .field-grid {
       display: grid;
-      grid-template-columns: 220px 1fr;
+      grid-template-columns: 200px 1fr;
       gap: 12px;
       margin-bottom: 12px;
     }
-    @media (max-width: 640px) {
-      .field-grid { grid-template-columns: 1fr; }
-    }
     .field-label {
       display: block;
-      font-size: 12.5px;
-      font-weight: 600;
-      color: var(--ink-soft);
+      font-size: 0.78rem;
+      font-weight: 800;
+      color: var(--muted);
+      letter-spacing: 0.06em;
       margin-bottom: 5px;
+      text-transform: uppercase;
     }
-
     .submit-bar {
+      margin-top: 14px;
       display: flex;
       justify-content: space-between;
       align-items: center;
       gap: 12px;
-      margin-top: 14px;
       flex-wrap: wrap;
     }
 
-    .hidden { display: none !important; }
+    /* Right Inverse Guide Sidebar (Soda home-guide) */
+    .home-guide {
+      background: var(--inverse-bg);
+      color: var(--inverse-text);
+      box-shadow: var(--shadow);
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      padding: 30px 26px;
+      display: flex;
+      flex-direction: column;
+    }
+    .section-label {
+      margin: 0;
+      font: 700 0.78rem/1.4 var(--font-code);
+      letter-spacing: 0.16em;
+      text-transform: uppercase;
+      color: var(--inverse-muted);
+    }
+    .home-guide h2 {
+      margin: 14px 0 24px;
+      font: 700 30px/1.1 var(--font-serif);
+      letter-spacing: -0.025em;
+      color: var(--inverse-text);
+    }
+    .guide-steps { display: grid; gap: 0; }
+    .guide-step {
+      display: grid;
+      grid-template-columns: 36px 1fr;
+      gap: 12px;
+      padding: 16px 0;
+      border-top: 1px solid rgba(236, 232, 220, 0.2);
+    }
+    .guide-step:last-child { border-bottom: 1px solid rgba(236, 232, 220, 0.2); }
+    .guide-step > span {
+      color: var(--acid);
+      font: 800 19px/1 var(--font-serif);
+    }
+    .guide-step strong { display: block; font-size: 0.92rem; color: var(--inverse-text); }
+    .guide-step small {
+      display: block;
+      margin-top: 6px;
+      color: var(--inverse-muted);
+      font-size: 0.83rem;
+      line-height: 1.55;
+    }
+
+    .home-status {
+      margin-top: auto;
+      padding-top: 24px;
+    }
+    .home-status-line {
+      display: flex;
+      justify-content: space-between;
+      align-items: baseline;
+      gap: 12px;
+      padding: 8px 0;
+      border-bottom: 1px solid rgba(236, 232, 220, 0.12);
+      color: var(--inverse-muted);
+      font: 700 0.8rem/1.4 var(--font-ui);
+      letter-spacing: 0.05em;
+    }
+    .home-status-line strong {
+      color: var(--acid);
+      font-size: 0.88rem;
+      text-align: right;
+      overflow-wrap: anywhere;
+    }
+
+    /* Bottom 5-step guide accordion (Soda home-first-guide) */
+    .home-first-guide {
+      grid-column: 1 / -1;
+      background: var(--paper);
+      box-shadow: var(--shadow);
+      border-left: 8px solid var(--signal);
+      border-top: 1px solid rgba(255, 255, 255, 0.18);
+    }
+    .home-first-guide summary {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 16px;
+      padding: 18px 24px;
+      cursor: pointer;
+      list-style: none;
+    }
+    .home-first-guide summary::-webkit-details-marker { display: none; }
+    .home-first-guide summary strong { font: 700 1.2rem/1.2 var(--font-serif); }
+    .home-first-guide summary::after { content: "＋"; font: 900 18px var(--font-ui); }
+    .home-first-guide[open] summary::after { content: "−"; }
+    .home-first-guide-steps {
+      display: grid;
+      grid-template-columns: repeat(5, minmax(0, 1fr));
+      gap: 1px;
+      border-top: 1px solid var(--line);
+      background: var(--line);
+    }
+    .home-first-guide-step {
+      background: var(--paper-deep);
+      padding: 16px;
+      min-width: 0;
+    }
+    .home-first-guide-step b {
+      display: block;
+      margin-bottom: 6px;
+      color: var(--signal);
+      font: 900 0.82rem var(--font-code);
+    }
+    .home-first-guide-step strong {
+      display: block;
+      margin-bottom: 6px;
+      font: 700 0.95rem/1.3 var(--font-serif);
+    }
+    .home-first-guide-step span {
+      display: block;
+      color: var(--muted);
+      font-size: 0.82rem;
+      line-height: 1.55;
+    }
+    .home-first-guide-step a { color: var(--signal); font-weight: 700; }
+
     code {
-      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-      background: rgba(0, 0, 0, 0.05);
+      font-family: var(--font-code);
+      background: rgba(23, 24, 21, 0.08);
       padding: 1px 5px;
-      border-radius: 4px;
-      font-size: 12.5px;
+      font-size: 0.85em;
+    }
+    .home-guide code { background: rgba(236, 232, 220, 0.14); color: var(--acid); }
+    .hidden { display: none !important; }
+
+    @media (max-width: 1020px) {
+      .home-page { grid-template-columns: minmax(0, 1fr); }
+      .home-first-guide-steps { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    }
+    @media (max-width: 640px) {
+      .shell { width: calc(100% - 20px); padding: 12px 0 36px; }
+      .home-lead { padding: 20px 18px; }
+      .home-lead::after { display: none; }
+      .field-grid { grid-template-columns: 1fr; }
+      .home-first-guide-steps { grid-template-columns: 1fr; }
+      .app-nav { flex-direction: column; }
+      .nav-status, .nav-guide-btn { border-left: 0; border-top: 1px solid var(--line); min-height: 44px; }
     }
   </style>
 </head>
 <body>
-  <div class="container">
-    <header class="header">
-      <div>
-        <h1 class="brand-title">
-          《哀鸿 · 雪落无声》编剧一键交稿台
-          <span class="seal-badge">仅提交到 script 分支</span>
-        </h1>
-        <p class="brand-sub">
-          直接把 ChatGPT 产出的剧本 <code>.zip</code> 压缩包（及《改动清单 .md》）拖进来：自动解包、查错、对比差异，并一键发 PR 到 <code>script</code> 分支。
-        </p>
+  <div class="shell">
+    <nav class="app-nav" aria-label="顶部导航">
+      <div class="app-brand">
+        Soda Script Submitter
+        <span>《哀鸿 · 雪落无声》编剧交稿台</span>
       </div>
-      <div id="connPill" class="status-pill">未连接 GitHub</div>
-    </header>
+      <div class="app-nav-right">
+        <span id="connPill" class="nav-status">未连接 GitHub</span>
+        <button id="scrollGuideBtn" type="button" class="nav-guide-btn">Token 指南 ▾</button>
+      </div>
+    </nav>
 
-    <!-- Step 1: GitHub Token -->
-    <section class="card">
-      <div class="step-head">
-        <h2 class="step-title"><span class="step-num">1</span>连接 GitHub（首次填一次，本机自动记住）</h2>
-        <a class="btn btn-ghost" target="_blank" rel="noopener"
-           href="https://github.com/settings/tokens/new?scopes=repo&description=silent-snow-writer">
-          去生成 Token（10 秒）↗
-        </a>
-      </div>
-      <div class="row">
-        <div class="token-input-wrap">
-          <input id="tokenInput" type="password" placeholder="粘贴你的 GitHub Classic Token（ghp_... 开头）" autocomplete="off" />
-          <button id="toggleTokenBtn" type="button" class="btn">显示</button>
+    <main class="home-page">
+      <section class="home-lead">
+        <div class="masthead-top">
+          <div>
+            <div class="eyebrow">WRITER WORKBENCH // SCRIPT PR</div>
+            <h1>交一版新剧本。</h1>
+            <p class="subtitle">
+              直接拖入 ChatGPT 生成的 <code>.zip</code> 压缩包与《改动清单 .md》：本地 0.1 秒体检运行锚点与世界书，自动剥离外层目录、跳过未修改的 7MB 原作，并一键提交 PR 到 <code>script</code> 分支。
+            </p>
+          </div>
+          <div class="stamp">TARGET // SCRIPT ONLY</div>
         </div>
-        <button id="connectBtn" type="button" class="btn">测试并连接</button>
-      </div>
-      <div class="row" style="margin-top: 8px; justify-content: space-between;">
-        <label style="font-size: 13px; color: var(--ink-soft); cursor: pointer;">
-          <input id="rememberToken" type="checkbox" checked /> 在当前浏览器记住此 Token（只存本机，不上传给任何第三方）
-        </label>
-        <span id="scriptBranchInfo" class="muted">目标仓库：<code>cOkieeman/silent-snow</code>（分支 <code>script</code>）</span>
-      </div>
-      <div id="connMsg" class="banner hidden"></div>
 
-      <details class="guide">
-        <summary>第一次用？点我看 3 步怎么拿 Token（只需要做一次）</summary>
-        <ol>
-          <li>先确认你已经点了协作者邀请链接接受邀请：<a target="_blank" rel="noopener" href="https://github.com/cOkieeman/silent-snow/invitations">点此接受仓库邀请</a>。</li>
-          <li>点右上角的 <strong>「去生成 Token（10 秒）」</strong>（会打开 GitHub 的 <b>Personal access tokens (classic)</b> 页面，<code>repo</code> 权限已自动勾好；<b>注意不要用 Fine-grained Token</b>，协作者访问他人私库必须用 Classic Token）。</li>
-          <li>拉到页面最底点绿色按钮 <strong>Generate token</strong>，把生成的 <code>ghp_...</code> 字符串复制粘贴到上面，点 <strong>「测试并连接」</strong> 即可。</li>
-        </ol>
+        <!-- 01 连接 GitHub -->
+        <div class="stage-block">
+          <div class="stage-head">
+            <h2 class="stage-title"><span class="stage-index">01</span>连接 GitHub（首次填一次，本机记住）</h2>
+            <a class="btn-link" target="_blank" rel="noopener"
+               href="https://github.com/settings/tokens/new?scopes=repo&description=silent-snow-writer">
+              10 秒生成 Classic Token ↗
+            </a>
+          </div>
+          <div class="row">
+            <div class="token-wrap">
+              <input id="tokenInput" type="password" placeholder="粘贴 GitHub Classic Token（ghp_... 开头）" autocomplete="off" />
+              <button id="toggleTokenBtn" type="button" class="btn">显示</button>
+            </div>
+            <button id="connectBtn" type="button" class="btn btn-primary">测试并连接</button>
+          </div>
+          <div class="row" style="margin-top: 10px; justify-content: space-between;">
+            <label style="font-size: 0.84rem; color: var(--muted); cursor: pointer;">
+              <input id="rememberToken" type="checkbox" checked /> 在当前浏览器记住此 Token（仅存本机，不上传第三方）
+            </label>
+            <span id="scriptBranchInfo" class="muted">等待连接 <code>cOkieeman/silent-snow</code></span>
+          </div>
+          <div id="connMsg" class="banner hidden"></div>
+        </div>
+
+        <!-- 02 拖入压缩包 -->
+        <div class="stage-block">
+          <div class="stage-head">
+            <h2 class="stage-title"><span class="stage-index">02</span>拖入 ChatGPT 剧本压缩包 &amp; 改动清单</h2>
+            <button id="clearFilesBtn" type="button" class="btn hidden">清空重选</button>
+          </div>
+          <div id="dropzone" class="dropzone" tabindex="0">
+            <div class="dropzone-main">把 <code>哀鸿·雪落无声_vXX.X.zip</code> 拖到这里，或点击选择文件</div>
+            <div class="dropzone-sub">可与《改动清单 .md》一起拖入（或分两次拖入），自动识别版本号并把清单正文写入 PR 说明。</div>
+            <input id="fileInput" type="file" multiple accept=".zip,.md,.txt,.json,.png,.jpg,.jpeg,.webp" class="hidden" />
+          </div>
+
+          <div id="validationBox" class="banner hidden"></div>
+          <div id="copyFixWrap" class="row hidden" style="margin-top: 10px;">
+            <button id="copyFixBtn" type="button" class="btn">一键复制“发给 ChatGPT 修复”的提示词</button>
+            <span id="copyFixHint" class="muted"></span>
+          </div>
+
+          <div id="fileListWrap" class="source-sync-list hidden">
+            <table class="file-table">
+              <thead>
+                <tr>
+                  <th style="width: 36px;">传</th>
+                  <th>目标路径</th>
+                  <th style="width: 100px;">大小</th>
+                  <th style="width: 165px;">与线上 script 对比</th>
+                </tr>
+              </thead>
+              <tbody id="fileTableBody"></tbody>
+            </table>
+          </div>
+        </div>
+
+        <!-- 03 提交 PR -->
+        <div class="stage-block">
+          <div class="stage-head">
+            <h2 class="stage-title"><span class="stage-index">03</span>核对改动说明并向 <code>script</code> 发起 PR</h2>
+          </div>
+
+          <div class="field-grid">
+            <div>
+              <label class="field-label" for="versionInput">剧本版本号（自动提取）</label>
+              <input id="versionInput" type="text" placeholder="例如 v24.1" />
+            </div>
+            <div>
+              <label class="field-label" for="prTitleInput">PR 标题</label>
+              <input id="prTitleInput" type="text" placeholder="例如：剧本更新 v24.1" />
+            </div>
+          </div>
+
+          <div>
+            <label class="field-label" for="prNotesInput">本次改动说明（写入 GitHub PR 描述）</label>
+            <textarea id="prNotesInput" placeholder="简述改了哪些章节、地图或规则；若拖入《改动清单 .md》会自动填满这里。"></textarea>
+          </div>
+
+          <div class="submit-bar">
+            <span class="muted">目标分支硬锁定为 <code>script</code>，绝不会修改 <code>main</code> 程序代码。</span>
+            <button id="submitBtn" type="button" class="btn btn-primary" disabled>一键校验并提交 PR 到 script →</button>
+          </div>
+
+          <div id="submitResult" class="banner hidden"></div>
+        </div>
+      </section>
+
+      <!-- 右侧反色引导栏 -->
+      <aside class="home-guide">
+        <p class="section-label">STANDARD WORKFLOW</p>
+        <h2>三步完成交稿</h2>
+        <div class="guide-steps">
+          <div class="guide-step">
+            <span>01</span>
+            <div>
+              <strong>配一次 Classic Token</strong>
+              <small>私有仓库协作者务必选 <b>Classic Token</b> 并勾 <code>repo</code>；勿用 Fine-grained Token。</small>
+            </div>
+          </div>
+          <div class="guide-step">
+            <span>02</span>
+            <div>
+              <strong>直接拖进 .zip 和清单</strong>
+              <small>自动剥离外层版本号文件夹，<code>02</code> 原文仅换行不同时自动跳过重传，秒级检验锚点。</small>
+            </div>
+          </div>
+          <div class="guide-step">
+            <span>03</span>
+            <div>
+              <strong>一键发 PR 给 Soda</strong>
+              <small>提交后 GitHub Actions 自动复核，Codex 会按规则把改动适配进游戏主线。</small>
+            </div>
+          </div>
+        </div>
+
+        <div class="home-status">
+          <div class="home-status-line"><span>仓库</span><strong>cOkieeman/silent-snow</strong></div>
+          <div class="home-status-line"><span>锁定分支</span><strong>script</strong></div>
+          <div class="home-status-line"><span>当前账号</span><strong id="sideRepoUser">未连接</strong></div>
+          <div class="home-status-line"><span>script 基线</span><strong id="sideScriptBase">待同步</strong></div>
+          <div class="home-status-line"><span>待传文件</span><strong id="sideUploadCount">0 个</strong></div>
+        </div>
+      </aside>
+
+      <!-- 底部 5 步展开卡片 -->
+      <details class="home-first-guide" id="homeFirstGuide">
+        <summary>
+          <strong>第一次使用？查看 5 步快速配置</strong>
+          <span class="muted">点击展开 Token 获取说明</span>
+        </summary>
+        <div class="home-first-guide-steps">
+          <div class="home-first-guide-step">
+            <b>01</b>
+            <strong>接受协作者邀请</strong>
+            <span>先点开 <a target="_blank" rel="noopener" href="https://github.com/cOkieeman/silent-snow/invitations">仓库邀请页面</a> 并点击 Accept invitation。</span>
+          </div>
+          <div class="home-first-guide-step">
+            <b>02</b>
+            <strong>打开 Classic Token 页</strong>
+            <span>点上方 <a target="_blank" rel="noopener" href="https://github.com/settings/tokens/new?scopes=repo&description=silent-snow-writer">10 秒生成 Token</a>（页面已自动勾选 <code>repo</code>，不要切换成 Fine-grained）。</span>
+          </div>
+          <div class="home-first-guide-step">
+            <b>03</b>
+            <strong>生成并粘贴记住</strong>
+            <span>点页面底部绿色 <b>Generate token</b>，复制 <code>ghp_...</code> 贴入第 01 步，点击「测试并连接」。</span>
+          </div>
+          <div class="home-first-guide-step">
+            <b>04</b>
+            <strong>拖入 ChatGPT 压缩包</strong>
+            <span>如果红框提示缺少运行锚点或 JSON 报错，点「一键复制修复提示词」丢回给 GPT 重出包。</span>
+          </div>
+          <div class="home-first-guide-step">
+            <b>05</b>
+            <strong>提交 PR 等待出包</strong>
+            <span>绿灯点「一键校验并提交 PR 到 script」即可；适配完成后在仓库 Releases 直接下新端包。</span>
+          </div>
+        </div>
       </details>
-    </section>
-
-    <!-- Step 2: Drop Zip / Files -->
-    <section class="card">
-      <div class="step-head">
-        <h2 class="step-title"><span class="step-num">2</span>拖入 ChatGPT 生成的剧本压缩包</h2>
-        <button id="clearFilesBtn" type="button" class="btn hidden">清空重选</button>
-      </div>
-
-      <div id="dropzone" class="dropzone" tabindex="0">
-        <div class="dropzone-main">把 <code>哀鸿·雪落无声_vXX.X.zip</code> 直接拖到这里，或点此选择文件</div>
-        <div class="dropzone-sub">支持同时多选：《改动清单 .md》可一起拖入，会自动填进下方 PR 说明里；也支持增量压缩包或散装文件。</div>
-        <input id="fileInput" type="file" multiple accept=".zip,.md,.txt,.json,.png,.jpg,.jpeg,.webp" class="hidden" />
-      </div>
-
-      <div id="validationBox" class="banner hidden"></div>
-      <div id="copyFixWrap" class="row hidden" style="margin-top: 8px;">
-        <button id="copyFixBtn" type="button" class="btn">一键复制“发给 ChatGPT 修复”的提示词</button>
-        <span id="copyFixHint" class="muted"></span>
-      </div>
-
-      <div id="fileListWrap" class="hidden">
-        <table class="file-table">
-          <thead>
-            <tr>
-              <th style="width: 36px;">传</th>
-              <th>仓库目标路径</th>
-              <th style="width: 110px;">大小</th>
-              <th style="width: 150px;">与现行 script 对比</th>
-            </tr>
-          </thead>
-          <tbody id="fileTableBody"></tbody>
-        </table>
-      </div>
-    </section>
-
-    <!-- Step 3: PR Description & Submit -->
-    <section class="card">
-      <div class="step-head">
-        <h2 class="step-title"><span class="step-num">3</span>确认改动说明并提交 PR 到 <code>script</code> 分支</h2>
-      </div>
-
-      <div class="field-grid">
-        <div>
-          <label class="field-label" for="versionInput">剧本版本号（自动识别）</label>
-          <input id="versionInput" type="text" placeholder="例如 v24.1" />
-        </div>
-        <div>
-          <label class="field-label" for="prTitleInput">PR 标题</label>
-          <input id="prTitleInput" type="text" placeholder="例如：剧本更新 v24.1" />
-        </div>
-      </div>
-
-      <div>
-        <label class="field-label" for="prNotesInput">本次改动说明（拖入改动清单 .md 会自动填入这里）</label>
-        <textarea id="prNotesInput" placeholder="简述本次改了哪些章节、对白、世界书或规则，方便 Soda 和自动化程序对照适配。"></textarea>
-      </div>
-
-      <div class="submit-bar">
-        <span class="muted">固定只向 <code>script</code> 分支发起 PR，绝不会误改 <code>main</code> 代码分支。</span>
-        <button id="submitBtn" type="button" class="btn btn-primary" disabled>一键校验并提交 PR 到 script</button>
-      </div>
-
-      <div id="submitResult" class="banner hidden"></div>
-    </section>
+    </main>
   </div>
 
   <script>
@@ -525,8 +823,8 @@
       canPush: false,
       baseCommitSha: "",
       baseTreeSha: "",
-      remoteTree: new Map(), // path -> { sha, size }
-      items: [], // { path, bytes, text, sha, lfSha, status, include, isChangelog, isCanonical }
+      remoteTree: new Map(),
+      items: [],
       validation: { ok: true, errors: [], warnings: [] },
       submitting: false,
     };
@@ -681,7 +979,6 @@
         .map((e) => ({ ...e, normPath: e.rawPath.replace(/\\/g, "/").replace(/^\.\//, "").replace(/^\/+/, "") }))
         .filter((e) => !shouldIgnorePath(e.normPath));
 
-      // Find the shallowest folder containing a canonical root file like 00_开团与主持手册.md
       const anchorNames = new Set([
         "00_开团与主持手册.md",
         "01_人物.md",
@@ -753,8 +1050,8 @@
       const warnings = [];
       const byPath = new Map(state.items.filter((i) => !i.isChangelog && (i.include || i.status === "unchanged")).map((i) => [i.path, i]));
       const hasRemote = state.remoteTree.size > 0;
-      if (!hasRemote) {
-        warnings.push("尚未连接 GitHub：目前只检查了压缩包内自带的文件，连接后会自动补全对比远端 script 分支缺失文件。");
+      if (!hasRemote && state.items.length > 0) {
+        warnings.push("尚未连接 GitHub：目前只校验了本次压缩包内包含的文件，完成第 01 步连接后会自动补全校验远端 script 缺失项。");
       }
 
       for (const reqPath of CANONICAL_SCRIPT_FILES) {
@@ -823,7 +1120,7 @@
         const remoteWb = state.remoteTree.get("04_原文世界书.json");
         if (remoteWb && wb.status === "changed" && wb.bytes.length < remoteWb.size - 500) {
           warnings.push(
-            `04_原文世界书.json 体积比当前 script 分支小（${formatBytes(wb.bytes.length)} vs ${formatBytes(remoteWb.size)}），请确认不是旧版未清洗世界书覆盖了新版；如无改动可在下方取消勾选 04_原文世界书.json。`
+            `04_原文世界书.json 体积比当前 script 分支小（${formatBytes(wb.bytes.length)} vs ${formatBytes(remoteWb.size)}），请确认不是旧版未清洗世界书覆盖了新版；如无改动可在下表取消勾选。`
           );
         }
         try {
@@ -919,15 +1216,23 @@
 
     function renderUI() {
       const pill = $("connPill");
+      const sideUser = $("sideRepoUser");
       if (state.canPush) {
-        pill.className = "status-pill is-ok";
-        pill.textContent = `已连接：${state.userLogin}（可提交 script PR）`;
+        pill.className = "nav-status is-ok";
+        pill.textContent = `已连接：${state.userLogin}`;
+        sideUser.textContent = `${state.userLogin}（可写）`;
       } else if (state.userLogin) {
-        pill.className = "status-pill is-err";
-        pill.textContent = `已登录 ${state.userLogin}（无写入权限）`;
+        pill.className = "nav-status is-err";
+        pill.textContent = `无写权限：${state.userLogin}`;
+        sideUser.textContent = `${state.userLogin}（缺权限）`;
       } else {
-        pill.className = "status-pill";
+        pill.className = "nav-status";
         pill.textContent = "未连接 GitHub";
+        sideUser.textContent = "未连接";
+      }
+
+      if (state.baseCommitSha) {
+        $("sideScriptBase").textContent = `${state.baseCommitSha.slice(0, 7)} (${state.remoteTree.size} 项)`;
       }
 
       $("clearFilesBtn").classList.toggle("hidden", state.items.length === 0);
@@ -997,6 +1302,7 @@
       });
 
       const uploadableCount = state.items.filter((i) => !i.isChangelog && i.include && i.status !== "unchanged").length;
+      $("sideUploadCount").textContent = `${uploadableCount} 个文件`;
       $("submitBtn").disabled =
         state.submitting || !state.canPush || state.items.length === 0 || !state.validation.ok || uploadableCount === 0;
     }
@@ -1049,7 +1355,7 @@
           }
         }
 
-        $("scriptBranchInfo").innerHTML = `已同步 <code>script</code> 基线（${state.baseCommitSha.slice(0, 7)} · 共 ${state.remoteTree.size} 个文件）`;
+        $("scriptBranchInfo").innerHTML = `已同步 <code>script</code> 基线（${state.baseCommitSha.slice(0, 7)} · 共 ${state.remoteTree.size} 项）`;
         msgBox.className = "banner is-ok";
         msgBox.textContent = `✅ 连接成功！当前登录账号为 ${state.userLogin}，已加载 script 分支最新文件指纹。`;
 
@@ -1076,17 +1382,31 @@
 
       const parsedRaw = [];
       let detectedVersion = "";
+      const extractVer = (text) => {
+        const matches = [...String(text || "").matchAll(/v(\d+)[._](\d+(?:[._]\d+)?)/gi)];
+        if (matches.length === 0) return "";
+        const last = matches[matches.length - 1];
+        return `v${last[1]}.${last[2].replaceAll("_", ".")}`;
+      };
 
       for (const file of files) {
         const lower = file.name.toLowerCase();
         if (lower.endsWith(".zip")) {
-          const vm = /(v\d+\.\d+(?:\.\d+)?)/i.exec(file.name);
-          if (vm && !detectedVersion) detectedVersion = vm[1];
+          detectedVersion = extractVer(file.name) || detectedVersion;
           const buf = await file.arrayBuffer();
           const zipEntries = await parseZipEntries(buf);
+          if (!detectedVersion) {
+            for (const ze of zipEntries) {
+              const v = extractVer(ze.rawPath);
+              if (v) { detectedVersion = v; break; }
+            }
+          }
           const normalized = stripOuterStoryPrefix(zipEntries);
           for (const e of normalized) parsedRaw.push(e);
         } else if (!shouldIgnorePath(file.name)) {
+          if (!detectedVersion && isChangelogFilename(file.name)) {
+            detectedVersion = extractVer(file.name) || detectedVersion;
+          }
           const bytes = new Uint8Array(await file.arrayBuffer());
           parsedRaw.push({ path: file.name, bytes });
         }
@@ -1094,21 +1414,18 @@
 
       const hasZip = files.some((f) => f.name.toLowerCase().endsWith(".zip"));
       const map = new Map();
-      // If dropping loose files (like a separate changelog .md or hotfix .json) after a .zip, merge on top of existing items.
-      if (!hasZip) {
+      if (hasZip) {
+        $("submitResult").classList.add("hidden");
+        $("versionInput").value = "";
+        $("prTitleInput").value = "";
+        $("prNotesInput").value = "";
+      } else {
         for (const prev of state.items) {
           map.set(prev.path, { path: prev.path, bytes: prev.bytes });
         }
       }
       for (const entry of parsedRaw) {
         map.set(entry.path, entry);
-      }
-      if (hasZip && parsedRaw.every((e) => !isChangelogFilename(e.path))) {
-        for (const prev of state.items) {
-          if (prev.isChangelog && !map.has(prev.path)) {
-            map.set(prev.path, { path: prev.path, bytes: prev.bytes });
-          }
-        }
       }
 
       const nextItems = [];
@@ -1138,7 +1455,6 @@
         });
       }
 
-      // Sort: canonical first, then extras, then changelogs
       nextItems.sort((a, b) => {
         if (a.isChangelog !== b.isChangelog) return a.isChangelog ? 1 : -1;
         if (a.isCanonical !== b.isCanonical) return a.isCanonical ? -1 : 1;
@@ -1179,7 +1495,6 @@
         resultBox.className = "banner is-warn";
         resultBox.classList.remove("hidden");
 
-        // Re-fetch latest script head right before committing to avoid stale base tree
         const ref = await ghRequest(`/repos/${REPO_OWNER}/${REPO_NAME}/git/ref/heads/${TARGET_BRANCH}`);
         const latestCommitSha = ref.object.sha;
         const latestCommit = await ghRequest(`/repos/${REPO_OWNER}/${REPO_NAME}/git/commits/${latestCommitSha}`);
@@ -1252,7 +1567,7 @@
           `## 本次实际更新文件（${toUpload.length} 个）`,
           ...toUpload.map((i) => `- \`${i.path}\`（${formatBytes(i.bytes.length)}）`),
           "",
-          `> 由「编剧一键交稿台」自动校验并提交至 \`${TARGET_BRANCH}\` 分支。`,
+          `> 由 Soda Script Submitter 自动校验并提交至 \`${TARGET_BRANCH}\` 分支。`,
         ].join("\n");
 
         const pr = await ghRequest(`/repos/${REPO_OWNER}/${REPO_NAME}/pulls`, {
@@ -1281,6 +1596,12 @@
     }
 
     // Wire UI events
+    $("scrollGuideBtn").addEventListener("click", () => {
+      const g = $("homeFirstGuide");
+      g.open = !g.open;
+      if (g.open) g.scrollIntoView({ behavior: "smooth", block: "nearest" });
+    });
+
     $("toggleTokenBtn").addEventListener("click", () => {
       const inp = $("tokenInput");
       const show = inp.type === "password";
@@ -1348,7 +1669,6 @@
 
     $("submitBtn").addEventListener("click", () => void submitPr());
 
-    // Auto-restore remembered token on load
     const saved = localStorage.getItem(TOKEN_STORAGE_KEY);
     if (saved) {
       $("tokenInput").value = saved;
