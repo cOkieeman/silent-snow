@@ -173,7 +173,12 @@ export function useGameSession() {
   const [composerFocusSeq, setComposerFocusSeq] = useState(0);
 
   const lastRetryableCmdRef = useRef<PlayerCommand | null>(null);
-  const lastSubmittedInputRef = useRef<{ mode: 'action' | 'ooc'; text: string } | null>(null);
+  const lastSubmittedInputRef = useRef<{
+    campaignId: string;
+    branchId: string;
+    mode: 'action' | 'ooc';
+    text: string;
+  } | null>(null);
   const pendingBranchSeedRef = useRef<string | null>(null);
   const refreshSeqRef = useRef(0);
   const recordCgExposureRef = useRef<(cue: PresentationCue) => Promise<void>>(async () => undefined);
@@ -243,6 +248,14 @@ export function useGameSession() {
 
   // Load saved draft for active campaign/branch (honor pending backtrack seed before falling back to saved draft)
   useEffect(() => {
+    if (
+      lastRetryableCmdRef.current &&
+      (!snapshot ||
+        lastRetryableCmdRef.current.campaign_id !== snapshot.campaign_id ||
+        lastRetryableCmdRef.current.branch_id !== snapshot.branch_id)
+    ) {
+      lastRetryableCmdRef.current = null;
+    }
     if (!snapshot) {
       setDraft('');
       return;
@@ -756,8 +769,13 @@ export function useGameSession() {
       Boolean(snapshot?.allowed_commands.includes('confirm_intro'));
     const mode: 'action' | 'ooc' = isIntro ? 'ooc' : composerMode;
     const type: CommandType = mode === 'ooc' ? 'ooc_question' : 'player_action';
-    lastSubmittedInputRef.current = { mode, text: clean };
     if (snapshot) {
+      lastSubmittedInputRef.current = {
+        campaignId: snapshot.campaign_id,
+        branchId: snapshot.branch_id,
+        mode,
+        text: clean
+      };
       try {
         sessionStorage.setItem(
           `xueluo_last_input_${snapshot.campaign_id}_${snapshot.branch_id}`,
@@ -779,12 +797,27 @@ export function useGameSession() {
 
   const sendQuickAction = useCallback(
     async (text: string) => {
-      lastSubmittedInputRef.current = { mode: 'action', text };
+      if (snapshot) {
+        lastSubmittedInputRef.current = {
+          campaignId: snapshot.campaign_id,
+          branchId: snapshot.branch_id,
+          mode: 'action',
+          text
+        };
+        try {
+          sessionStorage.setItem(
+            `xueluo_last_input_${snapshot.campaign_id}_${snapshot.branch_id}`,
+            JSON.stringify({ mode: 'action', text })
+          );
+        } catch {
+          // ignore
+        }
+      }
       setPendingUserInput({ mode: 'action', text, startedAt: Date.now() });
       const ok = await dispatchCommand('player_action', { text });
       if (!ok) setPendingUserInput(null);
     },
-    [dispatchCommand]
+    [dispatchCommand, snapshot]
   );
 
   const toggleAudioPlayback = useCallback(
@@ -841,8 +874,18 @@ export function useGameSession() {
   );
 
   const restoreLastInputToDraft = useCallback(() => {
+    const inMemoryMatch =
+      snapshot &&
+      lastSubmittedInputRef.current &&
+      lastSubmittedInputRef.current.campaignId === snapshot.campaign_id &&
+      lastSubmittedInputRef.current.branchId === snapshot.branch_id
+        ? {
+            mode: lastSubmittedInputRef.current.mode,
+            text: lastSubmittedInputRef.current.text
+          }
+        : null;
     let persisted: { mode: 'action' | 'ooc'; text: string } | null = null;
-    if (!lastSubmittedInputRef.current && snapshot) {
+    if (!inMemoryMatch && snapshot) {
       try {
         const raw = sessionStorage.getItem(
           `xueluo_last_input_${snapshot.campaign_id}_${snapshot.branch_id}`
@@ -864,7 +907,7 @@ export function useGameSession() {
       .reverse()
       .find((b) => b.kind === 'player_action' || b.kind === 'ooc_question');
     const restored =
-      lastSubmittedInputRef.current ??
+      inMemoryMatch ??
       persisted ??
       (lastFromBlocks
         ? {
@@ -1041,7 +1084,12 @@ export function useGameSession() {
 
   const retryFailedCommand = useCallback(async () => {
     const pending = lastRetryableCmdRef.current;
-    if (pending) {
+    if (
+      pending &&
+      snapshot &&
+      pending.campaign_id === snapshot.campaign_id &&
+      pending.branch_id === snapshot.branch_id
+    ) {
       await dispatchCommand(pending.command_type, pending.payload, pending.operation_id);
       return;
     }

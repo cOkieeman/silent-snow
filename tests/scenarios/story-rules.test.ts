@@ -349,6 +349,7 @@ describe("S02–S03 narrative and presentation", () => {
 
   it.each([
     "00_开团与主持手册.md", "01_人物.md", "03_编剧补充规则.md", "04_原文世界书.json",
+    "王府图/主持用/", "王府图\\主持用\\", "豫王府平面图_主持全图.png", "豫王府平面图_按需显图.html",
     "source_refs", "event_choices", "fast_forward_limit_minutes", "departure_evidence",
     "reconciliation_spoken", "pianpian_expression", "context_mode", "est_total_tokens", "inspection_result",
   ])("keeps private source names and prompt fields out of OOC replies (%s)", async marker => {

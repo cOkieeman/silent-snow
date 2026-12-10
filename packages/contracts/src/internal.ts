@@ -8,6 +8,8 @@ import {
 } from "./public.js";
 
 import { CalendarEventSchemas, CalendarStateSchema, LocationSchema } from "./calendar.js";
+import { MansionStateSchema, mansionEvents } from "./mansion.js";
+export * from "./mansion.js";
 export * from "./calendar.js";
 
 const label = z.string().min(1).max(4096);
@@ -24,11 +26,13 @@ export const WorldStateSchema = z.strictObject({
   shared_knowledge: stringList.optional(),
   reflection: stringList, inventory: stringList,
   cg06_doorway: z.boolean(), calendar: CalendarStateSchema.optional(),
+  mansion: MansionStateSchema.optional(),
   ending: EndingStateSchema.optional(),
   active_stage: z.string().regex(/^char_pianpian_exp_(?:01|03|06|07|08|09|10|11|14|15)$/u).optional(),
 });
 export const WorldEventSchema = z.discriminatedUnion("type", [
   ...CalendarEventSchemas,
+  ...mansionEvents,
   ...endingEvents,
   z.strictObject({ type: z.literal("intro_entered") }),
   z.strictObject({ type: z.literal("specialty_selected"), specialty: SpecialtySchema }),

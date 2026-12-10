@@ -127,12 +127,13 @@ it("allows discovering and using the main residence crack after the banquet, bef
     { type: "scene_moved", method: "travel", location: "prince_residence", location_label: "多铎主府院内" },
     { type: "scene_contact", mode: "face_to_face" },
   ]));
-  const result = await wall.act(wall.initial, "我沿着主府墙摸过去，有能走的裂缝就进去找她。");
+  const result = await wall.act(wall.initial, "我沿着主府墙摸过去，若发现松砖，就推开砖块进去找她。");
   expect(result.turn.phase).toBe("committed");
   const state = await wall.state();
   expect(state).toMatchObject({ location: "prince_residence", visibility: "face_to_face", identity_known: true });
   expect(mayMeetPianpian(state)).toBe(true);
-  expect(calendarFor(state).wall).toEqual({ site: "main_residence", discovered_at: storyMoment(2, 15, 21) });
+  expect(calendarFor(state).wall).toEqual({ site: "main_residence", discovered_at: storyMoment(2, 15, 21),
+    discovered_place: "west_wall_south", opened_at: storyMoment(2, 15, 21) });
   expect(calendarFor(state).milestones.pianpian_courtyard_moved).toBeUndefined();
   expect(wall.presets[0]!.scene_moves).toContainEqual({ type: "scene_moved", method: "travel", location: "prince_residence" });
 });

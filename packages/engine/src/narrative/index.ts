@@ -8,7 +8,7 @@ import type { TurnPromptUsage, TurnSourceTrace } from "../runtime/development-ch
 import { buildStoryContext, type NarrativeTrace } from "./context-builder.js";
 import { summarizeZodIssues } from "./diagnostics.js";
 import { buildEventChoices } from "./event-choices.js";
-import { missingGateRiskDecision, missingTeachingDecision } from "./extraction-check.js";
+import { missingGateRiskDecision, missingTeachingDecision, missingWallDiscovery } from "./extraction-check.js";
 import { dialogueReference, extractProposal, languageRepairInstruction } from "./proposal-extractor.js";
 import { ProposalRejection, validateProposal, WriterReviewRejection } from "./proposal-validator.js";
 import { retryableRejection, writerCorrection } from "./retry-feedback.js";
@@ -149,7 +149,8 @@ export function createModelNarrator(
             validating = true;
             validate?.(candidate, warn);
             if (mode !== "ooc") {
-              const missing = missingTeachingDecision(candidate, ctx, notes.turn_preset) ?? missingGateRiskDecision(candidate, notes.turn_preset);
+              const missing = missingTeachingDecision(candidate, ctx, notes.turn_preset) ?? missingGateRiskDecision(candidate, notes.turn_preset) ??
+                missingWallDiscovery(candidate, ctx);
               if (missing) throw new ProposalRejection(missing.reason, missing.correction);
             }
           };

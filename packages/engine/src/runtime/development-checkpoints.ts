@@ -3,10 +3,11 @@ import { CampaignTitleSchema, SceneMetaSchema, VisibilitySchema, type GameRuntim
 import { LocationSchema, RelationStageSchema, StoryDateSchema, WorldStateSchema,
   type CalendarState, type EndingState, type StoryMoment, type WorldState } from "@xueluo/contracts/internal";
 import { z } from "zod";
-import { calendarFor } from "../domain/calendar.js";
+import { calendarFor, isMainResidenceWall } from "../domain/calendar.js";
 import { endingFor } from "../domain/ending.js";
+import { atFrontCourtyard } from "../domain/mansion.js";
 import { assertCheckpointTextVisible, InvalidProposal } from "../domain/narrative.js";
-import { openingState } from "../domain/reducer.js";
+import { openingState, reduceEvent } from "../domain/reducer.js";
 import { addStoryDays, describeStoryMoment, storyDate, storyMinuteForLabel, storyMoment } from "../domain/story-clock.js";
 import { failure, GameRuntimeError } from "./projection.js";
 
@@ -123,7 +124,8 @@ function buildCheckpoint(seed: CheckpointSeed) {
     },
     ...(seed.ending && { ending: { ...endingFor(initial), ...seed.ending } }),
   });
-  return { state, title: seed.title, opening: seed.opening };
+  const situated = atFrontCourtyard(state, "") ? reduceEvent(state, { type: "mansion_front_entered" }) : state;
+  return { state: situated, title: seed.title, opening: seed.opening };
 }
 
 const entry: CalendarState["first_entry"] = { occurred_at: storyMoment(2, 10, 19), method: "observation_transfer" };
@@ -175,9 +177,9 @@ const writerCheckpoints = {
     calendar: { first_entry: entry },
   },
   W02_POX_TEMPLE_DAY11: {
-    title: "痘神庙后殿 · 二月十一梦醒", opening: "昨夜梦里，扬州的旧事又回来了。今早看院人查过，你还发着热，身上没起疹子，仍在后殿留观。病铺不远，衣架旁传来翻动竹筐的轻响。",
-    clock: storyMoment(2, 11, 9), location: "observation_ward", locationLabel: "痘神庙后殿",
-    calendar: { first_entry: entry, milestones: { ...afterSleep, observation_inspected: storyMoment(2, 11, 7) }, inspection_result: "fever_only" },
+    title: "痘神庙后殿 · 二月十一梦醒", opening: "昨夜梦里，扬州的旧事又回来了。你在痘神庙后殿的病铺上睁开眼。",
+    clock: storyMoment(2, 11, 6), location: "observation_ward", locationLabel: "痘神庙后殿",
+    calendar: { first_entry: entry, milestones: afterSleep },
   },
   W03_POX_TEMPLE_DAY12_TALK: {
     title: "痘神庙后殿 · 二月十二取扇", opening: "昨日你与林翩翩在衣架旁相认。她走得急，团扇落在筐边，两人也没约下再见的时辰。今晨看院人查过，你仍有热、没起疹，如今腕上才见几粒红点。林翩翩走进后殿来取扇，抬眼看见了你。",
@@ -300,7 +302,8 @@ export function customCheckpoint(spec: WriterSandboxSpec) {
   }
   const { month, day, time_of_day, location, location_label, visibility, identity_known, relationships, milestones, opening_premise } = parsed.data;
   const clock = { date: storyDate(month, day), minute_of_day: storyMinuteForLabel(time_of_day)! };
-  const inCourtyard = location === "courtyard" || location === "courtyard_outer_wall";
+  const inCourtyard = location === "courtyard" ||
+    (location === "courtyard_outer_wall" && !isMainResidenceWall(location, location_label));
   const wallSite = milestones?.courtyard_tightened ? "blocked_courtyard" : inCourtyard ? "courtyard" : "main_residence";
   const checkpoint = buildCheckpoint({
     title: parsed.data.title ?? "编剧沙盒", opening: opening_premise,
@@ -311,7 +314,9 @@ export function customCheckpoint(spec: WriterSandboxSpec) {
         ...(milestones?.doduo_onset && { doduo_onset: clock }),
         ...(milestones?.courtyard_tightened && { courtyard_guard_tightened: clock }),
       },
-      wall: { site: wallSite, discovered_at: milestones?.wall_discovered ? clock : null },
+      wall: milestones?.wall_discovered
+        ? { site: wallSite, discovered_at: clock, discovered_place: wallSite === "main_residence" ? "west_wall_south" : "separate_courtyard_wall" }
+        : { site: wallSite, discovered_at: null },
       recognized_pianpian: milestones?.recognized_pianpian || identity_known,
     },
     ...(milestones?.left_estate && { ending: { left_estate: true } }),

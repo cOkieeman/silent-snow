@@ -134,12 +134,13 @@ export class JobRunner {
     finally { listener.busy = false; }
   }
 
-  cancel(campaignId: string, turnId: string): void {
-    this.live.claims.get(campaignId + ":" + turnId)?.controller.abort();
+  cancellationFor(campaignId: string, turnId: string): (() => void) | undefined {
+    const controller = this.live.claims.get(campaignId + ":" + turnId)?.controller;
+    return controller ? () => controller.abort() : undefined;
   }
 
-  schedule(campaignId: string, turnId: string): void {
-    void this.perform(campaignId, turnId).catch(() => this.wake(campaignId));
+  schedule(campaignId: string, turnId: string, anchorSession: number): void {
+    void this.perform(campaignId, turnId, anchorSession).catch(() => this.wake(campaignId));
   }
 
   async recover(campaignId?: string): Promise<void> {
@@ -147,7 +148,7 @@ export class JobRunner {
       const campaigns = campaignId ?
         [await tx.getCampaign<CampaignRow>(campaignId)].filter((row): row is CampaignRow => row !== null) :
         await tx.listCampaigns<CampaignRow>();
-      const result: Array<[string, string]> = [];
+      const result: Array<[string, string, number]> = [];
       for (const campaign of campaigns) {
         const branch = await loadBranch(tx, campaign.campaign_id, campaign.active_branch_id);
         const turnId = branch.pending_turn_id;
@@ -159,22 +160,39 @@ export class JobRunner {
           if (local?.token === job.token) continue;
           await invalidateJob(tx, await loadTurn(tx, campaign.campaign_id, turnId), "needs_recovery");
         }
-        result.push([campaign.campaign_id, turnId]);
+        result.push([campaign.campaign_id, turnId, job.anchor_session]);
       }
       return result;
     });
-    for (const [cid, tid] of work) this.schedule(cid, tid);
+    for (const [cid, tid, anchorSession] of work) this.schedule(cid, tid, anchorSession);
   }
 
-  private async claim(campaignId: string, turnId: string, controller: AbortController): Promise<ClaimedJob | null> {
-    return this.repo.transaction(async (tx) => {
+  private async claim(campaignId: string, turnId: string, anchorSession: number, controller: AbortController): Promise<ClaimedJob | null> {
+    let prepared: ClaimedJob | undefined;
+    const acquire = (reportFailure = false) => this.repo.transaction(async (tx) => {
       const campaign = await tx.getCampaign<CampaignRow>(campaignId);
       const job = await tx.get<JobRow>("jobs", campaignId, turnId);
-      if (!campaign || !job || !["queued", "needs_recovery"].includes(job.status) ||
-          campaign.active_branch_id !== job.branch_id || campaign.session_revision !== job.anchor_session) return null;
+      if (!campaign || !job || campaign.active_branch_id !== job.branch_id || campaign.session_revision !== anchorSession ||
+          job.anchor_session !== anchorSession) return null;
       const branch = await loadBranch(tx, campaignId, job.branch_id);
       if (branch.state_version !== job.anchor_state || branch.pending_turn_id !== turnId) return null;
+      // A lost COMMIT acknowledgement can leave this exact claim durably running.
+      if (prepared && job.status === "running" && job.token === prepared.job.token) return prepared;
+      if (job.status !== "queued" && job.status !== "needs_recovery") return null;
       const turn = await loadTurn(tx, campaignId, turnId);
+      if (reportFailure) {
+        job.status = "failed";
+        job.token = null;
+        turn.phase = turn.adopted_id ? "committed" : "failed";
+        if (turn.adopted_id) branch.pending_turn_id = null;
+        campaign.session_revision++;
+        turn.error = failure("STORAGE_ERROR", campaign, branch);
+        await tx.put("jobs", campaignId, job.job_id, job);
+        await tx.put("turns", campaignId, turnId, turn);
+        await updateBranch(tx, campaign, branch);
+        await emit(tx, campaign, branch, "turn_status", turn);
+        return null;
+      }
       const generation_attempt_id = newId("attempt_");
       const attempt: AttemptRow = { campaign_id: campaignId, generation_attempt_id, job_id: job.job_id, turn_id: turnId, status: "running" };
       if (this.tracePrompts) attempt.prompt_trace = {
@@ -209,7 +227,7 @@ export class JobRunner {
       await updateBranch(tx, campaign, branch);
       await emit(tx, campaign, branch, "turn_status", turn);
       const displayedResponse = await readingResponse(tx, branch, turn.parent_history, previous, turn.parent_state.response_point);
-      return { job, displayedResponse, previewOnly: job.mode === "regenerate" && turn.adopted_id !== null, context: {
+      prepared = { job, displayedResponse, previewOnly: job.mode === "regenerate" && turn.adopted_id !== null, context: {
         story_version: campaign.story_version, campaign_id: campaignId, branch_id: branch.branch_id, turn_id: turnId,
         generation_attempt_id, state_version: branch.state_version, session_revision: campaign.session_revision,
         command: turn.command, state, history,
@@ -218,7 +236,13 @@ export class JobRunner {
         ...(decision?.raw_roll != null ? { decision: decisionView(decision) } : {}),
         ...(turn.fate?.raw_roll != null ? { fate: { survived: resolveFateRoll(turn.fate.raw_roll) === "survives" } } : {}),
       } };
+      return prepared;
     });
+    for (let attempt = 0; attempt < 2; attempt++) {
+      try { return await acquire(); }
+      catch { /* No model call has started. Reconcile ownership before retrying. */ }
+    }
+    return acquire(true);
   }
 
   private async withClaim(claim: ClaimedJob, work: (tx: StoryTransaction, campaign: CampaignRow, branch: BranchRow, turn: TurnRow, job: JobRow, attempt: AttemptRow) => Promise<void>): Promise<void> {
@@ -237,17 +261,17 @@ export class JobRunner {
     });
   }
 
-  private async perform(campaignId: string, turnId: string): Promise<void> {
+  private async perform(campaignId: string, turnId: string, anchorSession: number): Promise<void> {
     const key = campaignId + ":" + turnId;
     const controller = new AbortController();
     const release = () => {
       if (this.live.claims.get(key)?.controller === controller) this.live.claims.delete(key);
     };
-    const claim = await this.claim(campaignId, turnId, controller).catch((error: unknown) => {
+    const claim = await this.claim(campaignId, turnId, anchorSession, controller).catch((error: unknown) => {
       release();
       throw error;
     });
-    if (!claim) return;
+    if (!claim) { release(); this.wake(campaignId); return; }
     this.wake(campaignId);
     const warnings: TurnRepairAttempt[] = [];
     const amendTrace = (attempt: AttemptRow, patch: Partial<TurnSourceTrace>) => {
@@ -284,7 +308,7 @@ export class JobRunner {
         return;
       }
       const { planned, blocks } = accepted;
-      let resumeLockedDecision = false;
+      let resumeLockedAt: number | undefined;
       await this.withClaim(claim, async (tx, campaign, branch, turn, job, attempt) => {
         amendTrace(attempt, {
           status: "completed", error_message: null,
@@ -322,7 +346,7 @@ export class JobRunner {
               await tx.put("decisions", campaignId, row.decision_id, locked);
               turn.phase = "decision_locked_pending_narration";
               await queueJob(tx, campaign, branch, turn, "decision_result");
-              resumeLockedDecision = true;
+              resumeLockedAt = campaign.session_revision;
             }
           }
           return;
@@ -382,7 +406,7 @@ export class JobRunner {
         await this.finish(tx, campaign, branch, turn, job, attempt, previewOnly ? "turn_status" : "turn_committed");
         if (!previewOnly) await ensureFateChoice(tx, campaign, branch);
       });
-      if (resumeLockedDecision) this.schedule(campaignId, turnId);
+      if (resumeLockedAt !== undefined) this.schedule(campaignId, turnId, resumeLockedAt);
     } catch (error) {
       // If the transaction failed before COMMIT, expose a recoverable failure. After COMMIT
       // the token is already retired, so failJob leaves the committed result in place.

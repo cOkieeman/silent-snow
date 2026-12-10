@@ -40,7 +40,7 @@ export function narratesPlayerSleep(text: string): boolean {
 }
 
 function canAdvanceClock(state: WorldState): boolean {
-  if (state.intro_pending || state.ending?.outcome || state.ending?.zhiyou_alive === false ||
+  if (state.intro_pending || state.mansion?.chase?.status === "active" || state.ending?.outcome || state.ending?.zhiyou_alive === false ||
       state.ending?.health === "dead") return false;
   try { return compareStoryMoments(lastMinute, getStoryMoment(state)) > 0; }
   catch (error) {

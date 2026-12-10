@@ -42,13 +42,13 @@ it("recovers historical stages and CG receipts in old operation retries and seal
     const legacy = await repo.exportData(cid);
     for (const entry of legacy.tables.operations) {
       const operation = entry.value as { result: Extract<CommandResult, { ok: true }> };
-      const { stage, seen_cg_asset_ids, ...old } = operation.result.snapshot;
+      const { stage, seen_cg_asset_ids, unlocked_map_asset_ids, ...old } = operation.result.snapshot;
       entry.value = { ...operation, result: { ...operation.result, snapshot: old } };
     }
     // Produce a genuine sealed container with the original 0.2.0 receipt payload.
     const exporter = vi.spyOn(SqliteRepository.prototype, "exportData").mockResolvedValueOnce(legacy);
     const bundle = await runtime.exportSaveArchive(cid).finally(() => exporter.mockRestore());
-    await first.run("UPDATE xl_operations SET payload=json_remove(payload,'$.result.snapshot.stage','$.result.snapshot.seen_cg_asset_ids') WHERE campaign_id=?", [cid]);
+    await first.run("UPDATE xl_operations SET payload=json_remove(payload,'$.result.snapshot.stage','$.result.snapshot.seen_cg_asset_ids','$.result.snapshot.unlocked_map_asset_ids') WHERE campaign_id=?", [cid]);
     await first.close();
     const driver = sandbox.open();
     const reopened = await createFixtureRuntime({ ...options, sqlite: driver, narrator: { propose: async () => { throw new Error("Unexpected model call"); } } }, state);
@@ -70,5 +70,11 @@ it("recovers historical stages and CG receipts in old operation retries and seal
     entry.value = { ...(entry.value as object), result: beforeResult.ok
       ? { ...beforeResult, snapshot: { ...beforeResult.snapshot, seen_cg_asset_ids: ["cg_07"] } } : beforeResult };
     await expect(new SqliteRepository(driver).importData(forged, "invalid_display")).rejects.toThrow("Unrecorded CG");
+    if (!beforeResult.ok) throw new Error("Missing historical receipt");
+    entry.value = { ...(entry.value as object), result: { ...beforeResult, snapshot: {
+      ...beforeResult.snapshot, unlocked_map_asset_ids: ["map_mansion_courtyard"],
+    } } };
+    await expect(new SqliteRepository(driver).importData(forged, "invalid_map")).rejects.toThrow("Saved player maps");
+    expect(await driver.query("SELECT id FROM xl_campaigns WHERE id='invalid_map'")).toEqual([]);
   } finally { await sandbox.dispose(); }
 });

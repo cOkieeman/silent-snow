@@ -1,6 +1,6 @@
 export interface PublicAssetEntry {
   asset_id: string;
-  kind: 'character_sprite' | 'background' | 'cg' | 'bgm' | 'ambience' | 'sfx';
+  kind: 'character_sprite' | 'background' | 'cg' | 'map' | 'bgm' | 'ambience' | 'sfx';
   url: string;
   title?: string;
   width?: number;
@@ -36,6 +36,10 @@ export async function loadPublicAssetManifest(): Promise<PublicAssetManifest> {
       .then((data) => {
         cachedManifest = data;
         return data;
+      })
+      .catch((err) => {
+        loadPromise = null;
+        throw err;
       });
   }
   return loadPromise;

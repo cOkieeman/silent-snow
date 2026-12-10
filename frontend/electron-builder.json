@@ -9,13 +9,14 @@
   "afterPack": "scripts/mac-after-pack.cjs",
   "files": [
     "dist/**/*",
+    "!dist/assets/runtime-preset.dat",
+    "!dist/builtin-model.local.json",
     "dist-electron/**/*",
     "electron/main.mjs",
     "electron/preload.cjs",
     "electron/icon.png",
     "electron/icon.ico",
     "electron/icon.icns",
-    "electron/builtin-model*.json",
     "server/modelListFetcher.mjs",
     "server/builtinModelLoader.mjs",
     "server/diagnosticsCollector.mjs",
@@ -25,9 +26,9 @@
   ],
   "extraResources": [
     {
-      "from": "../哀鸿·雪落无声_v23.4",
-      "to": "story-v23-4",
-      "filter": ["**/*", "!CG/**", "!*.png", "!*.jpg", "!*.jpeg", "!*.webp", "!04_原文世界书.json"]
+      "from": "../哀鸿·雪落无声_v24.1",
+      "to": "story-v24-1",
+      "filter": ["**/*", "!CG/**", "!王府图/**", "!*.png", "!*.jpg", "!*.jpeg", "!*.webp", "!*.html", "!04_原文世界书.json"]
     }
   ],
   "win": {

@@ -1,6 +1,6 @@
 {
-  "manifest_version": "0.6.0",
-  "story_version": "v23.4",
+  "manifest_version": "0.6.1",
+  "story_version": "v24.1",
   "note": "Public technical asset manifest. Contains no private trigger conditions, GM notes, or source paths.",
   "assets": {
     "char_pianpian_exp_01": {
@@ -523,6 +523,30 @@
       "title": "翻卷移景",
       "is_temporary_demo": false,
       "version": "v0.7.1"
+    },
+    "map_mansion_courtyard": {
+      "asset_id": "map_mansion_courtyard",
+      "kind": "map",
+      "url": "./media/v0.1/map_mansion_courtyard.png",
+      "title": "豫王府平面图 · 初入前院",
+      "width": 2920,
+      "height": 2624,
+      "orientation": "landscape",
+      "label_hidden": true,
+      "is_temporary_demo": false,
+      "version": "v24.1"
+    },
+    "map_mansion_perimeter": {
+      "asset_id": "map_mansion_perimeter",
+      "kind": "map",
+      "url": "./media/v0.1/map_mansion_perimeter.png",
+      "title": "豫王府平面图 · 绕府所见",
+      "width": 2920,
+      "height": 2624,
+      "orientation": "landscape",
+      "label_hidden": true,
+      "is_temporary_demo": false,
+      "version": "v24.1"
     }
   }
 }

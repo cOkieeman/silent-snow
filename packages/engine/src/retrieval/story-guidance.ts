@@ -1,6 +1,12 @@
 import type { StoryContext } from "@xueluo/contracts/internal";
 import { getStoryMoment, mayMeetPianpian } from "../domain/calendar.js";
 
+export function involvesMansion(state: StoryContext["state"], text: string) {
+  return state.location.startsWith("prince_residence") || state.location === "courtyard" ||
+    state.location === "courtyard_outer_wall" || /主府|王府|府门|门房|院墙|裂缝|春杏|捎话|回信/u.test(state.scene.location_label + text) ||
+    state.mansion?.chase?.status === "active" || Boolean(state.mansion?.gate_reports?.length);
+}
+
 export function involvesPianpian(state: StoryContext["state"], text: string) {
   if (state.visibility !== "offstage" || state.location === "courtyard" ||
       state.location === "courtyard_outer_wall" || mayMeetPianpian(state) ||

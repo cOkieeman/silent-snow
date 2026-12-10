@@ -11,6 +11,7 @@ import { migration005 } from "../../packages/engine/migrations/005-story-v20.js"
 import { migration006 } from "../../packages/engine/migrations/006-story-v22.js";
 import { migration007 } from "../../packages/engine/migrations/007-story-v22-8.js";
 import { migration008 } from "../../packages/engine/migrations/008-story-v23-3.js";
+import { migration009 } from "../../packages/engine/migrations/009-story-v23-4.js";
 import { createStoryIndex, isGateOpening } from "../../packages/engine/src/retrieval/index.js";
 import { legacyStoryReleases, manualPath } from "../../packages/engine/src/retrieval/manifest.js";
 import { SqliteRepository, type ArchiveData } from "../../packages/engine/src/storage/index.js";
@@ -25,12 +26,12 @@ import { createSqliteSandbox } from "../support/sqlite-sandbox.js";
 
 const encoder = new TextEncoder();
 type LegacyVersion = typeof LEGACY_STORY_VERSIONS[number];
-const lastLegacyMigration = { "v19.0": 4, "v20.0": 5, "v22.0": 6, "v22.8": 7, "v23.3": 8 } as const;
+const lastLegacyMigration = { "v19.0": 4, "v20.0": 5, "v22.0": 6, "v22.8": 7, "v23.3": 8, "v23.4": 9 } as const;
 
 async function installLegacySchema(db: SqliteTx, version: LegacyVersion) {
   await db.exec("CREATE TABLE xl_migrations (version INTEGER PRIMARY KEY)");
-  const migrations = [migration001, [migration002], migration003, migration004, migration005, migration006, migration007, migration008];
-  const releases = new Map<number, LegacyVersion>([[2, "v19.0"], [5, "v20.0"], [6, "v22.0"], [7, "v22.8"], [8, "v23.3"]]);
+  const migrations = [migration001, [migration002], migration003, migration004, migration005, migration006, migration007, migration008, migration009];
+  const releases = new Map<number, LegacyVersion>([[2, "v19.0"], [5, "v20.0"], [6, "v22.0"], [7, "v22.8"], [8, "v23.3"], [9, "v23.4"]]);
   for (const [index, statements] of migrations.slice(0, lastLegacyMigration[version]).entries()) {
     const number = index + 1;
     for (const sql of statements) await db.exec(sql);
@@ -49,9 +50,10 @@ function asLegacyArchive(archive: ArchiveData, version: LegacyVersion): ArchiveD
     content_hash: legacyStoryReleases[version],
     campaign: { ...archive.campaign, story_version: version },
     tables: { ...archive.tables, operations: archive.tables.operations.map(entry => {
-      const op = entry.value as { result: { ok: boolean; snapshot: object } };
+      const op = entry.value as { result: { ok: boolean; snapshot: Record<string, unknown> } };
       if (!op.result.ok) return entry;
-      return { ...entry, value: { ...op, result: { ...op.result, snapshot: { ...op.result.snapshot, story_version: version } } } };
+      const { unlocked_map_asset_ids, ...oldSnapshot } = op.result.snapshot;
+      return { ...entry, value: { ...op, result: { ...op.result, snapshot: { ...oldSnapshot, story_version: version } } } };
     }) },
   };
 }
@@ -88,7 +90,7 @@ async function sealLegacyArchive(rawPayload: unknown, passphrase: string, versio
   });
 }
 
-describe("legacy SQLite and encrypted archive upgrades to v23.4", () => {
+describe(`legacy SQLite and encrypted archive upgrades to ${STORY_VERSION}`, () => {
   it.each(LEGACY_STORY_VERSIONS)("upgrades an existing %s database with intact FKs, operations and exposures", async version => {
     const sandbox = await createSqliteSandbox();
     try {
@@ -117,7 +119,7 @@ describe("legacy SQLite and encrypted archive upgrades to v23.4", () => {
         [created.campaign_id, "cg_01", "legacy_cue_1"],
       );
       const snapshotExport = await new SqliteRepository(setupDriver).exportData(created.campaign_id);
-      expect(snapshotExport.content_hash).toBe("30d5a64e1b89dbc5bab88bd7f1d98417af8b86955a508e9f91fa121a1060f28b");
+      expect(snapshotExport.content_hash).toBe("3893611f5afe058b70b772e7ee2bcee0c675478c70e246ea09cff0d7c356346f");
       await setupDriver.close();
 
       const legacy = asLegacyArchive(snapshotExport, version);
@@ -174,7 +176,7 @@ describe("legacy SQLite and encrypted archive upgrades to v23.4", () => {
         ]);
         expect(await upgradedRepo.exportData(created.campaign_id)).toEqual(snapshotExport);
         expect(await upgradedDriver.query("PRAGMA foreign_key_check")).toEqual([]);
-        expect(await upgradedDriver.query("SELECT MAX(version) AS version FROM xl_migrations")).toEqual([{ version: 9 }]);
+        expect(await upgradedDriver.query("SELECT MAX(version) AS version FROM xl_migrations")).toEqual([{ version: 10 }]);
         const [fk] = await upgradedDriver.query<{ foreign_keys: number }>("PRAGMA foreign_keys");
         expect(fk?.foreign_keys).toBe(1);
 
@@ -263,6 +265,51 @@ describe("legacy SQLite and encrypted archive upgrades to v23.4", () => {
       const rejected = await runtime.importSaveArchive(forgedLegacyBundle, { passphrase });
       expect(rejected).toMatchObject({ ok: false, error: { code: "INVALID_ARCHIVE" } });
       expect(await runtime.listCampaigns()).toHaveLength(2);
+    } finally {
+      await sandbox.dispose();
+    }
+  });
+
+  it("imports a v23.4 wall sighting and preserves the old event, receipt and branch knowledge on replay", async () => {
+    const sandbox = await createSqliteSandbox();
+    try {
+      const sqlite = sandbox.open();
+      const start = openingState();
+      const clock = storyMoment(2, 14, 12);
+      const game = await createFixtureRuntime({ sqlite, http: offlineHttp, secrets: memorySecrets(), storySource }, {
+        ...start, intro_pending: false, gate_queue: false, location: "city_street",
+        scene: { ...describeStoryMoment(clock), location_label: "主府外街" }, calendar: { ...calendarFor(start), clock },
+      });
+      const created = await game.createCampaign({});
+      const repo = new SqliteRepository(sqlite);
+      const event = { type: "wall_discovered" } as const;
+      const action = command(created, { command_type: "player_action", payload: { text: "我看一眼墙脚。" } });
+      const sighting = await repo.transaction(async tx => {
+        const campaign = await loadCampaign(tx, created.campaign_id);
+        const branch = await loadBranch(tx, campaign.campaign_id, campaign.active_branch_id);
+        return commitDirect(tx, campaign, branch, action, "narration", "你看见墙下的砖缝，转身离开。", [event]);
+      });
+      const seen = await game.getPlayerState(created.campaign_id);
+      const ack = command(seen, { command_type: "activate_branch", payload: { branch_id: seen.branch_id } });
+      expect((await game.submitCommand(created.campaign_id, ack)).ok).toBe(true);
+      const raw = asLegacyArchive(await repo.exportData(created.campaign_id), "v23.4");
+      const passphrase = "legacy-wall-test";
+      const result = await game.importSaveArchive(await sealLegacyArchive(raw, passphrase, "v23.4"), { passphrase });
+      if (!result.ok) throw new Error(result.error.code);
+      const imported = await game.getPlayerState(result.campaign_id);
+      const maps = ["map_mansion_perimeter"];
+      expect(imported.unlocked_map_asset_ids).toEqual(maps);
+      expect(await game.submitCommand(result.campaign_id, { ...ack, campaign_id: result.campaign_id }))
+        .toMatchObject({ ok: true, snapshot: { unlocked_map_asset_ids: maps } });
+      const fork = await game.submitCommand(result.campaign_id, command(imported,
+        { command_type: "backtrack_to_turn", payload: { turn_id: sighting.turn_id } }));
+      if (!fork.ok) throw new Error(fork.error.code);
+      const branch = await repo.transaction(tx => loadBranch(tx, result.campaign_id, fork.snapshot.branch_id));
+      expect(branch.state.calendar?.wall).toEqual({ site: "main_residence", discovered_at: clock });
+      expect(branch.state.mansion).toBeUndefined();
+      expect(fork.snapshot.unlocked_map_asset_ids).toEqual(maps);
+      const exported = await repo.exportData(result.campaign_id);
+      expect(exported.tables.candidates.map(row => row.value)).toContainEqual(expect.objectContaining({ events: [event] }));
     } finally {
       await sandbox.dispose();
     }

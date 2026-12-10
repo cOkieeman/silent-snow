@@ -1,6 +1,7 @@
 import { CalendarMilestoneSchema } from "@xueluo/contracts/internal";
 import type { CalendarEvent, CalendarMilestone, CalendarState, StoryLocation, StoryMoment, WorldState } from "@xueluo/contracts/internal";
 import { addStoryDays, addStoryMinutes, compareStoryDates, compareStoryMoments, describeStoryMoment, getStoryMoment, storyMoment } from "./story-clock.js";
+import { afterMansionMove, insideMainMansion, ordinaryDayVisitWindow } from "./mansion.js";
 
 export { addStoryDays, addStoryMinutes, compareStoryDates, compareStoryMoments, describeStoryMoment, getStoryMoment, storyDate, storyMoment } from "./story-clock.js";
 
@@ -300,14 +301,13 @@ export function mayMeetPianpian(state: WorldState): boolean {
   const { month, day } = getStoryMoment(state).date;
   if (month !== 2) return false;
   if (["pox_temple", "pox_temple_laundry", "observation_ward"].includes(state.location)) return day === 11 || day === 12;
-  if (residence.has(state.location)) return day >= 13 && day <= 15;
+  if (residence.has(state.location)) return ordinaryDayVisitWindow(state) || (day >= 13 && day <= 17 && !state.calendar?.milestones.pianpian_courtyard_moved);
   if (state.location === "clothing_shop") return day === 11 || day === 12 || day === 14;
   return state.location === "theater" && day === 14;
 }
 
-export function isMainResidenceWall(state: WorldState): boolean {
-  const label = state.scene.location_label;
-  return state.location === "courtyard_outer_wall" && /主府|主院/u.test(label) && !label.includes("偏院");
+export function isMainResidenceWall(location: StoryLocation, label: string): boolean {
+  return location === "courtyard_outer_wall" && /主府|主院|王府/u.test(label) && !label.includes("偏院");
 }
 
 const labels: Record<StoryLocation, string> = {
@@ -340,7 +340,8 @@ function move(state: WorldState, calendar: CalendarState, event: Extract<Calenda
   const from = state.location;
   const enter = method === "city_admitted" || method === "observation_transfer" || method === "sick_entry" || method === "recovered_entry";
   const label = event.location_label ?? legacyTempleLabels[location] ?? labels[location];
-  if (location === from && label === state.scene.location_label) throw new InvalidCalendarEvent("Scene must change");
+  if (location === from && label === state.scene.location_label &&
+      (event.mansion_side === undefined || (event.mansion_side === "inside") === insideMainMansion(state))) throw new InvalidCalendarEvent("Scene must change");
   if (enter) {
     const expected = method === "observation_transfer" ? "observation_ward" : method === "sick_entry" ? "lumberyard" : "city_street";
     const wardRelease = isTempleRearHall(from, state.scene.location_label) && (method === "city_admitted" || method === "recovered_entry") &&
@@ -376,12 +377,12 @@ function move(state: WorldState, calendar: CalendarState, event: Extract<Calenda
     calendar = { ...calendar };
     calendar.inspection_result = null;
   }
-  return {
+  return afterMansionMove(state, {
     ...state, calendar: { ...calendar, disguised_residence_visit: disguise, recognized_pianpian: hasRecognizedPianpian(state) },
     location, gate_queue: false, identity_known: false, visibility: "offstage",
     cg06_doorway: label === labels[location] && (location === "courtyard" || location === "prince_residence_doorway"),
     scene: { ...state.scene, ...describeStoryMoment(calendar.clock), location_label: label },
-  };
+  }, event);
 }
 
 function recordMilestone(state: WorldState, calendar: CalendarState, event: Extract<CalendarEvent, {type: "calendar_milestone"}>): WorldState {
@@ -491,12 +492,18 @@ export function reduceCalendarEvent(state: WorldState, event: CalendarEvent): Wo
   if (event.type === "scene_moved") return move(state, calendar, event);
   if (event.type === "sachet_transfer") return transferSachet(state, calendar, event);
   if (event.type === "wall_discovered") {
+    // Pre-24.1 events had no place field. Their narrower label classification is part of encrypted archive replay.
     const atMainResidence = ["prince_residence", "prince_residence_doorway", "city_street"].includes(state.location) ||
-      isMainResidenceWall(state);
+      (state.location === "courtyard_outer_wall" && (event.place ? event.place === "west_wall_south" :
+        /主府|主院/u.test(state.scene.location_label) && !state.scene.location_label.includes("偏院")));
     const searched = atMainResidence
       ? "main_residence" : state.location === "courtyard_outer_wall" ? "courtyard" : null;
     if (searched !== calendar.wall.site || calendar.wall.discovered_at) throw new InvalidCalendarEvent("Crack not here or already discovered");
-    return { ...state, calendar: { ...calendar, wall: { ...calendar.wall, discovered_at: calendar.clock } } };
+    if (event.place && event.place !== (searched === "main_residence" ? "west_wall_south" : "separate_courtyard_wall")) {
+      throw new InvalidCalendarEvent("First sight was at the other wall");
+    }
+    return { ...state, calendar: { ...calendar, wall: { ...calendar.wall, discovered_at: calendar.clock,
+      ...(event.place ? { discovered_place: event.place } : {}) } } };
   }
   const known = hasRecognizedPianpian(state);
   if (event.mode === "behind_wall" && !known) {
@@ -522,6 +529,7 @@ export function calendarNarrativeContext(state: WorldState) {
     next_default_candidate: nextCalendarDeadline(state), first_entry: calendar.first_entry,
     ...(calendar.milestones.doduo_onset ? {} : { doduo_onset_window: { earliest: firstDoduoOnset.date, latest: defaultDoduoOnset.date } }),
     wall: calendar.wall, sachet: calendar.sachet, disguised_residence_visit: calendar.disguised_residence_visit,
+    mansion: state.mansion ?? {}, beast_vision: insideMainMansion(state),
     inquiry: calendar.inquiry ?? null, milestone_ids: CalendarMilestoneSchema.options, encounter_opportunity: mayMeetPianpian(state), default_weather: defaultSceneWeather(state), scene_locations: labels,
   };
 }

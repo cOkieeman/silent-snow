@@ -442,7 +442,7 @@ export class FixtureReplayRuntime implements GameRuntimePort {
 
     const snapshot: PlayerSnapshot = {
       contract_version: '0.2.0',
-      story_version: 'v23.4',
+      story_version: 'v24.1',
       campaign_id: campaignId,
       branch_id: branchId,
       branch_label: '主线',
@@ -698,7 +698,7 @@ export class FixtureReplayRuntime implements GameRuntimePort {
     const camp = this.requireCampaign(campaignId);
     return {
       format_version: '0.2.0',
-      story_version: 'v23.4',
+      story_version: 'v24.1',
       exported_at: nowIso(),
       campaign_id: camp.campaignId,
       checksum_hint: `demo-${camp.sessionRevision}-${Object.keys(camp.branches).length}`,
@@ -759,7 +759,7 @@ export class FixtureReplayRuntime implements GameRuntimePort {
     const lines: string[] = [
       `# 哀鸿·雪落无声`,
       '',
-      `> 分支：${br.meta.label}｜故事版本：v23.4`,
+      `> 分支：${br.meta.label}｜故事版本：v24.1`,
       ''
     ];
     for (const b of br.blocks) {
@@ -790,8 +790,6 @@ export class FixtureReplayRuntime implements GameRuntimePort {
       model_id: 'gpt-4.1-mini',
       has_api_key: false,
       masked_key_hint: '未配置密钥',
-      temperature: 0.7,
-      max_tokens: 2048,
       timeout_seconds: 45,
       runtime_mode: 'demo_fixture'
     };
@@ -823,8 +821,6 @@ export class FixtureReplayRuntime implements GameRuntimePort {
         provider: input.provider,
         base_url: input.base_url.trim(),
         model_id: input.model_id.trim(),
-        temperature: input.temperature,
-        max_tokens: input.max_tokens,
         timeout_seconds: input.timeout_seconds,
         runtime_mode: input.runtime_mode
       };

@@ -52,7 +52,7 @@ async function savedState(repo: SqliteRepository, campaignId: string, branchId: 
 
 const checkpoints = [
   ["W01_FIRST_NIGHT", 2, 10, 1200, "observation_ward", "offstage", false],
-  ["W02_POX_TEMPLE_DAY11", 2, 11, 540, "observation_ward", "offstage", false],
+  ["W02_POX_TEMPLE_DAY11", 2, 11, 360, "observation_ward", "offstage", false],
   ["W03_POX_TEMPLE_DAY12_TALK", 2, 12, 840, "observation_ward", "face_to_face", true],
   ["W04_HUODE_OLD_LIN", 2, 13, 540, "huode_temple", "offstage", true],
   ["W05_CITY_SHOP_INVESTIGATION", 2, 14, 840, "clothing_shop", "offstage", true],
@@ -84,7 +84,7 @@ it.each(checkpoints)("creates and plays %s offline", async (id, month, day, minu
   expect((await waitTurn(runtime, snapshot.campaign_id, turn.turn_id!, t => t.phase === "committed" || t.phase === "failed")).phase).toBe("committed");
   const trace = await runtime.getLastTurnTrace(snapshot.campaign_id);
   expect(trace).toMatchObject({ turn_id: turn.turn_id, status: "completed", context_mode: "full_document" });
-  if (id === "W02_POX_TEMPLE_DAY11" || id === "W03_POX_TEMPLE_DAY12_TALK") {
+  if (id === "W03_POX_TEMPLE_DAY12_TALK") {
     expect(JSON.parse(trace!.raw_user!).前情纪要).toContain(snapshot.scene_meta.lunar_date + "看院人已晨检，当时仍发热，未见红疹。");
   }
   for (const [kind, path] of [["manual", manualPath], ["characters", charactersPath]] as const) {
@@ -98,7 +98,7 @@ it.each(checkpoints)("creates and plays %s offline", async (id, month, day, minu
 it("opens the three temple checkpoints at the rear hall with their own illness and encounter history", async () => {
   const { runtime, repo } = await boot([]);
   for (const [id, day, detail] of [
-    ["W01_FIRST_NIGHT", 10, "靠边的病铺"], ["W02_POX_TEMPLE_DAY11", 11, "翻动竹筐的轻响"],
+    ["W01_FIRST_NIGHT", 10, "靠边的病铺"], ["W02_POX_TEMPLE_DAY11", 11, "病铺上睁开眼。"],
     ["W03_POX_TEMPLE_DAY12_TALK", 12, "团扇落在筐边"],
   ] as const) {
     const snapshot = await runtime.createCheckpointCampaign(id);
@@ -107,8 +107,9 @@ it("opens the three temple checkpoints at the rear hall with their own illness a
     expect(snapshot.latest_blocks[0]!.text).toContain(detail);
     expect(state.relationships).toBe("none");
     const calendar = calendarFor(state);
-    expect(calendar.milestones.observation_inspected).toEqual(day === 10 ? undefined : storyMoment(2, day, 7));
-    expect(calendar.inspection_result).toBe(day === 10 ? undefined : "fever_only");
+    expect(calendar.milestones.observation_inspected).toEqual(day === 12 ? storyMoment(2, day, 7) : undefined);
+    expect(calendar.inspection_result).toBe(day === 12 ? "fever_only" : undefined);
+    if (day === 11) expect(snapshot.latest_blocks[0]!.text).not.toMatch(/窸窣|响动|竹筐|衣架|晨检/u);
     expect(calendar.recognized_pianpian).toBe(day === 12);
     expect(calendar.sachet.held_by).toBe("pianpian");
   }
@@ -243,6 +244,27 @@ it("creates independent custom saves with the selected clock and milestones, and
   expect(back.snapshot.scene_meta).toEqual(custom.scene_meta);
   expect(back.snapshot.branch_id).not.toBe(custom.branch_id);
   expect((await runtime.getHistory(other.campaign_id, other.branch_id)).blocks).toHaveLength(1);
+});
+
+it("initializes player maps from the actual place of a custom checkpoint", async () => {
+  const { runtime, repo } = await boot([]);
+  const entered = await runtime.createCustomCheckpointCampaign({
+    ...spec, location: "prince_residence", location_label: "多铎主府前院",
+    opening_premise: "你在前院站定。", milestones: {},
+  });
+  expect(entered.unlocked_map_asset_ids).toEqual(["map_mansion_courtyard"]);
+  for (const [label, site, place, maps] of [
+    ["豫王府西侧外墙南段", "main_residence", "west_wall_south", ["map_mansion_perimeter"]],
+    ["另址独立偏院外墙", "courtyard", "separate_courtyard_wall", []],
+  ] as const) {
+    const found = await runtime.createCustomCheckpointCampaign({
+      ...spec, location: "courtyard_outer_wall", location_label: label,
+      opening_premise: "你站在先前发现裂缝的地方。", milestones: { wall_discovered: true },
+    });
+    expect(found.unlocked_map_asset_ids).toEqual(maps);
+    const branch = await savedState(repo, found.campaign_id, found.branch_id);
+    expect(branch.calendar?.wall).toMatchObject({ site, discovered_place: place, discovered_at: branch.calendar?.clock });
+  }
 });
 
 it("rejects invalid custom fields and nonpublic prose before writing any campaign", async () => {

@@ -19,6 +19,7 @@ node_modules/
 # Local saves, SQLite databases & secrets (NEVER commit)
 /.local-data/
 /frontend/.local-data/
+/frontend/.writer-preview-data/
 /.android-release/
 /frontend/.android-release/
 *.jks

@@ -86,6 +86,16 @@ async function sourceFile(from: string, specifier: string): Promise<string> {
 }
 
 describe("R02 public contract isolation", () => {
+  it("only accepts unique player map asset IDs, including snapshots predating maps", () => {
+    const maps = ["map_mansion_courtyard", "map_mansion_perimeter"];
+    for (const ids of [undefined, [], maps.slice(0, 1), maps.slice(1), maps]) {
+      expect(PlayerSnapshotSchema.safeParse({ ...snapshot, unlocked_map_asset_ids: ids }).success).toBe(true);
+    }
+    for (const ids of [[maps[0], maps[0]], ["王府图/主持用/豫王府平面图_主持全图.png"], ["map_mansion_full"],
+      [{ asset_id: maps[1], unlocked_when: "private" }]]) {
+      expect(PlayerSnapshotSchema.safeParse({ ...snapshot, unlocked_map_asset_ids: ids }).success).toBe(false);
+    }
+  });
   it("requires a stage and exposure list and rejects non-visible faces and unregistered asset IDs", () => {
     expect(PlayerSnapshotSchema.safeParse({ ...snapshot, stage: undefined }).success).toBe(false);
     expect(PlayerSnapshotSchema.safeParse({ ...snapshot, seen_cg_asset_ids: undefined }).success).toBe(false);

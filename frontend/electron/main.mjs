@@ -1,9 +1,13 @@
 import fs from 'node:fs';
 import { promises as fsp } from 'node:fs';
+import { createCipheriv, createDecipheriv, randomBytes, randomUUID, scrypt } from 'node:crypto';
+import { execFileSync } from 'node:child_process';
+import os from 'node:os';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { Readable } from 'node:stream';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { promisify } from 'node:util';
 import {
   app,
   BrowserWindow,
@@ -95,33 +99,17 @@ const legacySecretsPath = path.join(dataDir, 'secrets.json');
 const windowStatePath = path.join(dataDir, 'window-state.json');
 const storyOverridePath = path.join(dataDir, 'story-override.json');
 
-// One-time seamless migration when switching from dev `.cmd` launch to packaged `.exe` on this PC
-if (app.isPackaged && !fs.existsSync(dbPath)) {
-  const devDataDir = path.resolve(process.execPath, '..', '..', '..', '.local-data');
-  if (fs.existsSync(path.join(devDataDir, 'xueluo.sqlite'))) {
-    try {
-      fs.mkdirSync(dataDir, { recursive: true });
-      for (const fname of ['xueluo.sqlite', 'secrets.dpapi.json', 'secrets.json', 'window-state.json']) {
-        const src = path.join(devDataDir, fname);
-        const dst = path.join(dataDir, fname);
-        if (fs.existsSync(src) && !fs.existsSync(dst)) {
-          fs.copyFileSync(src, dst);
-        }
-      }
-    } catch {
-      // non-fatal: starts clean if copy fails
-    }
-  }
-}
 const storyRoot = app.isPackaged
-  ? (fs.existsSync(path.join(process.resourcesPath, 'story-v23-4'))
-      ? path.join(process.resourcesPath, 'story-v23-4')
-      : fs.existsSync(path.join(process.resourcesPath, '哀鸿·雪落无声_v23.4'))
-        ? path.join(process.resourcesPath, '哀鸿·雪落无声_v23.4')
-        : fs.existsSync(path.join(process.resourcesPath, 'story-v22-8'))
-          ? path.join(process.resourcesPath, 'story-v22-8')
-          : path.join(process.resourcesPath, 'story-v22'))
-  : path.join(repoRoot, '哀鸿·雪落无声_v23.4');
+  ? (fs.existsSync(path.join(process.resourcesPath, 'story-v24-1'))
+      ? path.join(process.resourcesPath, 'story-v24-1')
+      : fs.existsSync(path.join(process.resourcesPath, '哀鸿·雪落无声_v24.1'))
+        ? path.join(process.resourcesPath, '哀鸿·雪落无声_v24.1')
+        : fs.existsSync(path.join(process.resourcesPath, 'story-v23-4'))
+          ? path.join(process.resourcesPath, 'story-v23-4')
+          : fs.existsSync(path.join(process.resourcesPath, 'story-v22-8'))
+            ? path.join(process.resourcesPath, 'story-v22-8')
+            : path.join(process.resourcesPath, 'story-v22'))
+  : path.join(repoRoot, '哀鸿·雪落无声_v24.1');
 const engineBundlePath = path.join(frontendRoot, 'dist-electron', 'engine.mjs');
 const distRoot = path.join(frontendRoot, 'dist');
 const defaultWorldbookPath = fs.existsSync(path.join(distRoot, 'default-worldbook.json'))
@@ -244,86 +232,249 @@ class ElectronSqliteDriver {
   }
 }
 
-/**
- * OS-encrypted SecretStore backed by Electron safeStorage (Windows DPAPI / macOS Keychain).
- */
+// Parsing errors can quote parts of the input. Surface a fixed error to the IPC/log layer.
+async function readSecretMap(filePath) {
+  let raw;
+  try {
+    raw = await fsp.readFile(filePath, 'utf8');
+  } catch (err) {
+    if (err.code === 'ENOENT') return null;
+    throw new Error('无法读取本机密钥库。');
+  }
+  try {
+    const parsed = JSON.parse(raw);
+    if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+      return Object.assign(Object.create(null), parsed);
+    }
+  } catch {
+    // Keep the original file for recovery.
+  }
+  throw new Error('本机密钥库格式异常。');
+}
+
+let cachedMachineId;
+const deriveLocalKey = promisify(scrypt);
+function machineId() {
+  if (cachedMachineId) return cachedMachineId;
+  const options = { encoding: 'utf8', windowsHide: true, timeout: 1500, stdio: ['ignore', 'pipe', 'ignore'] };
+  try {
+    let id;
+    if (process.platform === 'win32') {
+      const reg = path.join(process.env.SystemRoot, 'System32', 'reg.exe');
+      const output = execFileSync(reg, ['query', 'HKLM\\SOFTWARE\\Microsoft\\Cryptography', '/v', 'MachineGuid', '/reg:64'], options);
+      id = /MachineGuid\s+REG_SZ\s+([a-f\d-]+)/i.exec(output)?.[1];
+    } else if (process.platform === 'darwin') {
+      const output = execFileSync('/usr/sbin/ioreg', ['-rd1', '-c', 'IOPlatformExpertDevice'], options);
+      id = /"IOPlatformUUID"\s*=\s*"([a-f\d-]+)"/i.exec(output)?.[1];
+    } else if (process.platform === 'linux') {
+      id = fs.readFileSync('/etc/machine-id', 'utf8').trim();
+    }
+    if (id && /^[a-f\d]{32}$/i.test(id.replaceAll('-', ''))) cachedMachineId = id.toLowerCase();
+  } catch {
+    // Record which identity was available at seal time so a later change in availability is safe.
+  }
+  return cachedMachineId;
+}
+
+function localVaultKey(salt, binding) {
+  if (binding !== 'system-id' && binding !== 'hostname') throw new Error('无效的密钥封装。');
+  const device = binding === 'system-id' ? machineId() : os.hostname();
+  if (!device) throw new Error('无法读取本机设备标识。');
+  const identity = JSON.stringify(['xueluo-local-v1', process.platform, device, os.homedir()]);
+  return deriveLocalKey(identity, salt, 32);
+}
+
 class DesktopSecretStore {
-  constructor(filePath, fallbackPath) {
+  constructor(filePath, legacyPath) {
     this.filePath = filePath;
-    this.fallbackPath = fallbackPath;
+    this.legacyPath = legacyPath;
     this.cache = null;
+    this.tail = Promise.resolve();
+    this.legacyCleanupPending = false;
+  }
+
+  serialize(work) {
+    const result = this.tail.then(work);
+    this.tail = result.catch(() => {});
+    return result;
+  }
+
+  async seal(key, plain) {
+    try {
+      if (safeStorage.isEncryptionAvailable() && !(process.platform === 'linux' &&
+          safeStorage.getSelectedStorageBackend?.() === 'basic_text')) {
+        return { enc: 'dpapi', v: safeStorage.encryptString(plain).toString('base64') };
+      }
+    } catch {
+      // A locked keychain can throw during either the availability check or encryption.
+    }
+    const salt = randomBytes(16);
+    const iv = randomBytes(12);
+    const binding = machineId() ? 'system-id' : 'hostname';
+    const cipher = createCipheriv('aes-256-gcm', await localVaultKey(salt, binding), iv);
+    cipher.setAAD(Buffer.from(key, 'utf8'));
+    const ciphertext = Buffer.concat([cipher.update(plain, 'utf8'), cipher.final()]);
+    return {
+      enc: 'aes-gcm-local', binding, salt: salt.toString('base64'), iv: iv.toString('base64'),
+      tag: cipher.getAuthTag().toString('base64'), v: ciphertext.toString('base64')
+    };
+  }
+
+  async unseal(key, entry) {
+    if (entry == null) return null;
+    if (typeof entry === 'string') return entry;
+    if (entry.enc === 'plain' && typeof entry.v === 'string') return entry.v;
+    try {
+      if (entry.enc === 'dpapi') {
+        return safeStorage.decryptString(Buffer.from(entry.v, 'base64'));
+      }
+      if (entry.enc === 'aes-gcm-local') {
+        const derived = await localVaultKey(Buffer.from(entry.salt, 'base64'), entry.binding);
+        const decipher = createDecipheriv('aes-256-gcm', derived, Buffer.from(entry.iv, 'base64'), { authTagLength: 16 });
+        decipher.setAAD(Buffer.from(key, 'utf8'));
+        decipher.setAuthTag(Buffer.from(entry.tag, 'base64'));
+        return Buffer.concat([decipher.update(Buffer.from(entry.v, 'base64')), decipher.final()]).toString('utf8');
+      }
+    } catch {
+      // A locked vault is distinct from a missing key: auto-activation must not overwrite it.
+    }
+    throw new Error('无法解锁本机密钥。');
+  }
+
+  async readForMigration() {
+    const current = await readSecretMap(this.filePath);
+    const map = current ?? Object.create(null);
+    const legacy = await readSecretMap(this.legacyPath);
+    if (legacy) {
+      for (const [key, value] of Object.entries(legacy)) {
+        if (typeof value !== 'string') throw new Error('旧密钥库格式异常。');
+        if (!Object.hasOwn(map, key)) map[key] = value;
+      }
+    }
+    let needsWrite = Boolean(legacy && !current);
+    for (const [key, entry] of Object.entries(map)) {
+      if (typeof entry === 'string' || entry?.enc === 'plain') {
+        map[key] = await this.seal(key, await this.unseal(key, entry));
+        needsWrite = true;
+      }
+    }
+    return { map, legacy, needsWrite };
+  }
+
+  async finishMigration({ map, legacy, needsWrite }) {
+    if (needsWrite) await this.flush(map);
+    if (legacy) {
+      try {
+        // A running legacy dev host may have saved a newer value during encryption.
+        const latest = await readSecretMap(this.legacyPath);
+        if (latest && JSON.stringify(latest) !== JSON.stringify(legacy)) {
+          this.legacyCleanupPending = true;
+        } else if (latest) {
+          // A current record wins a conflict, but it may be locked or corrupted.
+          // Retain the recovery file until every surviving replacement can be opened.
+          for (const key of Object.keys(legacy)) await this.unseal(key, map[key]);
+          await fsp.unlink(this.legacyPath);
+        }
+      } catch (err) {
+        this.legacyCleanupPending = err.code !== 'ENOENT';
+      }
+      if (this.legacyCleanupPending) console.warn('[xueluo-desktop] 旧密钥文件待清理。');
+    }
+    this.cache = map;
   }
 
   async load() {
-    if (this.cache) return this.cache;
-    try {
-      const raw = await fsp.readFile(this.filePath, 'utf8');
-      this.cache = JSON.parse(raw);
-    } catch {
-      // One-time import from dev plain file if present
-      try {
-        const legacy = JSON.parse(await fsp.readFile(this.fallbackPath, 'utf8'));
-        this.cache = {};
-        for (const [k, v] of Object.entries(legacy)) {
-          if (typeof v === 'string') {
-            this.cache[k] = this.seal(v);
-          }
-        }
-        await this.flush();
-      } catch {
-        this.cache = {};
-      }
-    }
+    if (!this.cache) await this.finishMigration(await this.readForMigration());
     return this.cache;
   }
 
-  seal(plain) {
-    if (safeStorage.isEncryptionAvailable()) {
-      try {
-        return { enc: 'dpapi', v: safeStorage.encryptString(plain).toString('base64') };
-      } catch {
-        // Fall back to plain file storage if OS Keychain rejects unsigned access
+  async importMissing(source) {
+    const next = Object.assign(Object.create(null), await this.load());
+    let changed = false;
+    for (const [key, entry] of Object.entries(source)) {
+      if (!Object.hasOwn(next, key)) {
+        next[key] = entry;
+        changed = true;
       }
     }
-    return { enc: 'plain', v: plain };
+    if (changed) await this.flush(next);
+    this.cache = next;
   }
 
-  unseal(entry) {
-    if (!entry) return null;
-    if (typeof entry === 'string') return entry;
-    if (entry.enc === 'dpapi' && safeStorage.isEncryptionAvailable()) {
-      return safeStorage.decryptString(Buffer.from(entry.v, 'base64'));
-    }
-    return typeof entry.v === 'string' ? entry.v : null;
-  }
-
-  async flush() {
+  async flush(map) {
     await fsp.mkdir(path.dirname(this.filePath), { recursive: true });
-    await fsp.writeFile(this.filePath, JSON.stringify(this.cache ?? {}, null, 2), {
-      encoding: 'utf8',
-      mode: 0o600
+    const temporary = this.filePath + '.' + randomUUID() + '.tmp';
+    try {
+      await fsp.writeFile(temporary, JSON.stringify(map), { flag: 'wx', mode: 0o600, flush: true });
+      await fsp.rename(temporary, this.filePath);
+    } finally {
+      await fsp.rm(temporary, { force: true }).catch(() => {});
+    }
+  }
+
+  get(key) {
+    return this.serialize(async () => this.unseal(key, (await this.load())[key]));
+  }
+
+  set(key, value) {
+    return this.serialize(async () => {
+      const next = Object.assign(Object.create(null), await this.load());
+      next[key] = await this.seal(key, value);
+      await this.flush(next);
+      this.cache = next;
     });
   }
 
-  async get(key) {
-    const map = await this.load();
-    try {
-      return this.unseal(map[key]);
-    } catch {
-      return null;
+  delete(key) {
+    return this.serialize(async () => {
+      const next = Object.assign(Object.create(null), await this.load());
+      // If deletion of a legacy file was denied, prevent re-import of a revoked key on restart.
+      if (this.legacyCleanupPending) next[key] = null;
+      else delete next[key];
+      await this.flush(next);
+      this.cache = next;
+    });
+  }
+}
+
+async function migratePackagedDevData(sourceDir, destDir) {
+  if (!fs.existsSync(sourceDir) || path.resolve(sourceDir) === path.resolve(destDir)) return;
+  const sourceVault = new DesktopSecretStore(
+    path.join(sourceDir, 'secrets.dpapi.json'), path.join(sourceDir, 'secrets.json')
+  );
+  if (fs.existsSync(path.join(destDir, 'xueluo.sqlite'))) {
+    // Older installers already copied the DB but left a second plain file in the old app directory.
+    if (fs.existsSync(path.join(sourceDir, 'xueluo.sqlite')) && fs.existsSync(sourceVault.legacyPath)) {
+      try {
+        await sourceVault.load();
+      } catch {
+        console.warn('[xueluo-desktop] 旧版来源目录的密钥待迁移。');
+      }
     }
+    return;
   }
-
-  async set(key, value) {
-    const map = await this.load();
-    map[key] = this.seal(value);
-    await this.flush();
+  const source = await sourceVault.readForMigration();
+  const destinationVault = new DesktopSecretStore(
+    path.join(destDir, 'secrets.dpapi.json'), path.join(destDir, 'secrets.json')
+  );
+  // Write the encrypted destination first, including source-only keys after interrupted installs.
+  await destinationVault.importMissing(source.map);
+  try {
+    await sourceVault.finishMigration(source);
+  } catch {
+    // A read-only source cannot be cleaned up. Its original keys and the destination remain usable.
+    console.warn('[xueluo-desktop] 旧版来源目录的密钥待迁移。');
   }
-
-  async delete(key) {
-    const map = await this.load();
-    delete map[key];
-    await this.flush();
+  await fsp.mkdir(destDir, { recursive: true });
+  // Copy the DB last so that a failed import can be retried at next launch.
+  for (const name of ['window-state.json', 'xueluo.sqlite']) {
+    const source = path.join(sourceDir, name);
+    if (!fs.existsSync(source)) continue;
+    try {
+      await fsp.copyFile(source, path.join(destDir, name), fs.constants.COPYFILE_EXCL);
+    } catch (err) {
+      if (err.code !== 'EEXIST') throw err;
+    }
   }
 }
 
@@ -363,6 +514,7 @@ function createReadOnlyStoryLoader(root) {
 
 let sqliteDriver = null;
 let secretStoreInstance = null;
+let packagedMigration = null;
 let runtime = null;
 let engineModCache = null;
 let storyOverrideConfig = null;
@@ -424,7 +576,15 @@ function getStoryOverrideConfig() {
   return storyOverrideConfig;
 }
 
-function getSecretStore() {
+async function getSecretStore() {
+  if (app.isPackaged) {
+    const devDir = path.resolve(process.execPath, '..', '..', '..', '.local-data');
+    packagedMigration ??= migratePackagedDevData(devDir, dataDir).catch((err) => {
+      packagedMigration = null;
+      throw err;
+    });
+    await packagedMigration;
+  }
   if (!secretStoreInstance) {
     secretStoreInstance = new DesktopSecretStore(secretsPath, legacySecretsPath);
   }
@@ -439,13 +599,15 @@ async function ensureRuntime(forceRebuild = false) {
   if (!engineModCache) {
     engineModCache = await import(pathToFileURL(engineBundlePath).href);
   }
+  const secretStore = await getSecretStore();
+  await secretStore.serialize(() => secretStore.load());
   if (!sqliteDriver) {
     sqliteDriver = new ElectronSqliteDriver(dbPath);
   }
   runtime = await engineModCache.createDevelopmentGameRuntime({
     sqlite: sqliteDriver,
     http: nativeHttpTransport,
-    secrets: getSecretStore(),
+    secrets: secretStore,
     storySource: createOverlayStoryLoader(storyRoot, getStoryOverrideConfig, defaultWorldbookPath)
   });
 
@@ -456,10 +618,10 @@ async function ensureRuntime(forceRebuild = false) {
       const current = await runtime.getModelConfig();
       if (!current?.has_api_key) {
         await runtime.saveModelConfig(toSaveModelConfigInput(builtin));
-        console.log('[xueluo-desktop] auto-activated built-in model:', builtin.label);
+        console.log('[xueluo-desktop] auto-activated built-in model');
       }
-    } catch (err) {
-      console.warn('[xueluo-desktop] built-in auto-activation skipped:', err?.message || err);
+    } catch {
+      console.warn('[xueluo-desktop] built-in auto-activation skipped');
     }
   }
   return runtime;
@@ -769,7 +931,7 @@ ipcMain.handle('xueluo:list-models', async (_event, input = {}) => {
     provider: input.provider || 'openai_compatible',
     baseUrl: input.base_url || '',
     apiKey: input.api_key,
-    secretStore: getSecretStore()
+    secretStore: await getSecretStore()
   });
 });
 
@@ -802,14 +964,20 @@ ipcMain.handle('xueluo:activate-builtin', async (_event, profileId) => {
   try {
     const rt = await ensureRuntime();
     const saved = await rt.saveModelConfig(toSaveModelConfigInput(builtin));
-    return { ok: true, data: saved };
-  } catch (err) {
+    const data = {};
+    for (const field of ['provider', 'base_url', 'model', 'has_api_key', 'extractor_model',
+      'extractor_provider', 'extractor_base_url', 'has_extractor_api_key', 'timeout_seconds']) {
+      const value = saved[field];
+      if (value === null || ['string', 'boolean', 'number'].includes(typeof value)) data[field] = value;
+    }
+    return { ok: true, data };
+  } catch {
     return {
       ok: false,
       error: {
         code: 'STORAGE_ERROR',
         retryable: true,
-        message: err instanceof Error ? err.message : '启用内置模型失败',
+        message: '启用内置模型失败，请检查本机密钥库后重试。',
         recovery: 'none'
       }
     };

@@ -573,7 +573,7 @@ export class LocalEngineBridgeRuntime implements GameRuntimePort {
         });
       }
     }
-    return results.reverse();
+    return results;
   }
 
   async createCampaign(req: CreateCampaignRequest): Promise<PlayerSnapshot> {
@@ -659,14 +659,16 @@ export class LocalEngineBridgeRuntime implements GameRuntimePort {
 
   async getHistory(campaignId: string, branchId: string): Promise<HistoryPage> {
     const allBlocks: StoryBlock[] = [];
+    const seenCursors = new Set<string>();
     let cursor: string | undefined = undefined;
-    for (let pageCount = 0; pageCount < 25; pageCount += 1) {
+    for (;;) {
       const page: { blocks: StoryBlock[]; next_cursor: string | null } = await this.rpc(
         'getHistory',
         cursor ? [campaignId, branchId, cursor, 100] : [campaignId, branchId]
       );
       allBlocks.push(...page.blocks.map(mapStoryBlock));
-      if (!page.next_cursor) break;
+      if (!page.next_cursor || seenCursors.has(page.next_cursor)) break;
+      seenCursors.add(page.next_cursor);
       cursor = page.next_cursor;
     }
     return {
@@ -946,8 +948,6 @@ export class LocalEngineBridgeRuntime implements GameRuntimePort {
       has_extractor_api_key: cfg.has_extractor_api_key,
       has_api_key: cfg.has_api_key,
       masked_key_hint: cfg.has_api_key ? '已加密存放在本地安全存储' : '未配置密钥',
-      temperature: 0.7,
-      max_tokens: 8192,
       timeout_seconds: cfg.timeout_seconds ?? 90,
       runtime_mode: 'local_direct_api'
     };
@@ -1013,8 +1013,6 @@ export class LocalEngineBridgeRuntime implements GameRuntimePort {
       has_extractor_api_key: saved.has_extractor_api_key,
       has_api_key: saved.has_api_key,
       masked_key_hint: saved.has_api_key ? '已加密存放在本地安全存储' : '未配置密钥',
-      temperature: input.temperature,
-      max_tokens: input.max_tokens,
       timeout_seconds: saved.timeout_seconds ?? safeTimeout,
       runtime_mode: 'local_direct_api'
     };
@@ -1136,8 +1134,6 @@ export class LocalEngineBridgeRuntime implements GameRuntimePort {
         extractor_model_id: saved.extractor_model || undefined,
         has_api_key: saved.has_api_key,
         masked_key_hint: '内置体验模型',
-        temperature: 0.7,
-        max_tokens: 4096,
         timeout_seconds: saved.timeout_seconds ?? 90,
         runtime_mode: 'local_direct_api'
       };
@@ -1172,8 +1168,6 @@ export class LocalEngineBridgeRuntime implements GameRuntimePort {
       extractor_model_id: json.data.extractor_model || undefined,
       has_api_key: json.data.has_api_key,
       masked_key_hint: '内置体验模型',
-      temperature: 0.7,
-      max_tokens: 4096,
       timeout_seconds: json.data.timeout_seconds ?? 90,
       runtime_mode: 'local_direct_api'
     };

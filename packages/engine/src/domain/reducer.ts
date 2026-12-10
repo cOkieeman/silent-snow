@@ -2,6 +2,7 @@ import type { WorldEvent, WorldState } from "@xueluo/contracts/internal";
 import { reduceEnding } from "./ending.js";
 
 import { reduceCalendarEvent } from "./calendar.js";
+import { reduceMansionEvent } from "./mansion.js";
 
 export function openingState(): WorldState {
   return {
@@ -23,6 +24,9 @@ function clearStage(state: WorldState): WorldState {
 
 export function reduceEvent(state: WorldState, event: WorldEvent): WorldState {
   switch (event.type) {
+    case "mansion_front_entered": case "wall_opened": case "mansion_day_visit": case "mansion_private_talk": case "mansion_guards_returned":
+    case "mansion_gate_report": case "mansion_message": case "mansion_chase_started": case "mansion_chase_step":
+      return reduceMansionEvent(state, event);
     case "pianpian_health_observed": case "pianpian_left_estate": case "pianpian_departed": case "zhiyou_died":
     case "duoduo_outcome_known": case "ending_opportunity": case "reconciliation_spoken": case "fate_resolved":
     case "ending_announced": case "ending_phase_changed": {

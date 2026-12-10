@@ -23,20 +23,21 @@ function context(fixture: keyof typeof internalFixtures): StoryContext {
     state_version: 0, session_revision: 0, state: f.initial_state, command: f.commands[0]!, history: [] };
 }
 
-describe("v23.4 author materials", () => {
-  it("verifies all 10 expanded files byte-for-byte", async () => {
+describe("v24.1 author materials", () => {
+  it("verifies the ten runtime source files byte-for-byte", async () => {
     const index = createStoryIndex({ readText, readBytes: p => readFile(resolve(root, p)) });
     expect(await index.verifySourceFiles()).toEqual(sourceInventory.map(s => ({ path: s.path, matches: true })));
     expect(createHash("sha256").update(JSON.stringify(sourceInventory.map(s => [s.path, s.size, s.sha256]))).digest("hex"))
-      .toBe("30d5a64e1b89dbc5bab88bd7f1d98417af8b86955a508e9f91fa121a1060f28b");
+      .toBe("3893611f5afe058b70b772e7ee2bcee0c675478c70e246ea09cff0d7c356346f");
   });
-  it.each(["v20.0", "v22.0", "v22.8", "v23.3"] as const)("matches the legacy %s fingerprint", async version => {
+  it.each(["v19.0", "v20.0", "v22.0", "v22.8", "v23.3", "v23.4"] as const)("matches the legacy %s fingerprint", async version => {
     const release = resolve(`哀鸿·雪落无声_${version}`);
     const inventory = await Promise.all(sourceInventory.map(async source => {
-      const bytes = await readFile(resolve(release, source.path));
+      const path = version === "v19.0" && source.path === charactersPath ? "01_人物与CG.md" : source.path;
+      const bytes = await readFile(resolve(release, path));
       const digest = createHash("sha256").update(bytes).digest("hex");
-      if (source.path !== manualPath && source.path !== charactersPath) expect(digest).toBe(source.sha256);
-      return [source.path, bytes.length, digest];
+      if (source.path.startsWith("CG/") || (source.path === originalPath && version !== "v19.0")) expect(digest).toBe(source.sha256);
+      return [path, bytes.length, digest];
     }));
     expect(createHash("sha256").update(JSON.stringify(inventory)).digest("hex")).toBe(legacyStoryReleases[version]);
   });
@@ -51,8 +52,14 @@ describe("v23.4 author materials", () => {
     expect((await index.section(manualPath, "temple-night")).title).toBe("留观期间的出入与晨检");
     expect((await index.section(manualPath, "fan-12")).title).toBe("5.3b 二月十二 她亲自来取扇");
     expect((await index.section(manualPath, "npc-evidence")).title).toBe("轮到谁开口，就从谁的见闻接笔。");
-    expect((await index.section(manualPath, "theatre-14")).text).toContain("戏院唱京剧《荆轲刺秦王》");
-    expect((await index.section(manualPath, "gate-visits")).text).toContain("当天稍晚，春杏去他说的地方");
+    expect((await index.section(manualPath, "theatre-14")).text).toContain("什刹海西胡同的鸣玉园唱京剧《荆轲刺秦王》");
+    expect((await index.section(manualPath, "gate-visits")).text).toContain("春杏就在当天下午走这一趟");
+    for (const [anchor, text] of [
+      ["palace-house", "跨进前院才给前院的图"], ["palace-visit", "同档第二次普通白日来访，给他另一景"],
+      ["palace-prince", "海成站在多铎所在的房门口"], ["palace-chase", "三关全部过才脱身"],
+      ["5.3a 二月十一 那一眼", "梦醒只到他睁眼"], ["顾福愿意帮到哪儿", "顾福"], ["水关与城门人情", "旧水关"],
+    ] as const) expect((await index.section(manualPath, anchor)).text).toContain(text);
+    expect((await index.section(charactersPath, "lin")).text).toContain("当年他替清兵带过路");
     expect((await index.section(manualPath, "banquet-15")).text).toContain("曲终、将散与回府");
     expect((await index.section(manualPath, "dance-15")).title).toBe("登台与献舞");
   });
@@ -175,7 +182,8 @@ describe("v23.4 author materials", () => {
   });
   it("retains section references and retrieves neighboring entries including a chunk boundary", async () => {
     const index = createStoryIndex({ readText });
-    expect(await index.section(manualPath,"第三段 偷听教学")).toMatchObject({ line: 909, title: "第三段 偷听教学" });
+    const tutorial = await index.section(manualPath,"第三段 偷听教学");
+    expect((await readText(manualPath)).split(/\r?\n/)[tutorial.line - 1]).toBe("### 第三段 偷听教学");
     const entries = await index.originalEntry(1200);
     expect(entries.map(r => [r.id,r.chunk])).toEqual([[1199,"chunk-001"],[1200,"chunk-001"],[1201,"chunk-002"]]);
     expect(entries[1]!.text).not.toContain('<a id=');
@@ -400,6 +408,32 @@ describe("v23.4 author materials", () => {
     expect(ordered.writer.system === first.writer.system && ordinary.writer.system === first.writer.system).toBe(true);
     expect(ordered.extractor.context.calendar).toMatchObject({ established: { inquiry_order_received: at } });
   });
+  it("uses this branch's threshold, visits, wall and message state only in the GM prompt", async () => {
+    const index = createStoryIndex({ readText });
+    const ctx = context("S02");
+    const at = storyMoment(2, 12, 14);
+    ctx.command = { ...ctx.command, command_type: "player_action", payload: { text: "我抬头打量门房。" } };
+    ctx.state = { ...ctx.state, location: "prince_residence_doorway",
+      scene: { ...ctx.state.scene, location_label: "主府门边" },
+      calendar: { ...calendarFor(ctx.state), clock: at, wall: { site: "main_residence", discovered_at: at, discovered_place: "west_wall_south" } },
+      mansion: { doorway_side: "inside", day_visits: [{ at, scene: "dance" }], gate_reports: [{ at, participant: "zhiyou", word: "求见", address: "东巷" }],
+        messages: [{ at, report_index: 0, outcome: "entrusted", word: "本分支尚未送到的口信" }] } };
+    let result = await buildStoryContext(index, ctx);
+    const record = JSON.parse(result.writer.user).主持用王府记录;
+    expect(record.当前兽视).toContain("海成呈黑熊");
+    expect(record.裂缝).toEqual(ctx.state.calendar!.wall);
+    expect(record.来访与传话).toEqual(ctx.state.mansion);
+    for (const key of ["mansion_side", "wall_opened", "mansion_private_talk", "mansion_chase_step", "mansion_message"]) {
+      expect(result.extractor.system).toContain(key);
+    }
+    ctx.state.mansion!.doorway_side = "outside";
+    result = await buildStoryContext(index, ctx);
+    expect(JSON.parse(result.writer.user).主持用王府记录.当前兽视).toContain("人形如常");
+    ctx.command = { ...ctx.command, command_type: "ooc_question", payload: { text: "此刻我看得见什么？" } };
+    result = await buildStoryContext(index, ctx);
+    expect(result.writer.user + result.writer.system + JSON.stringify(result.extractor)).not.toMatch(/本分支尚未送到的口信|west_wall_south|palace-chase|王府图\/主持用/u);
+    expect(result.trace.sources).toEqual([]);
+  });
   it("injects only the global and current stage sections at the user tail", async () => {
     const stages = [
       "W01_FIRST_NIGHT", "W02_POX_TEMPLE_DAY11", "W03_POX_TEMPLE_DAY12_TALK", "W04_HUODE_OLD_LIN",
@@ -465,6 +499,9 @@ describe("v23.4 author materials", () => {
       label: `${supplementRulesPath}（全局）`, role: "user", text: expect.stringContaining("**这回是谁在听。**"),
     });
     expect(segment!.text).not.toContain("## [global]");
+    for (const instruction of ["自己起身走动才听到窸窣", "顾福的家书", "旧水关", "当天午后春杏到他亲留的去处", "鸣玉园就在什刹海西胡同"]) {
+      expect(segment!.text).toContain(instruction);
+    }
     expect(JSON.parse(writer.user).编剧补充规则).toBe(segment!.text);
   });
 
@@ -488,7 +525,7 @@ describe("v23.4 author materials", () => {
 
   it.each([
     ["wb_1645_final_farewell", "藏身处"],
-    ["wb_lingyin_pavilion", "琵琶"],
+    ["wb_lingyin_pavilion", "弹琴"],
     ["r2_07_exact_example", "因为你就是你呀，翩翩。你本来就值得被爱。"],
   ])("retrieves official worldbook entry %s in response to its keyword", async (id, text) => {
     const index = createStoryIndex({ readText });

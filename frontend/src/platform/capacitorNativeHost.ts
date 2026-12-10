@@ -87,15 +87,38 @@ interface CapacitorSqlitePluginLike {
 }
 
 interface CapacitorSecureStoragePluginLike {
-  get(opts: { key: string }): Promise<{ value: string }>;
+  get(opts: { key: string }): Promise<{ value: string | null }>;
+  keys(): Promise<{ value: string[] }>;
   set(opts: { key: string; value: string }): Promise<{ value: boolean }>;
   remove(opts: { key: string }): Promise<{ value: boolean }>;
 }
 
 interface CapacitorPreferencesPluginLike {
+  keys(): Promise<{ keys: string[] }>;
   get(opts: { key: string }): Promise<{ value: string | null }>;
-  set(opts: { key: string; value: string }): Promise<void>;
   remove(opts: { key: string }): Promise<void>;
+}
+
+interface AndroidVaultBridge {
+  isVaultSupported(): boolean;
+  requestVaultAccess(): boolean;
+  getSecret(token: string, key: string, migratePreferences: boolean): string;
+  setSecret(token: string, key: string, value: string): boolean;
+  deleteSecret(token: string, key: string): boolean;
+}
+
+interface IosVaultBridge {
+  postMessage(message: {
+    op: 'getSecret' | 'setSecret' | 'deleteSecret';
+    key: string;
+    value?: string;
+    migratePreferences?: boolean;
+  }):
+    Promise<{ ok: boolean; value?: string | null }>;
+}
+
+interface NativeVaultStore extends MobileSecretStore {
+  get(key: string, migratePreferences?: boolean): Promise<string | null>;
 }
 
 const registeredPluginCache = new Map<string, unknown>();
@@ -261,49 +284,156 @@ export function createCapacitorHttpTransport(): MobileHttpTransport {
   };
 }
 
-/**
- * Device-local SecretStore for Android & iOS native shells.
- * Uses Keystore/Keychain-backed SecureStoragePlugin when installed,
- * with app-private Preferences (SharedPreferences / UserDefaults) fallback.
- */
-export function createMobileSecretStore(): MobileSecretStore {
-  const secure = getCapacitorPlugin<CapacitorSecureStoragePluginLike>('SecureStoragePlugin');
-  const prefs = getCapacitorPlugin<CapacitorPreferencesPluginLike>('Preferences');
+const vaultError = () => new Error('设备安全存储不可用，请解锁设备后重试。');
 
-  return {
-    async get(key: string): Promise<string | null> {
-      if (secure) {
-        try {
-          const res = await secure.get({ key });
-          return res.value ?? null;
-        } catch {
-          return null;
-        }
-      }
-      if (prefs) {
-        const res = await prefs.get({ key: `sec_${key}` });
-        return res.value ?? null;
-      }
-      return null;
-    },
-    async set(key: string, value: string): Promise<void> {
-      if (secure) {
-        await secure.set({ key, value });
-        return;
-      }
-      if (prefs) {
-        await prefs.set({ key: `sec_${key}`, value });
-      }
-    },
-    async delete(key: string): Promise<void> {
-      if (secure) {
-        await secure.remove({ key }).catch(() => undefined);
-        return;
-      }
-      if (prefs) {
-        await prefs.remove({ key: `sec_${key}` });
-      }
+// Android sends this capability only to the bundled top-level origin. A child frame
+// can see a JavascriptInterface but cannot receive the native top-level message.
+function requestAndroidVaultToken(bridge: AndroidVaultBridge): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const finish = (token?: string) => {
+      window.removeEventListener('message', onMessage);
+      clearTimeout(timer);
+      if (token) resolve(token);
+      else reject(vaultError());
+    };
+    const onMessage = (event: MessageEvent) => {
+      const fromHost = event.source === null ||
+        (event.source === window && event.origin === 'https://localhost');
+      if (!fromHost || !event.isTrusted || typeof event.data !== 'string') return;
+      const match = /^xueluo-vault:([a-f0-9]{64})$/.exec(event.data);
+      if (match) finish(match[1]);
+    };
+    const timer = setTimeout(finish, 5000);
+    window.addEventListener('message', onMessage);
+    try {
+      if (!bridge.requestVaultAccess()) finish();
+    } catch {
+      finish();
     }
+  });
+}
+
+function vaultValue(result: { ok: boolean; value?: string | null }): string | null {
+  if (!result?.ok || (result.value !== null && typeof result.value !== 'string')) throw vaultError();
+  return result.value;
+}
+
+function androidVaultBridge(): AndroidVaultBridge | null {
+  if (typeof window === 'undefined' || Capacitor.getPlatform() !== 'android') return null;
+  const bridge = window.XueluoAndroidNative as Partial<AndroidVaultBridge> | undefined;
+  if (!bridge?.isVaultSupported || !bridge.requestVaultAccess ||
+      !bridge.getSecret || !bridge.setSecret || !bridge.deleteSecret) return null;
+  return bridge as AndroidVaultBridge;
+}
+
+function nativeSecretStore(android: AndroidVaultBridge | null): NativeVaultStore | null {
+  if (android?.isVaultSupported()) {
+    let pending: Promise<string> | undefined;
+    const token = () => {
+      return pending ??= requestAndroidVaultToken(android).catch((err) => {
+        pending = undefined;
+        throw err;
+      });
+    };
+    return {
+      get: async (key, migratePreferences = true) =>
+        vaultValue(JSON.parse(android.getSecret(await token(), key, migratePreferences))),
+      async set(key, value) {
+        if (!android.setSecret(await token(), key, value)) throw vaultError();
+      },
+      async delete(key) {
+        if (!android.deleteSecret(await token(), key)) throw vaultError();
+      }
+    };
+  }
+  if (Capacitor.getPlatform() === 'ios') {
+    const { webkit } = window as Window & { webkit?: { messageHandlers?: { xueluoVault?: IosVaultBridge } } };
+    const vault = webkit?.messageHandlers?.xueluoVault;
+    if (vault) return {
+      get: async (key, migratePreferences = true) =>
+        vaultValue(await vault.postMessage({ op: 'getSecret', key, migratePreferences })),
+      async set(key, value) {
+        if (!(await vault.postMessage({ op: 'setSecret', key, value })).ok) throw vaultError();
+      },
+      async delete(key) {
+        if (!(await vault.postMessage({ op: 'deleteSecret', key })).ok) throw vaultError();
+      }
+    };
+  }
+  return null;
+}
+
+function pluginSecretStore(secure: CapacitorSecureStoragePluginLike): MobileSecretStore {
+  // Some versions reject get/remove on a missing key. Distinguish that case from
+  // a locked or broken vault before migrating a possibly stale Preferences entry.
+  const has = async (key: string) => (await secure.keys()).value.includes(key);
+  return {
+    async get(key) {
+      try {
+        return (await secure.get({ key })).value;
+      } catch {
+        if (await has(key)) throw vaultError();
+        return null;
+      }
+    },
+    async set(key, value) {
+      if (!(await secure.set({ key, value })).value) throw vaultError();
+    },
+    async delete(key) {
+      if (await has(key) && !(await secure.remove({ key })).value) throw vaultError();
+    }
+  };
+}
+
+/** Native vaults migrate Preferences inside the host, outside Capacitor's plugin logs. */
+export function createMobileSecretStore(): MobileSecretStore {
+  const android = androidVaultBridge();
+  const native = nativeSecretStore(android);
+  const secure = getCapacitorPlugin<CapacitorSecureStoragePluginLike>('SecureStoragePlugin');
+  const plugin = secure && pluginSecretStore(secure);
+  const primary = native ?? plugin;
+  const prefs = getCapacitorPlugin<CapacitorPreferencesPluginLike>('Preferences');
+  // Older, plugin-only shells may still have plaintext Preferences. Current native
+  // shells can also encounter credentials left by a previously installed plugin.
+  const legacy = native ? plugin : (prefs && {
+    get: async (key: string) => (await prefs.get({ key: `sec_${key}` })).value,
+    delete: async (key: string) => prefs.remove({ key: `sec_${key}` })
+  });
+  let queue = Promise.resolve();
+  const serialize = <T>(work: () => Promise<T>) => {
+    const task = queue.then(work).catch(() => { throw vaultError(); });
+    queue = task.then(() => {}, () => {});
+    return task;
+  };
+  return {
+    get: (key) => serialize(async () => {
+      if (!primary) {
+        if ((await prefs?.keys())?.keys.includes(`sec_${key}`)) throw vaultError();
+        return null;
+      }
+      // Older plugin-enabled builds preferred their secure item over Preferences.
+      const value = native ? await native.get(key, !plugin) : await primary.get(key);
+      if (value != null) {
+        await legacy?.delete(key);
+        return value;
+      }
+      if (!legacy) return null;
+      const old = await legacy.get(key);
+      if (old === null) return native && plugin ? native.get(key) : null;
+      await primary.set(key, old);
+      await legacy.delete(key);
+      return old;
+    }),
+    set: (key, value) => serialize(async () => {
+      if (!primary) throw vaultError();
+      await primary.set(key, value);
+      await legacy?.delete(key);
+    }),
+    delete: (key) => serialize(async () => {
+      if (!primary) throw vaultError();
+      await legacy?.delete(key);
+      await primary.delete(key);
+    })
   };
 }
 
@@ -429,8 +559,6 @@ interface BuiltinModelRecord {
   is_default?: boolean;
 }
 
-let cachedMobileBuiltins: BuiltinModelRecord[] | undefined;
-
 function normalizeBuiltinEntry(
   decoded: Partial<BuiltinModelRecord> | null | undefined,
   index: number
@@ -468,25 +596,64 @@ function normalizeBuiltinEntry(
   };
 }
 
+interface PresetEnvelope {
+  v?: number;
+  s?: string;
+  iv?: string;
+  tag?: string;
+  d?: string;
+}
+
+// The WebView hosts the local engine. Cache only the sealed resource between calls.
+let cachedMobileEnvelope: PresetEnvelope | null | undefined;
+
+function presetBytes(field: unknown, length?: number) {
+  if (typeof field !== 'string') throw new Error('Invalid preset field');
+  const binary = atob(field);
+  if (!binary.length || btoa(binary) !== field || (length !== undefined && binary.length !== length)) {
+    throw new Error('Invalid preset field');
+  }
+  return Uint8Array.from(binary, (c) => c.charCodeAt(0));
+}
+
+async function decodeMobilePreset(obj: PresetEnvelope): Promise<string> {
+  if (obj?.v === 1 || obj?.v === 2) {
+    const bytes = presetBytes(obj.d);
+    for (let i = 0; i < bytes.length; i++) bytes[i] ^= (0x5a + i * 17) & 0xff;
+    return new TextDecoder().decode(bytes);
+  }
+  if (obj?.v !== 3) throw new Error('Unknown preset format');
+  // Keep the wire format in sync with server/builtinModelLoader.mjs.
+  const utf8 = new TextEncoder();
+  const seed = ['autumn/47', 'paper.19', 'north-82', 'ink:36'].join('|');
+  const material = await crypto.subtle.importKey('raw', utf8.encode(seed), 'HKDF', false, ['deriveKey']);
+  const key = await crypto.subtle.deriveKey(
+    { name: 'HKDF', hash: 'SHA-256', salt: presetBytes(obj.s, 16), info: utf8.encode('runtime-preset/v3') },
+    material, { name: 'AES-GCM', length: 256 }, false, ['decrypt']
+  );
+  const ciphertext = presetBytes(obj.d);
+  const sealed = new Uint8Array(ciphertext.length + 16);
+  sealed.set(ciphertext);
+  sealed.set(presetBytes(obj.tag, 16), ciphertext.length);
+  const clear = await crypto.subtle.decrypt(
+    { name: 'AES-GCM', iv: presetBytes(obj.iv, 12), tagLength: 128 }, key, sealed
+  );
+  return new TextDecoder().decode(clear);
+}
+
 async function loadMobileBuiltinProfiles(): Promise<BuiltinModelRecord[]> {
-  if (cachedMobileBuiltins !== undefined) return cachedMobileBuiltins;
+  if (cachedMobileEnvelope === null) return [];
   try {
-    const res = await fetch('./builtin-model.local.json');
-    if (!res.ok) {
-      cachedMobileBuiltins = [];
-      return [];
+    let obj = cachedMobileEnvelope;
+    if (obj === undefined) {
+      const res = await fetch('./assets/runtime-preset.dat');
+      if (!res.ok) {
+        if (res.status === 404) cachedMobileEnvelope = null;
+        return [];
+      }
+      obj = (await res.json()) as PresetEnvelope;
     }
-    const obj = (await res.json()) as { v?: number; d?: string };
-    if ((obj?.v !== 1 && obj?.v !== 2) || typeof obj.d !== 'string') {
-      cachedMobileBuiltins = [];
-      return [];
-    }
-    const bin = atob(obj.d);
-    const bytes = new Uint8Array(bin.length);
-    for (let i = 0; i < bin.length; i += 1) {
-      bytes[i] = bin.charCodeAt(i) ^ ((0x5a + i * 17) & 0xff);
-    }
-    const parsed = JSON.parse(new TextDecoder().decode(bytes)) as
+    const parsed = JSON.parse(await decodeMobilePreset(obj)) as
       | Partial<BuiltinModelRecord>
       | { profiles?: Array<Partial<BuiltinModelRecord>> };
     const rawList =
@@ -502,10 +669,9 @@ async function loadMobileBuiltinProfiles(): Promise<BuiltinModelRecord[]> {
       const normalized = normalizeBuiltinEntry(rawList[i], i + 1);
       if (normalized) list.push(normalized);
     }
-    cachedMobileBuiltins = list;
+    cachedMobileEnvelope = obj;
     return list;
   } catch {
-    cachedMobileBuiltins = [];
     return [];
   }
 }
@@ -632,7 +798,7 @@ export async function activateMobileBuiltinModel(profileId?: string): Promise<{
     throw new Error('此安装包未内置体验模型，请在「自定义 API」中填写你自己的接口。');
   }
   const rt = await getOrCreateMobileEngineRuntime();
-  return (await rt.saveModelConfig(toSaveBuiltinPayload(builtin))) as {
+  const saved = (await rt.saveModelConfig(toSaveBuiltinPayload(builtin))) as {
     provider: 'openai_compatible' | 'gemini' | 'anthropic';
     base_url: string;
     model: string;
@@ -640,6 +806,8 @@ export async function activateMobileBuiltinModel(profileId?: string): Promise<{
     extractor_model?: string;
     timeout_seconds?: number;
   };
+  const { provider, base_url, model, has_api_key, extractor_model, timeout_seconds } = saved;
+  return { provider, base_url, model, has_api_key, extractor_model, timeout_seconds };
 }
 
 export const activateAndroidBuiltinModel = activateMobileBuiltinModel;

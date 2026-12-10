@@ -20,6 +20,14 @@ import { ensureFateChoice, handleFateRoll } from "./fate.js";
 
 type Dispatch = { turn: TurnRow | null; scheduled?: string; cancelled?: string };
 
+async function replayOperation(tx: StoryTransaction, cid: string, previous: OperationRow) {
+  const { result } = previous;
+  if (!result.ok || result.status !== "accepted" || !result.turn_id) return { result, scheduled: undefined };
+  const job = await tx.get<JobRow>("jobs", cid, result.turn_id);
+  const queued = job?.status === "queued" && job.anchor_session === result.snapshot.session_revision;
+  return { result, scheduled: queued ? job.turn_id : undefined };
+}
+
 export async function submit(repo: SqliteRepository, jobs: JobRunner, cid: string, input: PlayerCommand): Promise<CommandResult> {
   const parsed = PlayerCommandSchema.safeParse(input);
   if (!parsed.success || parsed.data.campaign_id !== cid) return { ok: false, error: failure("INVALID_INPUT") };
@@ -27,15 +35,14 @@ export async function submit(repo: SqliteRepository, jobs: JobRunner, cid: strin
   const { campaign_id, ...scoped } = command;
   try {
     const fingerprint = await sha256(canonicalJson(scoped));
-    const { result, scheduled, cancelled } = await repo.transaction(async (tx) => {
+    let cancelCommitted: (() => void) | undefined;
+    const { result, scheduled } = await repo.transaction(async (tx) => {
       const campaign = await loadCampaign(tx, cid);
       const branch = await loadBranch(tx, cid, campaign.active_branch_id);
       const previous = await tx.get<OperationRow>("operations", cid, command.operation_id);
       if (previous) {
         if (previous.fingerprint !== fingerprint) throw new GameRuntimeError(failure("IDEMPOTENCY_PAYLOAD_MISMATCH", campaign, branch));
-        const promisedTurn = previous.result.ok ? previous.result.turn_id : null;
-        const job = promisedTurn ? await tx.get<JobRow>("jobs", cid, promisedTurn) : null;
-        return { result: previous.result, scheduled: job?.status === "queued" ? job.turn_id : undefined, cancelled: undefined };
+        return replayOperation(tx, cid, previous);
       }
       const reject = (code: Parameters<typeof failure>[0]): never => { throw new GameRuntimeError(failure(code, campaign, branch)); };
       if (command.branch_id !== branch.branch_id) reject("STATE_CONFLICT");
@@ -51,10 +58,20 @@ export async function submit(repo: SqliteRepository, jobs: JobRunner, cid: strin
         status: dispatched.scheduled ? "accepted" : "completed", snapshot: await snapshot(tx, campaign, active),
       };
       await tx.put<OperationRow>("operations", cid, command.operation_id, { campaign_id: cid, operation_id: command.operation_id, fingerprint, result });
-      return { result, scheduled: dispatched.scheduled, cancelled: dispatched.cancelled };
+      if (dispatched.cancelled) cancelCommitted = jobs.cancellationFor(cid, dispatched.cancelled);
+      return { result, scheduled: dispatched.scheduled };
+    }).catch(async (error: unknown) => {
+      if (error instanceof GameRuntimeError) throw error;
+      // A bridge can lose the transaction acknowledgement after SQLite has committed.
+      // Reconcile against the receipt before notifying the client or starting a worker.
+      return repo.transaction(async tx => {
+        const receipt = await tx.get<OperationRow>("operations", cid, command.operation_id);
+        if (!receipt || receipt.fingerprint !== fingerprint) throw error;
+        return replayOperation(tx, cid, receipt);
+      });
     });
-    if (cancelled) jobs.cancel(cid, cancelled);
-    if (scheduled) jobs.schedule(cid, scheduled);
+    cancelCommitted?.();
+    if (scheduled && result.ok) jobs.schedule(cid, scheduled, result.snapshot.session_revision);
     jobs.wake(cid);
     return result;
   } catch (error) {

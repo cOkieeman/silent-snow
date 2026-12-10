@@ -1,5 +1,6 @@
 import { canShowSuggestedAction } from "../domain/narrative.js";
 import { currentScene } from "../domain/calendar.js";
+import { unlockedPlayerMaps } from "../domain/player-maps.js";
 import { PendingDecisionSchema, PlayerSnapshotSchema, TurnDetailSchema, RuntimeErrorSchema } from "@xueluo/contracts";
 import type { CommandType, PendingDecision, RuntimeErrorDto, PlayerSnapshot, TurnDetail } from "@xueluo/contracts";
 import type { WorldState } from "@xueluo/contracts/internal";
@@ -152,7 +153,8 @@ export async function snapshot(tx: StoryTransaction, campaign: CampaignRow, bran
     allowed_commands: allowed(branch, turn, decision), latest_blocks: preview?.blocks ?? (latest ? displayBlocks(branch,latest) : []),
     ...(branch.state.ending?.outcome && branch.state.ending.phase !== "playing"
       ? { ending: { outcome: branch.state.ending.outcome, phase: branch.state.ending.phase } } : {}),
-    stage, seen_cg_asset_ids: [...seen], cues: branch.pending_turn_id ? [] : cues, event_cursor: eventCursor,
+    stage, seen_cg_asset_ids: [...seen], unlocked_map_asset_ids: unlockedPlayerMaps(branch.state),
+    cues: branch.pending_turn_id ? [] : cues, event_cursor: eventCursor,
   });
 }
 

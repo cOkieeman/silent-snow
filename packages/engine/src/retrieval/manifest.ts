@@ -1,5 +1,5 @@
-// Paths are relative to the read-only v23.4 source root supplied by the platform.
-export const storyVersion = "v23.4" as const;
+// Paths are relative to the read-only source root supplied by the platform.
+export { STORY_VERSION as storyVersion } from "@xueluo/contracts/public";
 export const manualPath = "00_开团与主持手册.md";
 export const charactersPath = "01_人物.md";
 export const originalPath = "02_原作文本.md";
@@ -11,11 +11,12 @@ export const legacyStoryReleases = {
   "v22.0": "c16b174aa72b33f59a8adeaebc2ded6f91092b5453e6403a402257bb2536c93e",
   "v22.8": "075dd581536f7d669858d469f2818b00253127bd72401a817510ee92800180ba",
   "v23.3": "30d5a64e1b89dbc5bab88bd7f1d98417af8b86955a508e9f91fa121a1060f28b",
+  "v23.4": "30d5a64e1b89dbc5bab88bd7f1d98417af8b86955a508e9f91fa121a1060f28b",
 } as const;
 
 export const sourceInventory = [
-  { path: manualPath, size: 202996, sha256: "f9954351c329b6f2abb3111c21520070b345e58d56cc9acf121f760b6c5aebb3" },
-  { path: charactersPath, size: 112595, sha256: "297d25172ae2a408f5c00412e9c4feabc92ce5d1ce0566e7eb4be284a54c5887" },
+  { path: manualPath, size: 214586, sha256: "989c65828bd9e23589261c3d2ab9171b3279bb72135baa6ea7fc23518f0d3a85" },
+  { path: charactersPath, size: 112785, sha256: "228ce25989354c12863a97500967b166366aec37a6840a1c437fa35a9a6ed685" },
   { path: originalPath, size: 7146449, sha256: "e14915d0e263ce80f50800ffbe81dd2e97daac95ba79760be9bcef5cb20b58e2" },
   { path: "CG/01.png", size: 2843206, sha256: "e482b8b2ced8ae3b9e44e53aac860ca62d2fd893b38d127d88f8b8b62c935c7d" },
   { path: "CG/02.png", size: 2824588, sha256: "b28c1b2616ffa667afd0d068b2082f90c5648eb51d5f170104f842d0eb66cfd3" },
@@ -32,6 +33,16 @@ export const ruleSources = {
   gateTutorial: { path: manualPath, title: "第三段 偷听教学", kind: "author_rule" },
   ordinaryRoll: { path: manualPath, title: "2.2 一颗骰子，两种结果", kind: "author_rule" },
   templeInspection: { path: manualPath, anchor: "temple-night", kind: "author_rule" },
+  wakingOnDay11: { path: manualPath, title: "5.3a 二月十一 那一眼", kind: "author_rule" },
+  gufuHelp: { path: manualPath, title: "顾福愿意帮到哪儿", kind: "author_rule" },
+  oldWaterGate: { path: manualPath, title: "水关与城门人情", kind: "author_rule" },
+  mansionGateVisits: { path: manualPath, anchor: "gate-visits", kind: "author_rule" },
+  mansionCourts: { path: manualPath, anchor: "palace-house", kind: "author_rule" },
+  mansionPianpianVisit: { path: manualPath, anchor: "palace-visit", kind: "author_rule" },
+  mansionPrinceVisit: { path: manualPath, anchor: "palace-prince", kind: "author_rule" },
+  mansionChases: { path: manualPath, anchor: "palace-chase", kind: "author_rule" },
+  mingyuTheater: { path: manualPath, anchor: "theatre-14", kind: "author_rule" },
+  laolintou: { path: charactersPath, anchor: "lin", kind: "character_guidance" },
   day12Fan: { path: manualPath, anchor: "fan-12", kind: "author_rule" },
   npcEvidence: { path: manualPath, anchor: "npc-evidence", kind: "author_rule" },
   reflection: { path: charactersPath, anchor: "reflection", kind: "character_guidance" },

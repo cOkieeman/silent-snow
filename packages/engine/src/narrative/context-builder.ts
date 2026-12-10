@@ -162,7 +162,7 @@ export async function buildStoryContext(index: StoryIndex, input: StoryContext, 
   const openingGate = state.location === "yongding_gate" && ctx.command.command_type === "player_action" &&
     calendar.clock.date.month === 2 && calendar.clock.date.day === 10 && !calendar.first_entry &&
     Object.keys(calendar.established).length === 0 && !state.ending;
-  const localCalendar = openingGate ? {
+  const localCalendar = openingGate || ooc ? {
     clock: calendar.clock,
     scene_locations: calendar.scene_locations,
   } : { ...calendar, inquiry: calendar.inquiry?.basis.kind ?? null };

@@ -10,9 +10,31 @@ const repoRoot = path.resolve(__dirname, '..');
 const frontendPkg = JSON.parse(fs.readFileSync(path.join(__dirname, 'package.json'), 'utf8')) as {
   version?: string;
 };
+const privateAssetNames = ['runtime-preset.bin', 'runtime-preset.dat', 'builtin-model.local.json'];
 
 export default defineConfig({
-  plugins: [react(), localEngineHostPlugin(repoRoot)],
+  plugins: [react(), localEngineHostPlugin(repoRoot), {
+    name: 'private-native-preview-assets',
+    configurePreviewServer(server) {
+      // vite preview serves dist directly and does not use the dev server's fs.deny.
+      server.middlewares.use((req, res, next) => {
+        let pathname: string;
+        try {
+          pathname = decodeURIComponent(new URL(req.url ?? '/', 'http://localhost').pathname);
+        } catch {
+          res.statusCode = 400;
+          res.end();
+          return;
+        }
+        if (privateAssetNames.includes(path.basename(pathname).toLowerCase().replace(/[ .]+$/, ''))) {
+          res.statusCode = 403;
+          res.end();
+          return;
+        }
+        next();
+      });
+    }
+  }],
   base: './',
   define: {
     __APP_VERSION__: JSON.stringify(frontendPkg.version || '0.2.1')
@@ -44,7 +66,12 @@ export default defineConfig({
     port: 5173,
     host: true,
     fs: {
-      allow: [__dirname, path.join(repoRoot, 'packages'), path.join(repoRoot, 'node_modules')]
+      allow: [__dirname, path.join(repoRoot, 'packages'), path.join(repoRoot, 'node_modules')],
+      // Setting deny replaces Vite 6's defaults. Keep them alongside app-private files.
+      deny: [
+        '.env', '.env.*', '*.{crt,pem}', '**/.git/**',
+        ...privateAssetNames, 'secrets*.json', '**/.android-release/**', '*.{jks,keystore}', 'keystore.properties'
+      ]
     }
   },
   build: {

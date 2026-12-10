@@ -1,3 +1,4 @@
+import { createCipheriv, createDecipheriv, hkdfSync, randomBytes } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 
@@ -81,7 +82,7 @@ function normalizeEntry(raw, fallbackIndex = 1) {
   };
 }
 
-function xorMask(bytes) {
+function decodeLegacyMask(bytes) {
   const out = Buffer.alloc(bytes.length);
   for (let i = 0; i < bytes.length; i += 1) {
     out[i] = bytes[i] ^ ((0x5a + (i * 17)) & 0xff);
@@ -89,27 +90,60 @@ function xorMask(bytes) {
   return out;
 }
 
-export function encodeBuiltinPayload(entry) {
-  const bytes = Buffer.from(JSON.stringify(entry), 'utf8');
-  return {
-    v: 1,
-    d: xorMask(bytes).toString('base64')
-  };
+// Shared offline envelope with the Web Crypto reader in capacitorNativeHost.ts.
+// The seed travels with the client. Each artifact gets its own salt and IV.
+function derivePresetKey(salt) {
+  const seed = ['autumn/47', 'paper.19', 'north-82', 'ink:36'].join('|');
+  return hkdfSync('sha256', Buffer.from(seed, 'utf8'), salt, 'runtime-preset/v3', 32);
 }
 
 export function encodeBuiltinProfilesPayload(profiles) {
   const list = Array.isArray(profiles) ? profiles : profiles ? [profiles] : [];
-  const bytes = Buffer.from(JSON.stringify({ profiles: list }), 'utf8');
+  const salt = randomBytes(16);
+  const iv = randomBytes(12);
+  const cipher = createCipheriv('aes-256-gcm', derivePresetKey(salt), iv);
+  const ciphertext = Buffer.concat([
+    cipher.update(JSON.stringify({ profiles: list }), 'utf8'),
+    cipher.final()
+  ]);
   return {
-    v: 2,
-    d: xorMask(bytes).toString('base64')
+    v: 3,
+    s: salt.toString('base64'),
+    iv: iv.toString('base64'),
+    d: ciphertext.toString('base64'),
+    tag: cipher.getAuthTag().toString('base64')
   };
 }
 
+export function encodeBuiltinPayload(entry) {
+  return encodeBuiltinProfilesPayload(entry);
+}
+
+function readPresetBytes(encoded, length) {
+  if (typeof encoded !== 'string') throw new Error('Invalid preset field');
+  const bytes = Buffer.from(encoded, 'base64');
+  if (!bytes.length || bytes.toString('base64') !== encoded || (length && bytes.length !== length)) {
+    throw new Error('Invalid preset field');
+  }
+  return bytes;
+}
+
+function decryptPreset(obj) {
+  const salt = readPresetBytes(obj.s, 16);
+  const iv = readPresetBytes(obj.iv, 12);
+  const tag = readPresetBytes(obj.tag, 16);
+  const ciphertext = readPresetBytes(obj.d);
+  const decipher = createDecipheriv('aes-256-gcm', derivePresetKey(salt), iv, { authTagLength: 16 });
+  decipher.setAuthTag(tag);
+  return Buffer.concat([decipher.update(ciphertext), decipher.final()]).toString('utf8');
+}
+
 export function decodeBuiltinProfilesPayload(obj) {
-  if (!obj || typeof obj.d !== 'string' || (obj.v !== 1 && obj.v !== 2)) return [];
+  if (!obj || typeof obj.d !== 'string' || ![1, 2, 3].includes(obj.v)) return [];
   try {
-    const plain = xorMask(Buffer.from(obj.d, 'base64')).toString('utf8');
+    const plain = obj.v === 3
+      ? decryptPreset(obj)
+      : decodeLegacyMask(Buffer.from(obj.d, 'base64')).toString('utf8');
     const parsed = JSON.parse(plain);
     if (obj.v === 1) {
       const single = normalizeEntry(parsed, 1);
@@ -242,8 +276,8 @@ export function loadBuiltinProfiles(frontendRoot) {
   const devProfiles = loadBuiltinProfilesFromEnvFile(path.join(frontendRoot, '.env.builtin.local'));
   if (devProfiles.length > 0) return devProfiles;
 
-  // 2. Fall back to packaged `electron/builtin-model.local.json`
-  const stagedPath = path.join(frontendRoot, 'electron', 'builtin-model.local.json');
+  // 2. Packaged desktop asset, outside the renderer's static directory.
+  const stagedPath = path.join(frontendRoot, 'dist-electron', 'runtime-preset.bin');
   if (!fs.existsSync(stagedPath)) return [];
   try {
     const parsed = JSON.parse(fs.readFileSync(stagedPath, 'utf8'));

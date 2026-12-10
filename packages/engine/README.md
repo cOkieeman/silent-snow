@@ -1,6 +1,6 @@
 # 《哀鸿·雪落无声》本地引擎 0.2.0
 
-故事基线为 v23.4。SQLite 迁移 009 支持从 v23.3 升级，完整迁移链支持 v19.0、v20.0、v22.0、v22.8 和 v23.3 的 SQLite 存档与加密存档包，保留已经提交的正文、日期、事件和结算结果。运行时在宿主内直接调用，SQLite 持久化存档，配好模型后由宿主的 HTTP 驱动直连供应商。工作区的入口是 `@xueluo/engine` 和 `@xueluo/contracts`。
+故事基线为 v24.1。SQLite 迁移 010 支持从 v23.4 升级，完整迁移链支持 v19.0、v20.0、v22.0、v22.8、v23.3 和 v23.4 的 SQLite 存档与加密存档包，保留已经提交的正文、日期、事件和结算结果。运行时在宿主内直接调用，SQLite 持久化存档，配好模型后由宿主的 HTTP 驱动直连供应商。工作区的入口是 `@xueluo/engine` 和 `@xueluo/contracts`。
 
 ## 宿主接入
 
@@ -23,7 +23,7 @@ const unsubscribe = game.subscribeEvents(state.campaign_id, state.event_cursor, 
 - **HTTP** 由宿主实现超时、取消和响应读取。提供商使用非流式完整响应，回合进度（含可选瞬时阶段事件 `StreamEvent.stage`: `"writing" | "extracting" | "repairing"`）通过本地事件订阅推送。Android 使用原生 HTTP 驱动时，确保供应商响应能映射到 `status`、`headers` 和 `text`。
 - **模型配置** 通过 `saveModelConfig` 保存。只填主模型时，执笔与解析都走主模型。只增填 `extractor_model` 时，解析沿用主站地址和密钥。跨站解析可设置 `extractor_base_url`、`extractor_provider` 和 `extractor_api_key`。连接测试 `testModelConnection()` 先测主模型，显式配置了解析地址和模型名时再测解析模型。MiniMax-M4 在官方 Anthropic 接口的连接测试使用低思考力度。
 - **安全存储** 由宿主实现 `SecretStore`。主模型与独立解析模型的密钥分槽保存，诊断同时对两者脱敏。只有协议与完整端点一致时，解析模型才可复用主密钥。使用设备绑定备份时，同一端口还保存设备备份密钥。宿主应提供 Web Crypto、`TextEncoder`、`TextDecoder`、`atob` 和 `btoa` 运行能力。
-- **原稿** 通过 `StorySourceLoader.readText(relativePath)` 从宿主私有只读内容区提供。宿主应将根目录指向 `哀鸿·雪落无声_v23.4/`。`verifySourceFiles()` 通过 `readBytes` 核对 00、01、02 和七张 CG。工作台可覆盖随附的 03 补充规则与 04 世界书，两者独立于十文件发布指纹。界面通过公共夹具和运行时的公开投影获取内容。
+- **原稿** 通过 `StorySourceLoader.readText(relativePath)` 从宿主私有只读内容区提供。宿主应将根目录指向 `哀鸿·雪落无声_v24.1/`。`verifySourceFiles()` 通过 `readBytes` 核对 00、01、02 和七张 CG。工作台可覆盖随附的 03 补充规则与 04 世界书，两者独立于十文件发布指纹。界面通过公共夹具和运行时的公开投影获取内容。
 - **回合** 用当前快照的分支与双版本发送命令。重试同一操作沿用原 `operation_id` 和原负载。提交成功后从本地事件唤醒查询，断开后用 `getPlayerState`、`getTurn` 和上次游标恢复。离开页面时调用订阅返回的清理函数。玩家选择自掷后，`choose_player_self_roll` 可保存待报点状态。
 - **本地文件** 完整存档包是 AES-GCM 密文、格式版本和 SHA-256 校验和。跨设备保存和恢复时，两端分别传入同一个 `{ passphrase }`，口令单独保管。省略口令使用设备安全存储。导入会创建新局。阅读位置通过 `saveReadingCursor` 保存，恢复时把设备 ID 传给 `getPlayerState`。CG 确认入屏后提交 `cue_id`。小说导出只取所选路线的公开正文。
 
@@ -39,7 +39,7 @@ const unsubscribe = game.subscribeEvents(state.campaign_id, state.event_cursor, 
 
 - `fast_forward` 仍接受 `{ minutes }`，也可传 `{ minutes, until }`。目标交给主持判断，`minutes` 是玩家授权上限。实际到达停点或遇到新决定时，以回合提交后的 `scene_meta` 与 `response_point` 为准。
 - `npc_question_pending` 可附 `asker_display_name`。有值时用于显示该问句的公开称呼。缺省时可用「回复」等通用文案。舞台可见性描述玩家与林翩翩的接触，提问者以待答字段为准。
-- 正戏每轮把 v23.4 的 `00_开团与主持手册.md` 和 `01_人物.md` 全文放在 Writer 的系统前缀。官方随附、可由工作台覆盖的 `03_编剧补充规则.md` 取全局与当前节点，放在玩家输入前。`04_原文世界书.json` 的命中词条进入本轮考据摘录。00、01 和世界书按读到的原文内容更新索引。场外问答按问题检索所需资料。
+- 正戏每轮把 v24.1 的 `00_开团与主持手册.md` 和 `01_人物.md` 全文放在 Writer 的系统前缀。官方随附、可由工作台覆盖的 `03_编剧补充规则.md` 取全局与当前节点，放在玩家输入前。`04_原文世界书.json` 的命中词条进入本轮考据摘录。00、01 和世界书按读到的原文内容更新索引。场外问答按问题检索所需资料。
 - 对话沿当前分支读取已采用的正文。正戏提示总预算为 180,000 字符，超出时先删较早对话，再减按需考据摘录。00、01、当前生效的 03 和本轮玩家输入完整保留。已落账的约定和人物记忆单独承接，私记仅供幕后使用。
 
 离城或登船后，如快照出现 `pending_fate`，用其中的 `turn_id` 与 `decision_id` 及快照双版本发送 `allowed_commands` 中的代掷或报点命令。普通判定继续使用 `pending_decision`。结团宣布后，快照提供可选的 `ending.outcome`（`BE`、`NE`、`HE`、`PE`、`UNNAMED`、`OTHER`）与 `ending.phase`。和解阶段按待答问题接收玩家输入，后日谈按可用命令继续，到 `finished` 收束。结局旁白与问句都在公开正文流中。

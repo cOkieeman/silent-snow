@@ -107,6 +107,21 @@ it("keeps a localized private speaker tag anonymous when the voice has not been 
   expect(run.prompts).toHaveLength(2);
 });
 
+it("repairs a missed first sight at the main wall and unlocks only the perimeter map", async () => {
+  const seed: WorldState = { ...internalFixtures.S01.initial_state, intro_pending: false, gate_queue: false,
+    location: "courtyard_outer_wall", scene: { ...internalFixtures.S01.initial_state.scene, location_label: "主府西侧外墙南段" } };
+  const draft = { blocks: [{ kind: "narration", text: "墙上有一道细裂缝，缝边的砖已经松得歪了。砖若倒下，留下的洞恰够一人通过。" }] };
+  const result = { events: [], response_point: { type: "free_action" } };
+  const runner = await open([draft, result, { ...result, events: [{ type: "wall_discovered", place: "west_wall_south" }] }], seed);
+  const turn = await runner.terminal(await runner.start("我沿着外墙绕一圈看看。"));
+  expect(turn.phase).toBe("committed");
+  expect(runner.prompts).toHaveLength(3);
+  expect(runner.prompts[2]!.user).toContain("正文已写知宥当场看见了墙缝");
+  const snapshot = await runner.game.getPlayerState(runner.cid);
+  expect(snapshot.unlocked_map_asset_ids).toEqual(["map_mansion_perimeter"]);
+  expect(snapshot.latest_blocks.filter(block => block.kind === "narration").at(-1)!.text).toBe(draft.blocks[0]!.text);
+});
+
 it("retries a structurally invalid guard contact but accepts the extractor's rephrased question", async () => {
   const waiting = "守卫抬眼看着你等回话";
   const finalDraft: NarrativeProposal = {

@@ -11,6 +11,8 @@ import { fastForwardBudget, maxPlayerActionMinutes, narratesPlayerSleep, playerS
 import { checkFastForwardBoundary, narratedMinutes, writerWait } from "./fast-forward-boundary.js";
 import { approvesEndingEvent, normalizePendingReconciliation, ReconciliationProposalError } from "./ending-evidence.js";
 import { shouldRollFate } from "./ending.js";
+import { frontCourtyardArrival, insideMainMansion, InvalidMansionEvent, ordinaryDayVisitWindow } from "./mansion.js";
+import { assertMansionEvidence, assertObservedAppearance, observerDoorwaySide, pursuingLockedObstacle, sightedWall, wallActuallyOpened, wallOpeningEstablished, witnessedDayVisit } from "./mansion-evidence.js";
 
 import { illustrations } from "./scene-illustrations.js";
 import { summarizeZodIssues } from "../narrative/diagnostics.js";
@@ -40,12 +42,17 @@ const internalTerms = [
   "suggested_actions", "language_repairs", "latin_words", "npc_knowledge_options", "minutes_until_next_dawn",
   "source_refs", "event_choices", "fast_forward_limit_minutes", "departure_evidence", "reconciliation_spoken",
   "pianpian_expression", "context_mode", "est_total_tokens", "inspection_result",
+  "mansion_", "beast_vision", "doorway_side", "mansion_side", "front_courtyard_seen", "day_visits",
+  "current_visit", "private_talk", "current_talk_start", "gate_reports", "guards_returned_at", "report_index",
+  "wall_opened", "wall_discovered", "discovered_at", "discovered_place", "opened_at", "west_wall_south",
+  "separate_courtyard_wall", "主持用王府记录",
 ];
 export const pianpianName = /林翩翩|翩翩|林姑娘|林氏|林悔儿|pianpian/iu;
 const privateReflection = (note: string) => Array.from(note.replace(/[\p{P}\p{Z}\s]/gu, "")).length >= 5;
 const reservedPhrases = [
   "Reflection", "主持私记", "私用索引", "00_开团与主持手册.md", "01_人物.md", "02_原作文本.md",
   "03_编剧补充规则.md", "04_原文世界书.json",
+  "王府图/主持用", "王府图\\主持用", "豫王府平面图_主持全图", "豫王府平面图_按需显图",
 ];
 type PublicScope = "response_point" | "fact" | "decision";
 
@@ -268,11 +275,42 @@ export function approveNarrative(context: StoryContext, raw: unknown, warn?: (re
   let presentSince = getStoryMoment(state);
   let elapsed = 0;
   let reachedChoice = false;
-  for (const proposed of recordBeforeFarewell(proposal.events, state)) {
+  const narration = proposal.blocks.filter(block => block.kind === "narration").map(block => block.text).join("。");
+  const ordered = recordBeforeFarewell(proposal.events, state);
+  const autoChase = pursuingLockedObstacle(context) && !ordered.some(e => e.type === "mansion_chase_step");
+  const stages: WorldEvent[] = autoChase ? [
+    { type: "mansion_chase_step", via: "roll", success: decision!.succeeded! }, ...ordered,
+  ] : [...ordered];
+  function recordMissingDayVisit() {
+    if (command.command_type !== "player_action" || decision || !insideMainMansion(next) || !ordinaryDayVisitWindow(next) ||
+        next.mansion?.current_visit || (next.mansion?.day_visits?.length ?? 0) >= 2 ||
+        stages.some(event => event.type === "mansion_day_visit") || events.some(event => event.type === "mansion_day_visit")) return;
+    const scene = witnessedDayVisit(narration, command.payload.text, next);
+    if (!scene) return;
+    if (next.mansion?.day_visits?.some(v => v.scene === scene)) throw new InvalidProposal("A second ordinary visit must show the other scene");
+    const event = { type: "mansion_day_visit", scene } as const;
+    next = reduceEvent(next, event);
+    events.push(event);
+  }
+  const openingShown = wallActuallyOpened(narration) && (stages.some(e => e.type === "wall_discovered" || e.type === "wall_opened") ||
+    (!!state.calendar?.wall.discovered_at && !state.calendar.wall.opened_at && /墙(?:边|身|缝)|裂缝|松砖|墙砖/u.test(narration + state.scene.location_label)));
+  if (openingShown && (!playerAction || !wallOpeningEstablished(command.payload.text, narration))) {
+    throw new InvalidProposal("Opening the wall needs the player's choice and fallen bricks");
+  }
+  if (openingShown && state.calendar?.wall.discovered_at && !stages.some(e => e.type === "wall_opened")) {
+    // On a return visit the opening belongs at the wall, before leaving it. An arrival can precede it.
+    const wallStop = (label: string) => /墙|松砖/u.test(label);
+    const arrival = stages.findIndex(e => e.type === "scene_moved" && !!e.location_label && wallStop(e.location_label));
+    const leave = stages.findIndex((e, index) => e.type === "scene_moved" && index > arrival);
+    stages.splice(leave < 0 ? stages.length : leave, 0, { type: "wall_opened" });
+  }
+  for (const proposed of stages) {
     let event: WorldEvent = proposed.type === "time_elapsed" ? { type: "story_time_advanced", minutes: proposed.minutes } : proposed;
     if (forward && !["story_time_advanced", "player_observed", "scene_contact"].includes(event.type)) {
       throw new InvalidProposal("Waiting does not authorize another action");
     }
+    const before = next;
+    try {
     switch (event.type) {
       case "left_gate_queue":
         if (!playerAction || !next.gate_queue || next.location !== "yongding_gate" || decision?.succeeded === false) {
@@ -291,6 +329,8 @@ export function approveNarrative(context: StoryContext, raw: unknown, warn?: (re
           throw new InvalidProposal("Scene change lacks an authorized action and result");
         }
         if (event.location_label !== undefined) assertVisible(event.location_label, context, "fact");
+        event = observerDoorwaySide(event, narration);
+        if (!event.location.startsWith("prince_residence") || event.mansion_side === "outside") recordMissingDayVisit();
         const label = templeMoveLabel(event.location, event.location_label);
         if (label !== undefined && label !== event.location_label) event = { ...event, location_label: label };
         if (event.method === "travel" && isTempleRearHall(next.location, next.scene.location_label) && isTempleRearHall(event.location, label) &&
@@ -318,7 +358,18 @@ export function approveNarrative(context: StoryContext, raw: unknown, warn?: (re
           if (!identified) event = { ...event, identified: false };
         }
         break;
-      case "wall_discovered":
+      case "wall_discovered": {
+        if (decision?.succeeded === false) throw new InvalidProposal("Observation not earned");
+        const place = sightedWall(next, narration);
+        if (event.place && event.place !== place) throw new InvalidMansionEvent("Wall sight conflicts with this branch");
+        event = { ...event, place };
+        break;
+      }
+      case "mansion_front_entered": case "wall_opened": case "mansion_day_visit": case "mansion_guards_returned":
+      case "mansion_private_talk": case "mansion_gate_report": case "mansion_message":
+      case "mansion_chase_started": case "mansion_chase_step":
+        if (event.type === "mansion_front_entered" && next.mansion?.front_courtyard_seen) continue;
+        assertMansionEvidence(event, next, context, proposal, events);
         break;
       case "inquiry_verified":
         if (event.basis.kind === "corroborated" && !event.basis.accounts.every(({ fact }) => state.facts.includes(fact))) {
@@ -394,24 +445,49 @@ export function approveNarrative(context: StoryContext, raw: unknown, warn?: (re
         throw new InvalidProposal("Event is engine-owned or outside the current story scope",
           `Event is engine-owned or outside the current story scope (${event.type})`);
     }
-    try {
       if (event.type === "calendar_milestone") assertCurrentCalendarEvent(next, event, presentSince);
       next = reduceEvent(next, event);
+      if (before.mansion?.chase?.status === "active" && insideMainMansion(before) && !insideMainMansion(next)) {
+        throw new InvalidMansionEvent("An active chase cannot skip to an estate exit");
+      }
+      events.push(event);
+      if (frontCourtyardArrival(before, next, event, narration)) {
+        const entered = { type: "mansion_front_entered" } as const;
+        next = reduceEvent(next, entered);
+        events.push(entered);
+      }
+      if (event.type === "wall_discovered" && playerAction && !stages.some(item => item.type === "wall_opened") &&
+          wallOpeningEstablished(command.payload.text, narration)) {
+        const opened = { type: "wall_opened" } as const;
+        next = reduceEvent(next, opened);
+        events.push(opened);
+      }
     }
     catch (error) {
       if (event.type === "calendar_milestone" && error instanceof MissingLegacyMilestonePrerequisite) {
         warn?.(`跳过旧线路里程碑 ${event.milestone}：${error.message}`);
         continue;
       }
-      if (error instanceof InvalidCalendarEvent || error instanceof RangeError) {
+      if (error instanceof InvalidCalendarEvent || error instanceof InvalidMansionEvent || error instanceof RangeError) {
         throw new InvalidProposal("Invalid calendar or scene transition",
           `Invalid calendar or scene transition (${event.type}): ${error.message}`);
       }
       throw error;
     }
     if (next.visibility !== "offstage") lastContact = next;
-    events.push(event);
     if (forward && (event.type === "player_observed" || (event.type === "scene_contact" && event.mode !== "offstage"))) reachedChoice = true;
+  }
+  recordMissingDayVisit();
+  const pendingWords = next.mansion?.messages ?? [];
+  try { assertObservedAppearance(narration, state, next, events); }
+  catch (error) {
+    if (error instanceof InvalidMansionEvent) throw new InvalidProposal("Invalid observer perspective", error.message);
+    throw error;
+  }
+  if (pendingWords.some(record => record.outcome !== "delivered" && record.word.length >= 6 &&
+    publicText.includes(record.word) && !pendingWords.some(delivery => delivery.outcome === "delivered" && delivery.report_index === record.report_index) &&
+    !context.history.some(block => block.text.includes(record.word)))) {
+    throw new InvalidProposal("Undelivered private message");
   }
   // Closing a door does not retroactively reveal the identity of an anonymous contact.
   const publicIdentity = next.visibility === "offstage" ? lastContact : next;

@@ -41,6 +41,12 @@ textarea {
   font-family: inherit;
 }
 
+input::placeholder,
+textarea::placeholder {
+  color: var(--ink-secondary);
+  opacity: 1;
+}
+
 /* Bespoke Hairline Antique Brass Diamond Slider (replaces chunky browser default range bar) */
 input[type='range'].brass-slider {
   -webkit-appearance: none;
@@ -351,8 +357,8 @@ button:disabled {
 }
 
 .btn-cinnabar {
-  background: var(--cinnabar);
-  color: #FBF9F4;
+  background: var(--cinnabar-solid);
+  color: var(--cinnabar-solid-ink);
 }
 
 .btn-cinnabar:hover:not(:disabled) {

@@ -59,8 +59,6 @@ interface SavedModelProfile {
   provider: ModelProviderKind;
   base_url: string;
   model_id: string;
-  temperature: number;
-  max_tokens: number;
   timeout_seconds: number;
 }
 
@@ -162,8 +160,6 @@ export function SettingsView({ session, active = true }: SettingsViewProps) {
   );
   const [extractorBaseUrl, setExtractorBaseUrl] = useState(modelConfig?.extractor_base_url ?? '');
   const [extractorApiKeyInput, setExtractorApiKeyInput] = useState('');
-  const [temperature, setTemperature] = useState(modelConfig?.temperature ?? 0.7);
-  const [maxTokens, setMaxTokens] = useState(modelConfig?.max_tokens ?? 8192);
   const [timeoutSeconds, setTimeoutSeconds] = useState(modelConfig?.timeout_seconds ?? 90);
   const [apiKeyInput, setApiKeyInput] = useState('');
   const [savedProfiles, setSavedProfiles] = useState<SavedModelProfile[]>(loadSavedProfiles);
@@ -206,8 +202,6 @@ export function SettingsView({ session, active = true }: SettingsViewProps) {
     setExtractorModelId(modelConfig.extractor_model_id ?? '');
     setExtractorProvider(modelConfig.extractor_provider ?? modelConfig.provider);
     setExtractorBaseUrl(modelConfig.extractor_base_url ?? '');
-    setTemperature(modelConfig.temperature ?? 0.7);
-    setMaxTokens(modelConfig.max_tokens ?? 8192);
     setTimeoutSeconds(modelConfig.timeout_seconds ?? 90);
   }, [modelConfig]);
 
@@ -259,8 +253,6 @@ export function SettingsView({ session, active = true }: SettingsViewProps) {
       extractor_base_url: extractorBaseUrl.trim() || null,
       extractor_api_key: extractorApiKeyInput.trim() || undefined,
       api_key: apiKeyInput.trim() || undefined,
-      temperature,
-      max_tokens: maxTokens,
       timeout_seconds: timeoutSeconds,
       runtime_mode: session.engineKind === 'real_local_engine' ? 'local_direct_api' : 'demo_fixture'
     });
@@ -274,8 +266,6 @@ export function SettingsView({ session, active = true }: SettingsViewProps) {
           provider,
           base_url: baseUrl.trim(),
           model_id: modelId.trim(),
-          temperature,
-          max_tokens: maxTokens,
           timeout_seconds: timeoutSeconds
         },
         ...savedProfiles.filter((p) => p.id !== profileId)
@@ -305,8 +295,6 @@ export function SettingsView({ session, active = true }: SettingsViewProps) {
     setProvider(profile.provider);
     setBaseUrl(profile.base_url);
     setModelId(profile.model_id);
-    setTemperature(profile.temperature);
-    setMaxTokens(profile.max_tokens);
     setTimeoutSeconds(profile.timeout_seconds);
     setApiKeyInput('');
     setTestResult(null);
@@ -319,8 +307,6 @@ export function SettingsView({ session, active = true }: SettingsViewProps) {
       provider: profile.provider,
       base_url: profile.base_url,
       model_id: profile.model_id,
-      temperature: profile.temperature,
-      max_tokens: profile.max_tokens,
       timeout_seconds: profile.timeout_seconds,
       runtime_mode: session.engineKind === 'real_local_engine' ? 'local_direct_api' : 'demo_fixture'
     });
@@ -338,8 +324,6 @@ export function SettingsView({ session, active = true }: SettingsViewProps) {
       base_url: baseUrl,
       model_id: modelId,
       clear_api_key: true,
-      temperature,
-      max_tokens: maxTokens,
       timeout_seconds: timeoutSeconds,
       runtime_mode: session.engineKind === 'real_local_engine' ? 'local_direct_api' : 'demo_fixture'
     });
@@ -373,8 +357,6 @@ export function SettingsView({ session, active = true }: SettingsViewProps) {
               extractor_base_url: extractorBaseUrl.trim() || null,
               extractor_api_key: extractorApiKeyInput.trim() || undefined,
               api_key: apiKeyInput.trim() || undefined,
-              temperature,
-              max_tokens: maxTokens,
               timeout_seconds: timeoutSeconds,
               runtime_mode:
                 session.engineKind === 'real_local_engine' ? 'local_direct_api' : 'demo_fixture'
@@ -919,7 +901,7 @@ export function SettingsView({ session, active = true }: SettingsViewProps) {
                   listStyle: 'none'
                 }}
               >
-                高级参数 · 温度 {temperature.toFixed(1)} · 上限 {maxTokens} · 超时 {timeoutSeconds}s
+                高级参数 · 超时 {timeoutSeconds}s
                 {extractorModelId.trim() ? ` · 双模型提速` : ''}
               </summary>
               <div style={{ padding: '4px 18px 8px' }}>
@@ -994,22 +976,6 @@ export function SettingsView({ session, active = true }: SettingsViewProps) {
               </div>
               <div className="form-grid-2" style={{ paddingTop: 4 }}>
                 <div className="form-field">
-                  <label className="form-label tabular" htmlFor="api-temp">
-                    温度（{temperature.toFixed(1)}）
-                  </label>
-                  <input
-                    id="api-temp"
-                    type="range"
-                    className="brass-slider"
-                    min={0.1}
-                    max={1.2}
-                    step={0.1}
-                    value={temperature}
-                    style={{ '--slider-fill': `${((temperature - 0.1) / 1.1) * 100}%` } as React.CSSProperties}
-                    onChange={(e) => setTemperature(Number(e.target.value))}
-                  />
-                </div>
-                <div className="form-field">
                   <label className="form-label tabular" htmlFor="api-timeout">
                     超时（秒）
                   </label>
@@ -1073,9 +1039,11 @@ export function SettingsView({ session, active = true }: SettingsViewProps) {
           <div className="mac-group">
             <div className="mac-row">
               <span className="mac-row-label">主题</span>
-              <div className="segmented-control">
+              <div className="segmented-control" role="radiogroup" aria-label="主题">
                 <button
                   type="button"
+                  role="radio"
+                  aria-checked={prefs.theme === 'paper'}
                   className={`segmented-btn ${prefs.theme === 'paper' ? 'is-active' : ''}`}
                   onClick={() => updatePrefs({ theme: 'paper' })}
                 >
@@ -1086,6 +1054,8 @@ export function SettingsView({ session, active = true }: SettingsViewProps) {
                 </button>
                 <button
                   type="button"
+                  role="radio"
+                  aria-checked={prefs.theme === 'ink'}
                   className={`segmented-btn ${prefs.theme === 'ink' ? 'is-active' : ''}`}
                   onClick={() => updatePrefs({ theme: 'ink' })}
                 >
@@ -1198,9 +1168,11 @@ export function SettingsView({ session, active = true }: SettingsViewProps) {
 
             <div className="mac-row">
               <span className="mac-row-label">显文</span>
-              <div className="segmented-control">
+              <div className="segmented-control" role="radiogroup" aria-label="显文方式">
                 <button
                   type="button"
+                  role="radio"
+                  aria-checked={prefs.typewriterReveal}
                   className={`segmented-btn ${prefs.typewriterReveal ? 'is-active' : ''}`}
                   onClick={() => updatePrefs({ typewriterReveal: true })}
                 >
@@ -1208,6 +1180,8 @@ export function SettingsView({ session, active = true }: SettingsViewProps) {
                 </button>
                 <button
                   type="button"
+                  role="radio"
+                  aria-checked={!prefs.typewriterReveal}
                   className={`segmented-btn ${!prefs.typewriterReveal ? 'is-active' : ''}`}
                   onClick={() => updatePrefs({ typewriterReveal: false })}
                 >
@@ -1223,9 +1197,11 @@ export function SettingsView({ session, active = true }: SettingsViewProps) {
                   跨地点或跨日夜时播放 1.5 秒宣纸/墨幕移景过场（轻点可略过）
                 </span>
               </div>
-              <div className="segmented-control">
+              <div className="segmented-control" role="radiogroup" aria-label="移景转场动画">
                 <button
                   type="button"
+                  role="radio"
+                  aria-checked={prefs.sceneTransition}
                   className={`segmented-btn ${prefs.sceneTransition ? 'is-active' : ''}`}
                   onClick={() => updatePrefs({ sceneTransition: true })}
                 >
@@ -1233,6 +1209,8 @@ export function SettingsView({ session, active = true }: SettingsViewProps) {
                 </button>
                 <button
                   type="button"
+                  role="radio"
+                  aria-checked={!prefs.sceneTransition}
                   className={`segmented-btn ${!prefs.sceneTransition ? 'is-active' : ''}`}
                   onClick={() => updatePrefs({ sceneTransition: false })}
                 >
@@ -1250,9 +1228,11 @@ export function SettingsView({ session, active = true }: SettingsViewProps) {
                     : '标准克制过渡与氛围雪粒'}
                 </span>
               </div>
-              <div className="segmented-control">
+              <div className="segmented-control" role="radiogroup" aria-label="动效">
                 <button
                   type="button"
+                  role="radio"
+                  aria-checked={prefs.motionPreference === 'system'}
                   className={`segmented-btn ${prefs.motionPreference === 'system' ? 'is-active' : ''}`}
                   onClick={() => updatePrefs({ motionPreference: 'system' })}
                 >
@@ -1260,6 +1240,8 @@ export function SettingsView({ session, active = true }: SettingsViewProps) {
                 </button>
                 <button
                   type="button"
+                  role="radio"
+                  aria-checked={prefs.motionPreference === 'full'}
                   className={`segmented-btn ${prefs.motionPreference === 'full' ? 'is-active' : ''}`}
                   onClick={() => updatePrefs({ motionPreference: 'full' })}
                 >
@@ -1267,6 +1249,8 @@ export function SettingsView({ session, active = true }: SettingsViewProps) {
                 </button>
                 <button
                   type="button"
+                  role="radio"
+                  aria-checked={prefs.motionPreference === 'reduced'}
                   className={`segmented-btn ${prefs.motionPreference === 'reduced' ? 'is-active' : ''}`}
                   onClick={() => updatePrefs({ motionPreference: 'reduced' })}
                 >
@@ -1661,7 +1645,7 @@ export function SettingsView({ session, active = true }: SettingsViewProps) {
             padding: '4px 0 8px'
           }}
         >
-          哀鸿 · 雪落无声 v{typeof __APP_VERSION__ !== 'undefined' ? __APP_VERSION__ : '0.8.8'} · 故事基线 v23.4
+          哀鸿 · 雪落无声 v{typeof __APP_VERSION__ !== 'undefined' ? __APP_VERSION__ : '0.8.8'} · 故事基线 v24.1
         </div>
       </div>
     </div>

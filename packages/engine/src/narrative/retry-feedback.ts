@@ -110,6 +110,8 @@ const writerCorrections = new Map([
   ["Waiting did not authorize moving or sleeping", "从上一轮已经结束的地方开始，只写原地等候可见可闻的变化。不要补写签字、上楼、出门或睡去。"],
   ["Fast forward continued past a player choice", "NPC 确实向知宥提问时，在那句独立的对白块停下，之后不加任何正文。没有向知宥提问时，写清实际等候耗时。"],
   ["Face is out of sight", "隔墙只写能听见的话、声响和知宥这一侧的可见物。"],
+  ["Invalid observer perspective", "依知宥当下站位重新写他亲眼所见。府内满人与族属未定的府人呈兽相，春杏等侍女也照此，海成呈黑熊。明确汉人仍为人形。府外看人是人形。"],
+  ["A second ordinary visit must show the other scene", "这次普通白日来访重用了上一趟所见。依本分支已经记下的练舞或下棋，写另一景并把行动交给玩家。"],
   ["Private narrative material", "删除未可见、未获悉的事实、未辨真名和任何后台内容。仅用当场视听。"],
   ["Private reflection in player prose", "私下想法不能写成知宥可直接读到的事实，只写当面可见的外在表现。"],
   ["Absent character speech", "林翩翩此刻没有可见可闻的接触。不要替她说话，也不要假定已经相见。"],

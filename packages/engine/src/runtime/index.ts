@@ -8,7 +8,6 @@ import type { HttpTransport, SecretStore, SqliteDriver, StorySourceLoader } from
 import { openingState } from "../domain/reducer.js";
 import { createModelNarrator } from "../narrative/index.js";
 import { createModelService, defaultModelTimeoutSeconds, ModelError } from "../providers/index.js";
-import type { ModelSettings } from "../providers/index.js";
 import { createStoryIndex } from "../retrieval/index.js";
 import { displayBlocks } from "../domain/expression.js";
 import { SqliteRepository } from "../storage/index.js";
@@ -18,6 +17,7 @@ import { JobRunner, recordRejectedProposal } from "./jobs.js";
 import { failure, GameRuntimeError, loadBranch, loadCampaign, loadCandidate, loadTurn, snapshot, turnDetail } from "./projection.js";
 import type { AttemptRow, BranchRow, CampaignRow, CandidateRow } from "./records.js";
 import { newId } from "./records.js";
+import { createModelSettingsStore } from "./model-settings.js";
 import { SaveArchives } from "./save-archive.js";
 import { commitDirect, emit, newCampaign, updateBranch } from "./transitions.js";
 import { customCheckpoint, developmentCheckpoint, type DevelopmentGameRuntime } from "./development-checkpoints.js";
@@ -29,7 +29,6 @@ export interface RuntimeOptions {
   storySource: StorySourceLoader;
 }
 export interface InternalRuntimeOptions extends RuntimeOptions { narrator?: Narrator }
-const modelSetting = "model_config";
 const modelConfigView = (settings: PublicModelConfig): PublicModelConfig => ({
   ...settings, timeout_seconds: settings.timeout_seconds ?? defaultModelTimeoutSeconds,
 });
@@ -85,7 +84,11 @@ async function initializeRuntime(options: InternalRuntimeOptions, initialState: 
     }
   };
   const transaction = <T>(work: (tx: StoryTransaction) => Promise<T>) => safe(() => repo.transaction(work));
-  const getSettings = () => transaction((tx) => tx.getSetting<ModelSettings>(modelSetting));
+  const modelSettings = createModelSettingsStore(repo, options.secrets, options.http);
+  // Local play/history can still open when the device credential store is unavailable.
+  // Model operations retry recovery before using any keys.
+  await modelSettings.recover().catch(() => undefined);
+  const getSettings = () => safe(() => modelSettings.read(models.captureCredentials));
   const narrator = options.narrator ?? createModelNarrator(models, index, getSettings, undefined,
     (context, reason) => recordRejectedProposal(repo, context, reason),
     development ? (context, trace) => transaction(async tx => {
@@ -142,7 +145,7 @@ async function initializeRuntime(options: InternalRuntimeOptions, initialState: 
         return running;
       });
       if (removed === null) return { deleted: false };
-      for (const turnId of removed) jobs.cancel(campaignId, turnId);
+      for (const turnId of removed) jobs.cancellationFor(campaignId, turnId)?.();
       return { deleted: true };
     },
     createCampaign: (request) => createCampaign(request, initialState),
@@ -247,15 +250,8 @@ async function initializeRuntime(options: InternalRuntimeOptions, initialState: 
         return ["# " + escapeMarkdown(campaign.title), ...body, ""].join("\n\n");
       });
     },
-    getModelConfig: () => safe(async () => modelConfigView(await models.getPublic(await getSettings()))),
-    saveModelConfig(config) {
-      return transaction(async (tx) => {
-        const settings = await models.save(config, await tx.getSetting<ModelSettings>(modelSetting));
-        const { has_api_key, has_extractor_api_key, ...persisted } = settings;
-        await tx.putSetting(modelSetting, persisted);
-        return modelConfigView(settings);
-      });
-    },
+    getModelConfig: () => safe(async () => modelConfigView(await modelSettings.read(models.getPublic))),
+    saveModelConfig: config => safe(async () => modelConfigView(await modelSettings.save(config))),
     testModelConnection: (override) => safe(async () => models.test(await getSettings(), override)),
   };
   return { game, createCampaign, transaction };

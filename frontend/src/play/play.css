@@ -389,6 +389,11 @@
   transition: border-color var(--dur-fast) var(--ease-mac);
 }
 
+.mac-input::placeholder {
+  color: var(--ink-secondary);
+  opacity: 1;
+}
+
 .mac-input:focus {
   outline: none;
   border-color: var(--brass);

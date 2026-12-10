@@ -66,6 +66,8 @@ export const CalendarStateSchema = z.strictObject({
   wall: z.strictObject({
     site: z.enum(["main_residence", "courtyard", "blocked_courtyard"]),
     discovered_at: StoryMomentSchema.nullable(),
+    discovered_place: z.enum(["west_wall_south", "separate_courtyard_wall"]).optional(),
+    opened_at: StoryMomentSchema.optional(),
   }),
   first_entry: z.strictObject({ occurred_at: StoryMomentSchema, method: EntryMethodSchema }).nullable(),
   disguised_residence_visit: z.boolean(),
@@ -87,11 +89,14 @@ const StoryTimeAdvancedSchema = z.strictObject({
 const SceneMovedSchema = z.strictObject({
   type: z.literal("scene_moved"), location: LocationSchema, method: SceneMethodSchema,
   location_label: SceneMetaSchema.shape.location_label.optional(),
+  mansion_side: z.enum(["inside", "outside"]).optional(),
 });
 const SceneContactSchema = z.strictObject({
   type: z.literal("scene_contact"), mode: VisibilitySchema, identified: z.boolean().optional(),
 });
-const WallDiscoveredSchema = z.strictObject({ type: z.literal("wall_discovered") });
+const WallDiscoveredSchema = z.strictObject({
+  type: z.literal("wall_discovered"), place: CalendarStateSchema.shape.wall.shape.discovered_place,
+});
 const SachetTransferSchema = z.strictObject({
   type: z.literal("sachet_transfer"), from: HolderSchema, to: HolderSchema, intent: SachetIntentSchema,
   via: z.enum(["in_person", "wall_crack"]).optional(),

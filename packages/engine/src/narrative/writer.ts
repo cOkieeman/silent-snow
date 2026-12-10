@@ -2,10 +2,11 @@ import type { NarrativeProposal, StoryContext } from "@xueluo/contracts/internal
 import { PublicNpcRoleSchema } from "@xueluo/contracts/internal";
 import type { PromptSegment, PromptSegmentKind } from "../runtime/development-checkpoints.js";
 import { z } from "zod";
-import { calendarHas, describeStoryMoment, getStoryMoment, hasRecognizedPianpian } from "../domain/calendar.js";
+import { calendarFor, calendarHas, describeStoryMoment, getStoryMoment, hasRecognizedPianpian, isTempleRearHall } from "../domain/calendar.js";
+import { insideMainMansion } from "../domain/mansion.js";
 import { fastForwardBudget, maxPlayerActionMinutes, playerSleepAuthorization } from "../domain/fast-forward.js";
 import { narratedMinutes } from "../domain/fast-forward-boundary.js";
-import { involvesPianpian } from "../retrieval/story-guidance.js";
+import { involvesMansion, involvesPianpian } from "../retrieval/story-guidance.js";
 import { isGateOpening } from "../retrieval/index.js";
 import { canEavesdrop, gateRisk } from "../domain/rules.js";
 import { summarizeZodIssues } from "./diagnostics.js";
@@ -95,6 +96,11 @@ function sceneGuidance(ctx: StoryContext): string[] {
   if (command.command_type === "fast_forward") {
     guidance.push("只写原地等候及可知的经过，不替知宥移动、入睡或行动。达到等候上限，或有人当面等知宥作答或行动时，交回行动权。需回答的问句放在独立、最后的对白中，耗时只记实际等过的时间。");
     if (command.payload.until) guidance.push("等候目标实际出现时停下。目标不授权额外行动，也不能当成尚未发生的事实。");
+  }
+  const { date } = getStoryMoment(state);
+  if (isTempleRearHall(state.location, state.scene.location_label) && date.month === 2 &&
+      (date.day === 10 || date.day === 11) && !hasRecognizedPianpian(state)) {
+    guidance.push("十一日梦醒，写到睁眼便停。知宥续睡、翻身或仍躺着就留在铺上；自己起身走动才听见衣架旁的动静，循声去看才见人。按本轮已授权的动作逐步接续。");
   }
   if (state.location === "yongding_gate") {
     guidance.push("未经玩家同意不擅自转送，实际放行或完成交接才记作抵达。");
@@ -214,6 +220,14 @@ export function buildWriterPrompt(ctx: StoryContext, material: WriterPromptMater
     已成立关系: relationship[state.relationships],
     ...(established.length || shared.length ? { 前情纪要: [...established, ...shared] } : {}),
     知宥已知事实: playerFacts,
+    ...(involvesMansion(state, "text" in command.payload ? command.payload.text : "") ? { 主持用王府记录: {
+      用途: "依本分支记录接续。知宥只知道亲历、亲闻或实际送达的内容，未公开的地点、口信、人物私谈不进入正文。",
+      当前兽视: insideMainMansion(state)
+        ? "身在主府。换院后兽视仍在。满人与族属未明的府人呈兽相。春杏是贴身侍女，和其他身份未定的侍女一样显兽相。海成呈黑熊，翩翩、老林头等明确汉人仍为人形。"
+        : "身在主府外。人形如常。若这一轮进府，从跨进府门起，春杏等身份未定的府中人呈兽相，海成是黑熊，翩翩与老林头仍是人形。",
+      裂缝: calendarFor(state).wall,
+      来访与传话: state.mansion ?? {},
+    } } : {}),
     ...(Object.keys(memory).length ? { 幕后人物记忆: {
       用途: "只作人物记忆与当下心境参考。不可照念或泄露知宥未知的事。约定照实际说定的内容延续，她未听到的知宥行程与内心不自动变成她的记忆。",
       ...memory,

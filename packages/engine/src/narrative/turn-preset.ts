@@ -3,6 +3,7 @@ import { VisibilitySchema } from "@xueluo/contracts";
 import { assertCurrentCalendarEvent, calendarDue, calendarFor, calendarHas, getStoryMoment, InvalidCalendarEvent, isMainResidenceWall, isTempleRearHall,
   mayMeetPianpian, reduceCalendarEvent, shelterTransferWindowOpen } from "../domain/calendar.js";
 import { playerSleepAuthorization } from "../domain/fast-forward.js";
+import { insideMainMansion } from "../domain/mansion.js";
 import { canEavesdrop, gateRisk } from "../domain/rules.js";
 
 type State = StoryContext["state"];
@@ -123,11 +124,12 @@ export function buildTurnPreset(ctx: StoryContext) {
   if (state.location === "courtyard" || state.location === "courtyard_outer_wall") guidance.push(...courtyardGuidance);
   const theaterVisit = state.location === "theater" && date.month === 2 && date.day === 14;
   if (theaterVisit) guidance.push("只记戏院当场见闻。春杏报戏或认人是普通配角交谈。帐前听声和进帐当面分别按实际接触程度记账。北京台上的京剧与扬州回忆里的影子戏分开。");
-  const atResidenceGate = state.location === "prince_residence_doorway" || isMainResidenceWall(state);
+  const atResidenceGate = (state.location === "prince_residence_doorway" && !insideMainMansion(state)) ||
+    isMainResidenceWall(state.location, state.scene.location_label);
   if (atResidenceGate) guidance.push("府门报名、留下回话地点是外头发生的事。没有实际进门或与翩翩接触就不填转场或 scene_contact。春杏的当面捎话只在实际遇见并送达时记所见所闻。");
   const possibleBanquetReturn = atResidenceGate && date.month === 2 && date.day === 15 && minute >= 20 * 60 &&
     calendarFor(state).wall.site === "main_residence" && !calendarHas(state, "pianpian_summons_sent");
-  if (possibleBanquetReturn) guidance.push('十五夜候召时实际由主府裂缝进主院，用 scene_moved / travel 和 prince_residence。没发现过裂缝，就按实际见到时记 wall_discovered；确实相见才记 scene_contact。主院不等于迁院后的偏院。');
+  if (possibleBanquetReturn) guidance.push('十五夜候召时实际由主府裂缝进主院，用 scene_moved / travel 和 prince_residence。先记实际初见墙缝、推开松砖，再记确已抵达和接触。主院不等于迁院后的偏院。');
   const departure = departureFocus(ctx);
   const risk = decision ? undefined : gateRisk(state, command);
   const contacts = VisibilitySchema.options.flatMap(mode => {

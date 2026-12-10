@@ -1,5 +1,7 @@
 import UIKit
 import Capacitor
+import Security
+import WebKit
 
 @UIApplicationMain
 class AppDelegate: UIResponder, UIApplicationDelegate {
@@ -49,6 +51,13 @@ public class XueluoBridgeViewController: CAPBridgeViewController {
         alpha: 1.0
     )
 
+    override open func instanceDescriptor() -> InstanceDescriptor {
+        let descriptor = super.instanceDescriptor()
+        // CapacitorHttp carries provider credentials in headers even in a debug build.
+        descriptor.loggingBehavior = .none
+        return descriptor
+    }
+
     override open func capacitorDidLoad() {
         super.capacitorDidLoad()
         self.statusBarStyle = .lightContent
@@ -56,6 +65,9 @@ public class XueluoBridgeViewController: CAPBridgeViewController {
 
         view.backgroundColor = pineBackground
         if let webView = self.webView {
+            webView.configuration.userContentController.addScriptMessageHandler(
+                XueluoKeychainHandler(), contentWorld: .page, name: "xueluoVault"
+            )
             webView.isOpaque = false
             webView.backgroundColor = pineBackground
             webView.scrollView.backgroundColor = pineBackground
@@ -63,6 +75,89 @@ public class XueluoBridgeViewController: CAPBridgeViewController {
             webView.scrollView.alwaysBounceVertical = false
             webView.scrollView.alwaysBounceHorizontal = false
         }
+    }
+}
+
+// Handle secret traffic outside Capacitor's plugin bridge, which can log call arguments and replies.
+private final class XueluoKeychainHandler: NSObject, WKScriptMessageHandlerWithReply {
+    private let queue = DispatchQueue(label: "cn.xueluowusheng.client.keychain")
+
+    func userContentController(
+        _ userContentController: WKUserContentController,
+        didReceive message: WKScriptMessage,
+        replyHandler: @escaping (Any?, String?) -> Void
+    ) {
+        let frame = message.frameInfo
+        guard frame.isMainFrame, frame.securityOrigin.protocol == "capacitor",
+              frame.securityOrigin.host == "localhost", frame.securityOrigin.port == 0,
+              let body = message.body as? [String: Any],
+              let op = body["op"] as? String, let key = body["key"] as? String, !key.isEmpty else {
+            replyHandler(["ok": false], nil)
+            return
+        }
+        let value = body["value"] as? String
+        let migratePreferences = body["migratePreferences"] as? Bool ?? true
+        queue.async {
+            let result = Self.handle(op, key: key, value: value, migratePreferences: migratePreferences)
+            DispatchQueue.main.async { replyHandler(result, nil) }
+        }
+    }
+
+    nonisolated private static func handle(
+        _ op: String, key: String, value: String?, migratePreferences: Bool
+    ) -> [String: Any] {
+        let query: [String: Any] = [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: "cn.xueluowusheng.client.model-vault",
+            kSecAttrAccount as String: key,
+            kSecAttrSynchronizable as String: false
+        ]
+        // @capacitor/preferences v6's default named group uses this UserDefaults prefix.
+        let legacy = "CapacitorStorage.sec_" + key
+        let defaults = UserDefaults.standard
+        switch op {
+        case "getSecret":
+            var read = query
+            read[kSecReturnData as String] = true
+            read[kSecMatchLimit as String] = kSecMatchLimitOne
+            var item: CFTypeRef?
+            let status = SecItemCopyMatching(read as CFDictionary, &item)
+            if status == errSecItemNotFound {
+                guard migratePreferences, let old = defaults.string(forKey: legacy) else {
+                    return ["ok": true, "value": NSNull()]
+                }
+                guard store(old, query: query) else { return ["ok": false] }
+                defaults.removeObject(forKey: legacy)
+                return ["ok": true, "value": old]
+            }
+            guard status == errSecSuccess, let data = item as? Data,
+                  let current = String(data: data, encoding: .utf8) else { return ["ok": false] }
+            defaults.removeObject(forKey: legacy)
+            return ["ok": true, "value": current]
+        case "setSecret":
+            guard let value = value, store(value, query: query) else { return ["ok": false] }
+            defaults.removeObject(forKey: legacy)
+        case "deleteSecret":
+            // Remove the old copy first so an interruption cannot re-import a deleted Keychain item.
+            defaults.removeObject(forKey: legacy)
+            let status = SecItemDelete(query as CFDictionary)
+            guard status == errSecSuccess || status == errSecItemNotFound else { return ["ok": false] }
+        default:
+            return ["ok": false]
+        }
+        return ["ok": true]
+    }
+
+    nonisolated private static func store(_ value: String, query: [String: Any]) -> Bool {
+        let attributes: [String: Any] = [
+            kSecValueData as String: Data(value.utf8),
+            kSecAttrAccessible as String: kSecAttrAccessibleWhenUnlockedThisDeviceOnly
+        ]
+        let updated = SecItemUpdate(query as CFDictionary, attributes as CFDictionary)
+        guard updated == errSecItemNotFound else { return updated == errSecSuccess }
+        var item = query
+        item.merge(attributes) { _, new in new }
+        return SecItemAdd(item as CFDictionary, nil) == errSecSuccess
     }
 }
 

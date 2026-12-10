@@ -230,6 +230,9 @@ export function createModelService(http: HttpTransport, secrets: SecretStore, de
   const defaultThinkingOnly = new Set<string>();
   const plainSystemOnly = new Set<string>();
   const maxCompletionTokensOnly = new Set<string>();
+  // A generation can span a settings edit. Keep its credentials attached to the loaded
+  // settings in memory only, including for diagnostic redaction and the second model call.
+  const snapshots = new WeakMap<ModelSettingsInput, Map<string, string | null | ModelError>>();
 
   async function ask(
     settings: ModelSettings, key: string | null, system: string, user: string, tokenLimit: number, signal?: AbortSignal,
@@ -398,7 +401,20 @@ export function createModelService(http: HttpTransport, secrets: SecretStore, de
     return { settings, api_key, extractor_api_key };
   }
 
-  async function readKey(id: string) {
+  function normalizedStored(input: ModelSettingsInput) {
+    const settings = normalize(input);
+    const keys = snapshots.get(input);
+    if (keys) snapshots.set(settings, keys);
+    return settings;
+  }
+
+  async function readKey(id: string, settings?: ModelSettings | null) {
+    const snapshot = settings && snapshots.get(settings);
+    if (snapshot) {
+      const key = snapshot.get(id);
+      if (key instanceof ModelError) throw key;
+      return key ?? null;
+    }
     try { return await secrets.get(id); }
     catch { throw new ModelError("MODEL_NOT_CONFIGURED", "provider credential store unavailable"); }
   }
@@ -410,12 +426,12 @@ export function createModelService(http: HttpTransport, secrets: SecretStore, de
     if (endpoint) {
       let key = overrides?.extractor_api_key;
       if (key === undefined && sameEndpoint(extractorEndpoint(previous), endpoint)) {
-        key = await readKey(credentialId(endpoint, "extractor"));
+        key = await readKey(credentialId(endpoint, "extractor"), previous);
       }
       if (key || !sameEndpoint(settings, endpoint)) return key ?? null;
     }
     if (overrides?.api_key !== undefined) return overrides.api_key;
-    return sameEndpoint(previous, settings) ? readKey(credentialId(settings, "model")) : null;
+    return sameEndpoint(previous, settings) ? readKey(credentialId(settings, "model"), previous) : null;
   }
 
   async function publicConfig(settings: ModelSettings, stored: ModelSettings | null): Promise<PublicModelConfig> {
@@ -431,12 +447,26 @@ export function createModelService(http: HttpTransport, secrets: SecretStore, de
   }
 
   return {
+    async captureCredentials(stored: ModelSettings | null) {
+      if (!stored) return null;
+      const settings = normalize(stored);
+      const ids = [credentialId(settings, "model")];
+      const endpoint = extractorEndpoint(settings);
+      if (endpoint) ids.push(credentialId(endpoint, "extractor"));
+      const keys = new Map<string, string | null | ModelError>();
+      for (const id of ids) {
+        try { keys.set(id, await readKey(id)); }
+        catch { keys.set(id, new ModelError("MODEL_NOT_CONFIGURED", "provider credential store unavailable")); }
+      }
+      snapshots.set(settings, keys);
+      return settings;
+    },
     async diagnosticRedactor(stored: ModelSettings | null) {
-      const settings = stored ? normalize(stored) : null;
+      const settings = stored ? normalizedStored(stored) : null;
       const endpoint = extractorEndpoint(settings);
       const keys = await Promise.all([
-        settings ? readKey(credentialId(settings, "model")) : null,
-        endpoint ? readKey(credentialId(endpoint, "extractor")) : null,
+        settings ? readKey(credentialId(settings, "model"), settings) : null,
+        endpoint ? readKey(credentialId(endpoint, "extractor"), settings) : null,
       ]);
       const forms = keys.flatMap(key => key ? credentialForms(key) : []).sort((a, b) => b.length - a.length);
       return (text: string) => forms.reduce((safe, form) => safe.replaceAll(form, "[redacted]"), text);
@@ -461,7 +491,7 @@ export function createModelService(http: HttpTransport, secrets: SecretStore, de
       let label = "";
       try {
         if (!stored && !override) throw new ModelError("MODEL_NOT_CONFIGURED");
-        const prevNormalized = stored ? normalize(stored) : null;
+        const prevNormalized = stored ? normalizedStored(stored) : null;
         const draft = override ? userInput(override, prevNormalized) : undefined;
         const settings = draft?.settings ?? prevNormalized!;
         const endpoint = extractorEndpoint(settings);
@@ -489,7 +519,7 @@ export function createModelService(http: HttpTransport, secrets: SecretStore, de
       observer?: GenerationObserver,
     ) {
       if (!stored) throw new ModelError("MODEL_NOT_CONFIGURED", "provider settings missing");
-      const settings = normalize(stored);
+      const settings = normalizedStored(stored);
       if (role === "extractor" && settings.extractor_model) {
         const effective = { ...settings, ...extractorEndpoint(settings), model: settings.extractor_model };
         return ask(effective, await keyFor(settings, settings, role), system, user, 8192, signal, format, observer, role);

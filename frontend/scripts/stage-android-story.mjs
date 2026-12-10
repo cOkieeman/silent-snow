@@ -1,8 +1,8 @@
 /**
- * Stages read-only v23.4 story source files into Capacitor Android private APK assets
+ * Stages read-only v24.1 story source files into Capacitor Android private APK assets
  * (`frontend/android/app/src/main/assets/public/xueluo-story/`).
  *
- * STRICT RULE: NEVER modifies, renames, or writes inside `哀鸿·雪落无声_v23.4/`.
+ * STRICT RULE: NEVER modifies, renames, or writes inside `哀鸿·雪落无声_v24.1/`.
  * Run right before `npx cap sync android` when compiling the standalone Android APK.
  */
 import fs from 'node:fs';
@@ -12,7 +12,7 @@ import { fileURLToPath } from 'node:url';
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const frontendRoot = path.resolve(__dirname, '..');
 const repoRoot = path.resolve(frontendRoot, '..');
-const storySourceRoot = path.join(repoRoot, '哀鸿·雪落无声_v23.4');
+const storySourceRoot = path.join(repoRoot, '哀鸿·雪落无声_v24.1');
 const androidAssetsTarget = path.join(
   frontendRoot,
   'android',
@@ -44,8 +44,8 @@ function copyReadOnlyMarkdownTree(srcDir, dstDir) {
     const src = path.join(srcDir, entry.name);
     const dst = path.join(dstDir, entry.name);
     if (entry.isDirectory()) {
-      // Skip CG/ images here because neutral-ID CG media are already bundled via public/media/v0.1/
-      if (entry.name.toUpperCase() === 'CG') continue;
+      // Skip CG/ and 王府图/ here: neutral-ID player media live under public/media/v0.1/, and GM-only maps must never ship
+      if (entry.name.toUpperCase() === 'CG' || entry.name === '王府图') continue;
       copyReadOnlyMarkdownTree(src, dst);
     } else if (entry.isFile() && /\.(md|txt|json)$/i.test(entry.name)) {
       // Let mobile fall back to cleaned/merged ./default-worldbook.json unless user overrides it

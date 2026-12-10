@@ -56,6 +56,53 @@ async function prepare(runtime: GameRuntimePort, initial: Awaited<ReturnType<Gam
 }
 
 describe("S04 runtime faults against real SQLite", () => {
+  it.each(["before", "after"] as const)("recovers a lost worker claim %s COMMIT without another action or model call", async faultPhase => {
+    const narrator = { propose: vi.fn(async () => resultProposal("你在门边等了一会。")) };
+    const { runtime, initial, sqlite } = await boot(narrator);
+    let claiming = false;
+    let injected = false;
+    sqlite.setFaultHook(({ operation, phase, sql }) => {
+      if (operation === "run" && sql?.includes("INSERT INTO xl_attempts")) claiming = true;
+      if (claiming && !injected && operation === "commit" && phase === faultPhase) {
+        injected = true;
+        throw new Error("Interrupted job claim");
+      }
+    });
+    const request = command(initial, { command_type: "player_action", payload: { text: "我在门边等着。" } });
+    const [action, duplicate] = await Promise.all([
+      runtime.submitCommand(initial.campaign_id, request), runtime.submitCommand(initial.campaign_id, request),
+    ]);
+    expect(duplicate).toEqual(action);
+    if (!action.ok) throw new Error(action.error.code);
+    const turn = await waitTurn(runtime, initial.campaign_id, action.turn_id!, turn => turn.phase === "committed");
+    expect(injected).toBe(true);
+    expect(turn.job_status).toBe("succeeded");
+    expect(narrator.propose).toHaveBeenCalledTimes(1);
+    expect(turn.candidates).toHaveLength(1);
+    const attempts = await sqlite.query("SELECT json_extract(payload,'$.status') AS status FROM xl_attempts WHERE campaign_id=?", [initial.campaign_id]);
+    expect(attempts).toEqual([{ status: "succeeded" }]);
+  });
+
+  it("offers regeneration when repeated claim writes fail, retaining the already locked die", async () => {
+    const { runtime, initial, sqlite } = await boot(ordinaryHearing(async () => resultProposal()));
+    const cid = initial.campaign_id;
+    const { proposal, decision_id, turnId } = await prepare(runtime, initial);
+    sqlite.setFaultHook(({ operation, phase, sql }) => {
+      if (operation === "run" && phase === "before" && sql?.includes("INSERT INTO xl_attempts")) {
+        throw new Error("Attempt storage unavailable");
+      }
+    });
+    await submit(runtime, proposal, { command_type: "submit_player_roll", payload: { decision_id, raw_roll: 15 } });
+    const failed = await waitTurn(runtime, cid, turnId, turn => turn.phase === "failed");
+    expect(failed).toMatchObject({ job_status: "failed", error: { code: "STORAGE_ERROR" }, decision: { raw_roll: 15 } });
+    sqlite.setFaultHook();
+    const ready = await runtime.getPlayerState(cid);
+    expect(ready.allowed_commands).toContain("regenerate_latest");
+    await submit(runtime, ready, { command_type: "regenerate_latest", payload: { turn_id: turnId } });
+    const result = await waitTurn(runtime, cid, turnId, turn => turn.phase === "committed");
+    expect(result.decision).toMatchObject({ decision_id, raw_roll: 15, status: "resolved" });
+  });
+
   it("returns the existing operation on re-delivery and rejects its payload change", async () => {
     const { runtime, initial, sqlite } = await boot(ordinaryHearing(async () => resultProposal()));
     const cid = initial.campaign_id;
@@ -68,6 +115,88 @@ describe("S04 runtime faults against real SQLite", () => {
     const changed = { ...action, payload: { text: "我不听，转身离开。" } } as typeof action;
     expect(await runtime.submitCommand(cid, changed)).toMatchObject({ ok: false, error: { code: "IDEMPOTENCY_PAYLOAD_MISMATCH" } });
     expect(await sqlite.query("SELECT COUNT(*) AS quantity FROM xl_turns WHERE campaign_id=?", [cid])).toEqual([{ quantity: 1 }]);
+  });
+
+  it.each(["before", "after"] as const)("reconciles a lost command acknowledgement %s COMMIT against its durable receipt", async faultPhase => {
+    const narrator = { propose: vi.fn(async () => resultProposal("你在门边等了一会。")) };
+    const { runtime, initial, sqlite } = await boot(narrator);
+    const cid = initial.campaign_id;
+    const action = command(initial, { command_type: "player_action", payload: { text: "我在门边等着。" } });
+    sqlite.setFaultHook(({ operation, phase }) => {
+      if (operation === "commit" && phase === faultPhase) {
+        sqlite.setFaultHook();
+        throw new Error("Lost command acknowledgement");
+      }
+    });
+    const first = await runtime.submitCommand(cid, action);
+    if (faultPhase === "before") {
+      expect(first).toMatchObject({ ok: false, error: { code: "STORAGE_ERROR" } });
+      expect(await runtime.getPlayerState(cid)).toEqual(initial);
+      expect(narrator.propose).not.toHaveBeenCalled();
+    } else {
+      expect(first).toMatchObject({ ok: true, status: "accepted" });
+      if (!first.ok) throw new Error("Committed action missing");
+      await waitTurn(runtime, cid, first.turn_id!, turn => turn.phase === "committed");
+    }
+    const replay = await runtime.submitCommand(cid, action);
+    if (!replay.ok) throw new Error(replay.error.code);
+    if (first.ok) expect(replay).toEqual(first);
+    await waitTurn(runtime, cid, replay.turn_id!, turn => turn.phase === "committed");
+    expect(narrator.propose).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not start a later regeneration when reconciling an older stop on the same turn", async () => {
+    const priorOutput = deferred<NarrativeProposal>();
+    const priorStarted = deferred<AbortSignal>();
+    const oldNarrator = { propose: vi.fn(async (_context: StoryContext, signal?: AbortSignal) => {
+      priorStarted.resolve(signal!);
+      return priorOutput.promise;
+    }) };
+    const { runtime, initial, sqlite, shared } = await boot(oldNarrator);
+    const action = await submit(runtime, initial, { command_type: "player_action", payload: { text: "我在门边等着。" } });
+    const oldSignal = await priorStarted.promise;
+    const narrator = { propose: vi.fn(async () => resultProposal("这次你等到了回音。")) };
+    const reloaded = await createFixtureRuntime({ ...shared, sqlite, narrator }, fixture.initial_state);
+    const cid = initial.campaign_id;
+    const turnId = action.turn_id!;
+    const current = await runtime.getPlayerState(cid);
+    const stop = command(current, { command_type: "stop_generation", payload: { turn_id: turnId } });
+    const transact = sqlite.transaction.bind(sqlite);
+    const delayed = vi.spyOn(sqlite, "transaction");
+    const stopWritten = deferred<void>();
+    const loseStopAck = deferred<void>();
+    delayed.mockImplementationOnce(async work => {
+      await transact(work);
+      stopWritten.resolve();
+      await loseStopAck.promise;
+      throw new Error("Lost stop acknowledgement");
+    });
+    const stopping = runtime.submitCommand(cid, stop);
+    await stopWritten.promise;
+    const stopped = await reloaded.getPlayerState(cid);
+    const regenerated = deferred<void>();
+    const releaseAck = deferred<void>();
+    delayed.mockImplementationOnce(async work => {
+      const result = await transact(work);
+      regenerated.resolve();
+      await releaseAck.promise;
+      return result;
+    });
+    const replacement = submit(reloaded, stopped, { command_type: "regenerate_latest", payload: { turn_id: turnId } });
+    await regenerated.promise;
+    loseStopAck.resolve();
+    const receipt = await stopping;
+    releaseAck.resolve();
+    await replacement;
+    priorOutput.resolve(resultProposal("上一次生成的晚到结果。"));
+    const settled = await waitTurn(reloaded, cid, turnId, turn => turn.phase === "committed");
+    expect(receipt).toMatchObject({ ok: true, snapshot: { turn_phase: "stopped" } });
+    expect(oldSignal.aborted).toBe(true);
+    expect(oldNarrator.propose).toHaveBeenCalledTimes(1);
+    expect(narrator.propose).toHaveBeenCalledTimes(1);
+    expect(settled.candidates).toHaveLength(1);
+    expect(settled.candidates[0]?.blocks.at(-1)?.text).toBe("这次你等到了回音。");
+    delayed.mockRestore();
   });
 
   it("persists the recorded die before timeout and reuses it after restart", async () => {
@@ -202,20 +331,27 @@ describe("S04 runtime faults against real SQLite", () => {
     expect(modelCalls).toBe(0);
   });
 
-  it("cancels generation before the model returns and only stops future narration", async () => {
-    const modelStarted = deferred<void>();
+  it.each([false, true])("cancels generation before the model returns and only stops future narration (lost acknowledgement: %s)", async lostAck => {
+    const modelStarted = deferred<AbortSignal>();
     const output = deferred<NarrativeProposal>();
-    const { runtime, initial } = await boot(ordinaryHearing(() => {
-      modelStarted.resolve();
+    const { runtime, initial, sqlite } = await boot(ordinaryHearing((_context, signal) => {
+      modelStarted.resolve(signal!);
       return output.promise;
     }));
     const cid = initial.campaign_id;
     const { proposal, decision_id, turnId } = await prepare(runtime, initial);
     await submit(runtime, proposal, { command_type: "confirm_decision_gm_roll", payload: { decision_id } });
-    await modelStarted.promise;
+    const signal = await modelStarted.promise;
     const locked = await runtime.getPlayerState(cid);
     const lockedD20 = (await runtime.getTurn(cid, turnId)).decision?.raw_roll;
+    if (lostAck) sqlite.setFaultHook(({ operation, phase }) => {
+      if (operation === "commit" && phase === "after") {
+        sqlite.setFaultHook();
+        throw new Error("Lost stop acknowledgement");
+      }
+    });
     await submit(runtime, locked, { command_type: "stop_generation", payload: { turn_id: turnId } });
+    expect(signal.aborted).toBe(true);
     output.resolve(resultProposal());
     await new Promise<void>((resolve) => setImmediate(resolve));
     const stopped = await waitTurn(runtime, cid, turnId, ({ phase }) => phase === "stopped");

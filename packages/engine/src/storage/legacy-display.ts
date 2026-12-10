@@ -6,6 +6,7 @@ import type { WorldState } from "@xueluo/contracts/internal";
 import { templeMoveLabel } from "../domain/calendar.js";
 import { canShowSuggestedAction } from "../domain/narrative.js";
 import { projectStage } from "../domain/stage.js";
+import { unlockedPlayerMaps } from "../domain/player-maps.js";
 import { object } from "./records.js";
 import type { Entry, Exposure } from "./transaction.js";
 
@@ -61,6 +62,11 @@ export function updateOperationDisplays(
     const seen = seenAt(Number(snap.event_cursor));
     const legacy = isLegacyOperation(op);
     const saved = PlayerSnapshotSchema.parse(legacy ? { ...snap, stage, seen_cg_asset_ids: seen } : snap);
+    const maps = unlockedPlayerMaps(state);
+    const savedMaps = saved.unlocked_map_asset_ids;
+    if (savedMaps && (savedMaps.length !== maps.length || maps.some(asset => !savedMaps.includes(asset)))) {
+      throw new Error("Saved player maps disagree with the adopted scene");
+    }
     if (!legacy) {
       if (saved.ending?.outcome !== (state.ending?.outcome ?? undefined) ||
           (saved.ending && saved.ending.phase !== state.ending?.phase)) {
@@ -80,8 +86,8 @@ export function updateOperationDisplays(
       CommandResultSchema.parse(result);
     }
     const label = templeMoveLabel(state.location, saved.scene_meta.location_label) ?? saved.scene_meta.location_label;
-    if (!legacy && label === saved.scene_meta.location_label) return entry;
-    const snapshot = { ...saved, scene_meta: { ...saved.scene_meta, location_label: label } };
+    if (!legacy && savedMaps && label === saved.scene_meta.location_label) return entry;
+    const snapshot = { ...saved, unlocked_map_asset_ids: maps, scene_meta: { ...saved.scene_meta, location_label: label } };
     return { id: entry.id, value: { ...op, result: CommandResultSchema.parse({ ...result, snapshot }) } };
   });
 }

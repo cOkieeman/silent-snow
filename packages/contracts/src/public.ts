@@ -1,8 +1,8 @@
 import { z } from "zod";
 
 export const CONTRACT_VERSION = "0.3.0";
-export const STORY_VERSION = "v23.4";
-export const LEGACY_STORY_VERSIONS = ["v19.0", "v20.0", "v22.0", "v22.8", "v23.3"] as const;
+export const STORY_VERSION = "v24.1";
+export const LEGACY_STORY_VERSIONS = ["v19.0", "v20.0", "v22.0", "v22.8", "v23.3", "v23.4"] as const;
 const id = z.string().min(1).max(128).regex(/^[a-zA-Z0-9_-]+$/);
 const revision = z.number().int().nonnegative().safe();
 const positive = revision.min(1);
@@ -152,12 +152,16 @@ export const PendingFateSchema = z.strictObject({
 export const SuggestedActionSchema = z.string().min(4).max(32)
   .regex(/^[\p{Script=Han}，。？！、；：「」『』“”‘’…—（）]+$/u).refine(text => (text.match(/\p{Script=Han}/gu)?.length ?? 0) >= 4);
 export const SuggestedActionsSchema = z.array(SuggestedActionSchema).max(3);
+export const PlayerMapAssetIdSchema = z.enum(["map_mansion_courtyard", "map_mansion_perimeter"]);
+export type PlayerMapAssetId = z.infer<typeof PlayerMapAssetIdSchema>;
 export const PlayerSnapshotSchema = z.strictObject({
   ...CampaignSummarySchema.omit({ updated_at: true }).shape, branch_id: id, state_version: revision, turn_id: id.nullable(),
   turn_phase: TurnPhaseSchema.nullable(), response_point: ResponsePointSchema, scene_meta: SceneMetaSchema,
   intro_pending: z.boolean(), specialty: SpecialtySchema.nullable(), pending_decision: PendingDecisionSchema.nullable(),
   pending_fate: PendingFateSchema.optional(),
   suggested_actions: SuggestedActionsSchema.optional(),
+  unlocked_map_asset_ids: z.array(PlayerMapAssetIdSchema).max(2)
+    .refine(ids => new Set(ids).size === ids.length, "Duplicate player map").optional(),
   ending: z.strictObject({
     outcome: z.enum(["BE", "NE", "HE", "PE", "UNNAMED", "OTHER"]),
     phase: z.enum(["announced", "reconciliation", "afterword", "finished"]),

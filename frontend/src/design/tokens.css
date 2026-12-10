@@ -44,6 +44,8 @@
   --brass-solid-ink: #1A241D;
 
   --cinnabar: #964A2B;
+  --cinnabar-solid: #964A2B;
+  --cinnabar-solid-ink: #FBF9F4;
   --cinnabar-soft: rgba(150, 74, 43, 0.11);
   --cinnabar-border: rgba(150, 74, 43, 0.30);
 
@@ -130,6 +132,8 @@
   --brass-solid-ink: #15211A;
 
   --cinnabar: #D17A57;
+  --cinnabar-solid: #A6462B;
+  --cinnabar-solid-ink: #FBF9F4;
   --cinnabar-soft: rgba(209, 122, 87, 0.16);
   --cinnabar-border: rgba(209, 122, 87, 0.36);
 

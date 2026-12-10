@@ -29,6 +29,12 @@
 | 生成失败或停止 | 可重写当前回合。没有锁骰且原待办可放弃时，可提交合乎当前剧情的新行动 |
 | 和解、后日谈、终章已结束 | 和解允许行动，后日谈允许继续叙述，三者均可场外提问。历史操作以实际目标为准 |
 
+## v24.1 玩家地图
+
+`PlayerSnapshot.unlocked_map_asset_ids?: PlayerMapAssetId[]` 给出当前分支可查看的地图。新引擎每次投影均返回该数组，尚未取得地图时为 `[]`。旧操作回执和夹具可省略它，宿主可使用 `snapshot.unlocked_map_asset_ids ?? []`。公开类型 `PlayerMapAssetId` 和校验器 `PlayerMapAssetIdSchema` 仅接受 `map_mansion_courtyard` 与 `map_mansion_perimeter`。
+
+宿主收到新快照时，以整个数组替换当前列表，再按中性 ID 查询自己的媒体清单。进入前院可取得前院图，亲自绕主府发现线索可取得绕府图。两项独立，回溯或换分支时可减少。查看地图无需命令或曝光回执。
+
 ## 历史操作与快进
 
 | 命令 | payload | 前端接入 |
@@ -43,7 +49,7 @@
 
 - 新增 `choose_player_self_roll`，让玩家选择自掷后在报点前退出或恢复。也可通过 `submit_player_roll` 直接回报点数。
 - `getPlayerState` 支持可选的设备 ID 并返回该设备在当前路线的 `reading_cursor`。
-- `exportSaveArchive` 和 `importSaveArchive` 接受可选的 `ArchiveOptions`。跨设备使用同一口令，包内只有密文业务数据。新档使用 v23.4，导入时也接受指纹匹配的过往各版（含 v23.3）存档包。
+- `exportSaveArchive` 和 `importSaveArchive` 接受可选的 `ArchiveOptions`。跨设备使用同一口令，包内只有密文业务数据。新档使用 v24.1，导入时也接受指纹匹配的过往各版（含 v23.4）存档包。
 - `SaveModelConfigInput` 支持用 `extractor_model` 指定后台解析模型，默认沿用主模型的地址、协议与密钥。跨站时传 `extractor_base_url` 和 `extractor_api_key`，可用 `extractor_provider` 指定不同协议。将 `extractor_base_url` 设为 `null` 或空字符串可切回主线路。
 - 主密钥 `api_key` 与解析密钥 `extractor_api_key` 只用于输入。`PublicModelConfig` 通过 `has_api_key` 和可选的 `has_extractor_api_key` 表示相应线路是否已有可用密钥。
 - `SaveModelConfigInput` 和 `PublicModelConfig` 的 `timeout_seconds` 是可选的 15–180 秒整数。引擎缺省为 90 秒，保存时省略该字段会保留已设值。宿主可在保存与连接测试时传入该字段，显示时以引擎返回的实际生效值为准。

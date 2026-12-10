@@ -5,7 +5,7 @@ import path from 'node:path';
 /**
  * Non-destructive Writer Hot-Reload Story Overlay + 0.1s Anchor & Truncation Validator.
  *
- * Official `哀鸿·雪落无声_v23.4` remains 100% READ-ONLY at all times.
+ * Official `哀鸿·雪落无声_v24.1` remains 100% READ-ONLY at all times.
  * Overridden Markdown files come either from a user-chosen local folder (PC/Dev)
  * or imported file contents stored in `dataDir/story-override.json` (all platforms).
  */

@@ -3,7 +3,7 @@ import { endingEvidenceInstructions } from "../domain/ending-evidence.js";
 import { getStoryMoment } from "../domain/calendar.js";
 import { playerSleepAuthorization } from "../domain/fast-forward.js";
 import { GATE_RULE } from "../domain/rules.js";
-import { afterOriginalAction, discussingDeparture, involvesPianpian } from "../retrieval/story-guidance.js";
+import { afterOriginalAction, discussingDeparture, involvesMansion, involvesPianpian } from "../retrieval/story-guidance.js";
 import type { buildTurnPreset } from "./turn-preset.js";
 
 export const departureEvidenceInstructions = "根据已发生的事实识别离京。可用 pianpian_departed.evidence_from_block 引用现有旁白块（从 1 开始编号），或用 evidence 简要记下本轮实际经过。两个字段二选一。意向、询问、传闻和上船等候都不算实际离开。";
@@ -25,7 +25,14 @@ const contact = 'scene_contact 只用于与翩翩实际接触。视听方式改�
 const character = '仅在 npc_knowledge_options 列出相应角色、该角色实际在场并确实得知时，才用 npc_learned，字段只用 type、npc、source、fact。source 为 heard_from_player 或 observed_in_scene，fact 可概括已经说出或见闻的内容。列表为空时省略此事件。折返到城门附近说话但本轮没有实际回到永定门，也无需给守卫记忆落账。双方说定约见时，地点、实际约定的日期和时段可同时记在 player_observed 和 npc_learned。不能把改期或单方提议记成已同意。同轮先谈再告别时，把这些约定、知悉和反思记在 scene_contact:offstage 前。npc_reflected 用 npc="pianpian" 和完整的幕后判断句 observation。分别核实提出、考虑、双方同意、许可和实施。';
 const calendar = 'calendar.established 是已经发生的实际事件。default_candidates 只是到期检查，实际成立才复制 turn_preset.calendar_events 中的对象或提 calendar_milestone。多铎的 D0 按本局实际起病，二月十六至廿五（含当日），廿五只是缺省到期日。若确知较早已经起病，occurred_at 写实际时点。独立病因的既定起病可加 basis="independent_onset"；实际未病就省略。已有 D0 的旧档沿用已记时点。城外病好才首次入城的原线使用已成立 D0 到 D+7；已受干预则依真实发生的入城方式。未获悉的消息不进正文。';
 const investigation = '病讯传递与调查分开记。原线有三项已有记录才用 {"type":"inquiry_verified","basis":{"kind":"original"}}；改线用 kind="corroborated"，accounts 取两个确有独立记录的 {witness,fact}，witness 为 chunxing、physician、steward 或 summons_attendant。附报、调查令分发出与实际抵达；改线成供引用春杏的新陈述为 statement。';
-const wall = '实查出墙缝才用 {"type":"wall_discovered"}。香囊实际交接才用 sachet_transfer，字段为 from、to、intent、via。经墙缝递交填 wall_crack，当面交接填 in_person。人选 pianpian、chunxing、laolintou、player，意图 retain、hold、return_to_pianpian、deliver_to_player、deliver_if_lost。缝封死不能递物。';
+const wall = '首次在眼前看到松砖裂缝，当回合必须记 wall_discovered。place 在主府西墙南段用 west_wall_south，在另址独立偏院用 separate_courtyard_wall。即使随即离开也先记发现；玩家只是听说或猜测则省略。只有玩家实际推开、砖确实塌落，另记 {"type":"wall_opened"}。香囊实际交接才用 sachet_transfer，字段为 from、to、intent、via。经墙缝递交填 wall_crack，当面交接填 in_person。人选 pianpian、chunxing、laolintou、player，意图 retain、hold、return_to_pianpian、deliver_to_player、deliver_if_lost。缝封死不能递物。';
+const mansion = [
+  '知宥实际跨过主府门槛才换兽视。scene_moved 选 prince_residence_doorway 时，mansion_side 依他本人的站位填 inside 或 outside。实际到了前院才可记 {"type":"mansion_front_entered"}。府门、另址独立偏院、什刹海分别记实际所到。',
+  '普通白日专程来访实际遇到练舞或下棋，当回合记 {"type":"mansion_day_visit","scene":"dance"} 或 chess，可与 scene_moved、scene_contact 同时发生。根据知宥亲历的场面判断：翩翩反复走步、春杏用细竹给她打拍，就是练舞，即使正文没说“舞”字也要记；若只是门房转述或看旁人下棋，不记。第二次普通来访换另一景。',
+  '两人实际私谈用 mansion_private_talk，beat 为 exchange、reflection_completed 或 guard_approaches，summary 写已发生的具体一拍。守卫确实走近才提末项，闲谈与谈到落定有别。十五夜多铎与护卫实际回府才记 {"type":"mansion_guards_returned"}，散席不等于回府。',
+  '门房实际收下通报，提 mansion_gate_report，participant 为 laolintou 或 zhiyou，word 记当场原话，address 只录本人亲留的去处。不要把老林头旧日的一次通报反复当新事。mansion_message 的 word 记原话，outcome 按实际依次分 entrusted（确已托付）、missed（扑空）、intermediary（代收）、delivered（知宥确已听见）。赴址报戏只照实际经过。',
+  '主府私会或擅入已经败露才用 mansion_chase_started，kind 选 private_meeting；府内行刺已经事发才选 assassination。发现时那次失手只起追。当轮已经兑现玩家办法才提 mansion_chase_step，via 为 plan、success 为 true；若依据已锁骰值则 via 为 roll、success 与该骰一致。一个回合只结眼前一关。私会一成即脱身、三败被拿；行刺三关全过才脱身、一败即被拿。',
+].join("\n");
 const expression = '本轮当面且已辨认，按正文可见神态用 {"kind":"pianpian_expression","expression":10} 建议立绘。隔墙、未辨身份或离场后省略。';
 const presentation = '正式 CG 只从 illustration_options 选。读完本轮 blocks，只有知宥此刻亲眼看到候选图的核心画面才提议。不限措辞，不限单句、相邻句或同一段；可从多段实际目击综合判断。仅在对白提及、回忆、想象、道听途说、只隔墙听声或尚未发生时都不要选。正文没有画面就省略，不为插图补写经过。远景和近景按本轮真正看见的位置区分，选择最贴近本轮落笔处的一张。用 {"kind":"cg03","evidence":"用简短的话概括本轮实际看到的画面"}。evidence 只供溯源，可以概括，无须逐字摘录，也可省略。不要填资产编号、图名或其他字段。';
 const dice = '行动确有不同成败且需要新骰时才加 decision 对象，含 kind、action_summary、difficulty_dc、specialty_key、success_stakes、failure_stakes，events 必须是 []。普通 kind 为 ordinary，专长为 writing、social、physique、cunning 或 null。如果正文把抹雪蒙混或遭守卫拦截时脱身等尚需判定的尝试直接写成既定结果，只返回 {"writer_issue":"unresolved_risk"}。日常行动无需骰时省略 decision。';
@@ -33,6 +40,7 @@ const dice = '行动确有不同成败且需要新骰时才加 decision 对象�
 export function buildExtractorInstructions(ctx: StoryContext, preset: ReturnType<typeof buildTurnPreset>, hasIllustrations: boolean) {
   const { command, decision, state } = ctx;
   const type = command.command_type;
+  if (type === "ooc_question") return "场外问答只用已经公开的资料，不记剧情事件。";
   const lines = [identity, output, boundaries, writerReview, ...extractionFormat,
     '正文提交后仍可自由行动时，suggested_actions 给知宥两到三个不同方向的下一步，例如接住末句回话、查看眼前某件实物或换一种说法。每条四至三十二字，只用汉字和中文标点。只用眼前可感知或已经公开的事实，匿名时不用真名；不提示剧情结果、未来事件、插图条件或私记。只写可选行动，不让建议提前发生。等待检定、命运未定或故事已经收束时省略。',
     "若请求末尾列出上一份回复未通过校验的原因，只修正提取，不重复抄写正文。"];
@@ -90,7 +98,7 @@ export function buildExtractorInstructions(ctx: StoryContext, preset: ReturnType
   }
   if (state.location !== "yongding_gate" || state.calendar?.milestones.doduo_onset) lines.push(calendar);
   if (state.calendar?.inquiry || (atEstate && state.calendar?.milestones.doduo_onset)) lines.push(investigation);
-  if (atEstate || (state.location === "city_street" && state.calendar?.wall.discovered_at)) lines.push(wall);
+  if (involvesMansion(state, "text" in command.payload ? command.payload.text : "")) lines.push(wall, mansion);
   if (type === "player_action" || state.visibility === "face_to_face" || preset.scene_contacts.some(event => event.mode === "face_to_face")) lines.push(expression);
   if (hasIllustrations) lines.push(presentation);
   if (atEstate || state.ending) lines.push(endingEvidenceInstructions);

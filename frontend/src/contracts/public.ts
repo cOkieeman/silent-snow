@@ -471,8 +471,6 @@ export interface PublicModelConfig {
   has_extractor_api_key?: boolean;
   has_api_key: boolean;
   masked_key_hint: string;
-  temperature: number;
-  max_tokens: number;
   timeout_seconds: number;
   runtime_mode: 'demo_fixture' | 'local_direct_api';
 }
@@ -488,8 +486,6 @@ export interface SaveModelConfigInput {
   clear_extractor_api_key?: boolean;
   api_key?: string;
   clear_api_key?: boolean;
-  temperature: number;
-  max_tokens: number;
   timeout_seconds: number;
   runtime_mode: 'demo_fixture' | 'local_direct_api';
 }
