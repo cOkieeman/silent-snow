@@ -1,12 +1,25 @@
 ﻿param(
   [ValidateSet('debug', 'release')]
   [string]$BuildType = 'debug',
-  [switch]$OpenFolder
+  [switch]$OpenFolder,
+  [switch]$WithBuiltin
 )
 
 $ErrorActionPreference = 'Stop'
 $frontendDir = Resolve-Path (Join-Path $PSScriptRoot '..')
 Set-Location $frontendDir
+
+function Invoke-Checked {
+  param(
+    [string]$Label,
+    [scriptblock]$Action
+  )
+  $global:LASTEXITCODE = 0
+  & $Action
+  if ($LASTEXITCODE -ne 0) {
+    throw "构建步骤失败（$Label），退出码：$LASTEXITCODE"
+  }
+}
 
 Write-Host "`n=== 《哀鸿 · 雪落无声》Android 独立 APK 一键构建 ($BuildType) ===" -ForegroundColor Cyan
 
@@ -37,33 +50,38 @@ if (-not $env:ANDROID_HOME -and -not $env:ANDROID_SDK_ROOT) {
 
 if (-not (Test-Path (Join-Path $frontendDir 'node_modules'))) {
   Write-Host '[1/7] 安装前端依赖...' -ForegroundColor Yellow
-  npm.cmd install
+  Invoke-Checked 'npm install' { npm.cmd install }
 }
 
 if (-not (Test-Path (Join-Path $frontendDir 'node_modules\@capacitor\android'))) {
   Write-Host '[2/7] 安装 Capacitor 6 Android 原生插件...' -ForegroundColor Yellow
-  npm.cmd install @capacitor/cli@6 @capacitor/android@6 @capacitor/app@6 @capacitor/haptics@6 @capacitor/keyboard@6 @capacitor/status-bar@6 @capacitor/preferences@6 @capacitor-community/sqlite@6
+  Invoke-Checked 'install capacitor android' { npm.cmd install @capacitor/cli@6 @capacitor/android@6 @capacitor/app@6 @capacitor/haptics@6 @capacitor/keyboard@6 @capacitor/status-bar@6 @capacitor/preferences@6 @capacitor-community/sqlite@6 }
 }
 
 Write-Host '[3/7] 类型检查、边界扫描与 Web 构建...' -ForegroundColor Yellow
-npm.cmd run typecheck
-npm.cmd run check:public-boundary
-npm.cmd run build
+Invoke-Checked 'typecheck' { npm.cmd run typecheck }
+Invoke-Checked 'check:public-boundary' { npm.cmd run check:public-boundary }
+Invoke-Checked 'build' { npm.cmd run build }
 
 Write-Host '[4/7] 打包 Android WebView 独立内嵌引擎...' -ForegroundColor Yellow
-npm.cmd run build:engine:android
+Invoke-Checked 'build:engine:android' { npm.cmd run build:engine:android }
 Copy-Item -LiteralPath (Join-Path $frontendDir 'dist-android\android-engine.mjs') -Destination (Join-Path $frontendDir 'dist\android-engine.mjs') -Force
-node .\scripts\stage-builtin-model.mjs --android
+$effectiveBuiltin = ($WithBuiltin -or ($env:XUELUO_INCLUDE_BUILTIN -eq '1')) -and ($env:XUELUO_SKIP_BUILTIN -ne '1')
+if ($WithBuiltin) {
+  Invoke-Checked 'stage-builtin-model' { node .\scripts\stage-builtin-model.mjs --android --with-builtin }
+} else {
+  Invoke-Checked 'stage-builtin-model' { node .\scripts\stage-builtin-model.mjs --android }
+}
 
 if (-not (Test-Path (Join-Path $frontendDir 'android'))) {
   Write-Host '[5/7] 初始化 Capacitor Android 工程...' -ForegroundColor Yellow
-  npx.cmd cap add android
+  Invoke-Checked 'cap add android' { npx.cmd cap add android }
 }
 
 Write-Host '[6/7] 同步 Capacitor 资源、版本号、应用图标、原生壳与只读原稿...' -ForegroundColor Yellow
-npx.cmd cap sync android
-node .\scripts\sync-android-version.mjs
-node .\scripts\stage-android-story.mjs
+Invoke-Checked 'cap sync android' { npx.cmd cap sync android }
+Invoke-Checked 'sync-android-version' { node .\scripts\sync-android-version.mjs }
+Invoke-Checked 'stage-android-story' { node .\scripts\stage-android-story.mjs }
 $mainActivityTemplate = Join-Path $frontendDir 'scripts\MainActivity.template.java'
 $mainActivityDst = Join-Path $frontendDir 'android\app\src\main\java\cn\xueluowusheng\client\MainActivity.java'
 if ((Test-Path $mainActivityTemplate) -and (Test-Path (Split-Path $mainActivityDst -Parent))) {
@@ -130,14 +148,19 @@ if ($buildRoot -match '[^\x00-\x7F]') {
 Push-Location (Join-Path $buildRoot 'android')
 try {
   if ($BuildType -eq 'release') {
-    .\gradlew.bat assembleRelease --no-daemon
     $srcApk = Join-Path $frontendDir 'android\app\build\outputs\apk\release\app-release.apk'
+    if (Test-Path $srcApk) { Remove-Item -LiteralPath $srcApk -Force }
+    Invoke-Checked 'gradlew assembleRelease' { .\gradlew.bat assembleRelease --no-daemon }
     if (-not (Test-Path $srcApk)) {
-      $srcApk = Join-Path $frontendDir 'android\app\build\outputs\apk\release\app-release-unsigned.apk'
+      throw '正式 Release 构建未生成已签名的 app-release.apk（拒绝将 app-release-unsigned.apk 冒充正式包）。请检查 keystore.properties 与签名配置。'
     }
   } else {
-    .\gradlew.bat assembleDebug --no-daemon
     $srcApk = Join-Path $frontendDir 'android\app\build\outputs\apk\debug\app-debug.apk'
+    if (Test-Path $srcApk) { Remove-Item -LiteralPath $srcApk -Force }
+    Invoke-Checked 'gradlew assembleDebug' { .\gradlew.bat assembleDebug --no-daemon }
+    if (-not (Test-Path $srcApk)) {
+      throw "未找到本轮生成的 Debug APK：$srcApk"
+    }
   }
 } finally {
   Pop-Location
@@ -150,7 +173,30 @@ $releaseDir = Join-Path $frontendDir 'release'
 New-Item -ItemType Directory -Force -Path $releaseDir | Out-Null
 $pkg = Get-Content (Join-Path $frontendDir 'package.json') -Raw | ConvertFrom-Json
 $outApk = Join-Path $releaseDir ("雪落无声_{0}_Android_{1}.apk" -f $pkg.version, $BuildType)
+if (Test-Path $outApk) { Remove-Item -LiteralPath $outApk -Force }
 Copy-Item -LiteralPath $srcApk -Destination $outApk -Force
+
+$provPath = Join-Path $releaseDir '.release-provenance.json'
+$prov = @{ artifacts = @{} }
+if (Test-Path $provPath) {
+  try {
+    $loaded = Get-Content -LiteralPath $provPath -Raw | ConvertFrom-Json
+    if ($loaded.artifacts) {
+      foreach ($p in $loaded.artifacts.PSObject.Properties) {
+        $prov.artifacts[$p.Name] = $p.Value
+      }
+    }
+  } catch {}
+}
+$apkHash = (Get-FileHash -LiteralPath $outApk -Algorithm SHA256).Hash.ToLowerInvariant()
+$prov.artifacts[(Split-Path $outApk -Leaf)] = @{
+  sha256 = $apkHash
+  mode = $(if ($effectiveBuiltin) { 'with-builtin' } else { 'clean' })
+  version = [string]$pkg.version
+  signed = ($BuildType -eq 'release')
+  builtAt = (Get-Date).ToUniversalTime().ToString('o')
+}
+$prov | ConvertTo-Json -Depth 6 | Set-Content -LiteralPath $provPath -Encoding UTF8
 
 Write-Host "`n构建完成！APK 输出：$outApk" -ForegroundColor Green
 if ($OpenFolder) {

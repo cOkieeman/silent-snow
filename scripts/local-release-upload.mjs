@@ -11,6 +11,7 @@
  * - `--with-builtin`: opt-in only, and refuses to upload unless the GitHub repo is verified private.
  */
 import { execFileSync } from "node:child_process";
+import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -144,16 +145,66 @@ function resolveGithubRepoInfo(repoRoot) {
 
 function buildTarget(repoRoot, target, withBuiltin) {
   const psBase = ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File"];
-  const envOverride = withBuiltin ? {} : { XUELUO_SKIP_BUILTIN: "1" };
+  const envOverride = withBuiltin
+    ? { XUELUO_INCLUDE_BUILTIN: "1", XUELUO_SKIP_BUILTIN: "0" }
+    : { XUELUO_SKIP_BUILTIN: "1", XUELUO_INCLUDE_BUILTIN: "0" };
+  const builtinArgs = withBuiltin ? ["-WithBuiltin"] : [];
 
   if (target === "win") {
     const script = path.join(repoRoot, "frontend", "scripts", "build-win-release.ps1");
-    runInherited("powershell", [...psBase, script], repoRoot, envOverride);
+    runInherited("powershell", [...psBase, script, ...builtinArgs], repoRoot, envOverride);
     return;
   }
   const buildType = target === "android-release" ? "release" : "debug";
   const script = path.join(repoRoot, "frontend", "scripts", "build-android-release.ps1");
-  runInherited("powershell", [...psBase, script, "-BuildType", buildType], repoRoot, envOverride);
+  runInherited("powershell", [...psBase, script, "-BuildType", buildType, ...builtinArgs], repoRoot, envOverride);
+}
+
+function sha256File(filePath) {
+  const hash = crypto.createHash("sha256");
+  hash.update(fs.readFileSync(filePath));
+  return hash.digest("hex");
+}
+
+function apkContainsPrivatePreset(apkPath) {
+  const buf = fs.readFileSync(apkPath);
+  for (const marker of ["runtime-preset.dat", "runtime-preset.bin", "builtin-model.local.json"]) {
+    if (buf.includes(Buffer.from(marker, "utf8"))) return marker;
+  }
+  return null;
+}
+
+function verifyArtifactProvenance(repoRoot, appVersion, artifactPath, expectedMode) {
+  const provPath = path.join(repoRoot, "frontend", "release", ".release-provenance.json");
+  if (!fs.existsSync(provPath)) {
+    throw new Error(
+      `Refusing upload without verified build provenance (${provPath}). Rebuild without --skip-build first.`
+    );
+  }
+  const prov = JSON.parse(fs.readFileSync(provPath, "utf8"));
+  const fileName = path.basename(artifactPath);
+  const entry = prov?.artifacts?.[fileName];
+  if (!entry || typeof entry !== "object") {
+    throw new Error(`No provenance record found for ${fileName}. Rebuild without --skip-build first.`);
+  }
+  const actualHash = sha256File(artifactPath);
+  if (String(entry.sha256 || "").toLowerCase() !== actualHash) {
+    throw new Error(`SHA-256 mismatch for ${fileName}: artifact changed after recorded build.`);
+  }
+  if (String(entry.version || "") !== appVersion) {
+    throw new Error(`Provenance version mismatch for ${fileName}: expected ${appVersion}, got ${entry.version}.`);
+  }
+  if (expectedMode === "clean" && entry.mode !== "clean") {
+    throw new Error(
+      `Refusing clean upload of ${fileName}: recorded build mode is "${entry.mode}". Rebuild in clean mode without --skip-build.`
+    );
+  }
+  if (expectedMode === "clean" && fileName.toLowerCase().endsWith(".apk")) {
+    const leaked = apkContainsPrivatePreset(artifactPath);
+    if (leaked) {
+      throw new Error(`Refusing clean upload of ${fileName}: detected embedded private preset marker "${leaked}".`);
+    }
+  }
 }
 
 function uploadRelease(repoRoot, repoSlug, tag, title, prerelease, files, notes) {
@@ -223,10 +274,12 @@ function main() {
     }
   }
 
+  const expectedMode = opts.withBuiltin ? "with-builtin" : "clean";
   for (const item of artifacts) {
     if (!fs.existsSync(item.path) || fs.statSync(item.path).size === 0) {
       throw new Error(`Expected artifact missing or empty: ${item.path}`);
     }
+    verifyArtifactProvenance(opts.repoRoot, appVersion, item.path, expectedMode);
   }
 
   if (!opts.noUpload && repoInfo) {

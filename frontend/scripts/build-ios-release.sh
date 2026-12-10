@@ -13,12 +13,17 @@ FRONTEND_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
 ROOT_DIR="$(cd "$FRONTEND_DIR/.." && pwd)"
 
 TARGET_MODE="ipa"
+WITH_BUILTIN="0"
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --target)
       TARGET_MODE="${2:-ipa}"
       shift 2
+      ;;
+    --with-builtin)
+      WITH_BUILTIN="1"
+      shift
       ;;
     *)
       echo "未知参数: $1"
@@ -73,7 +78,11 @@ npm run build
 echo "[4/7] 打包 iOS WKWebView 内嵌本地引擎..."
 npm run build:engine:mobile
 cp -f ./dist-android/android-engine.mjs ./dist/android-engine.mjs
-node ./scripts/stage-builtin-model.mjs --mobile
+if [[ "$WITH_BUILTIN" == "1" ]]; then
+  node ./scripts/stage-builtin-model.mjs --mobile --with-builtin
+else
+  node ./scripts/stage-builtin-model.mjs --mobile
+fi
 
 if [[ ! -d "$FRONTEND_DIR/ios" ]]; then
   echo "[5/7] 初始化 Capacitor iOS 工程..."

@@ -14,6 +14,7 @@ ROOT_DIR="$(cd "$FRONTEND_DIR/.." && pwd)"
 
 ARCH_MODE="both"
 SIGNED_MODE="0"
+WITH_BUILTIN="0"
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
@@ -23,6 +24,10 @@ while [[ $# -gt 0 ]]; do
       ;;
     --signed)
       SIGNED_MODE="1"
+      shift
+      ;;
+    --with-builtin)
+      WITH_BUILTIN="1"
       shift
       ;;
     *)
@@ -77,7 +82,11 @@ npm run check:public-boundary
 echo "[5/6] 构建前端界面、本地引擎包与可选内置配置..."
 npm run build
 npm run build:engine
-node ./scripts/stage-builtin-model.mjs
+if [[ "$WITH_BUILTIN" == "1" ]]; then
+  node ./scripts/stage-builtin-model.mjs --with-builtin
+else
+  node ./scripts/stage-builtin-model.mjs
+fi
 
 echo "[6/6] 使用 electron-builder 打包 macOS .dmg / .zip..."
 if [[ "$SIGNED_MODE" != "1" ]]; then

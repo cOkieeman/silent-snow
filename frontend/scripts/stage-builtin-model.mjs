@@ -21,22 +21,26 @@ const envPath = path.join(frontendRoot, '.env.builtin.local');
 const electronTarget = path.join(frontendRoot, 'dist-electron', 'runtime-preset.bin');
 const mobileTarget = path.join(frontendRoot, 'dist', 'assets', 'runtime-preset.dat');
 const includeMobile = process.argv.includes('--android') || process.argv.includes('--mobile');
-const skipBuiltin = process.env.XUELUO_SKIP_BUILTIN === '1';
+const explicitIncludeBuiltin =
+  process.argv.includes('--with-builtin') || process.env.XUELUO_INCLUDE_BUILTIN === '1';
+const skipBuiltin = process.env.XUELUO_SKIP_BUILTIN === '1' || !explicitIncludeBuiltin;
 
-// Remove legacy build outputs by name, including on builds without private profiles.
+// Remove legacy and stale preset outputs unconditionally before deciding whether to stage.
 for (const directory of ['electron', 'dist']) {
   fs.rmSync(path.join(frontendRoot, directory, 'builtin-model.local.json'), { force: true });
 }
-if (!includeMobile) fs.rmSync(mobileTarget, { force: true });
+fs.rmSync(electronTarget, { force: true });
+fs.rmSync(mobileTarget, { force: true });
+
 const profiles = skipBuiltin ? [] : loadBuiltinProfilesFromEnvFile(envPath);
 
 if (profiles.length === 0) {
-  fs.rmSync(electronTarget, { force: true });
-  fs.rmSync(mobileTarget, { force: true });
   console.log(
-    skipBuiltin
-      ? '[builtin-model] XUELUO_SKIP_BUILTIN=1 — building clean package (0 built-in keys).'
-      : '[builtin-model] No .env.builtin.local key found — building clean public package (0 built-in keys).'
+    process.env.XUELUO_SKIP_BUILTIN === '1'
+      ? '[builtin-model] XUELUO_SKIP_BUILTIN=1 — building clean public package (0 built-in keys).'
+      : !explicitIncludeBuiltin
+        ? '[builtin-model] Clean public mode (default) — 0 built-in keys staged. Pass --with-builtin or XUELUO_INCLUDE_BUILTIN=1 for private test builds.'
+        : '[builtin-model] No .env.builtin.local key found — building clean public package (0 built-in keys).'
   );
   process.exit(0);
 }
