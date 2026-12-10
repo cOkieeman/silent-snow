@@ -1,0 +1,1359 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>《哀鸿 · 雪落无声》编剧一键交稿台</title>
+  <style>
+    :root {
+      --bg: #f5efe3;
+      --paper: #fbf8f1;
+      --paper-2: #f1e9da;
+      --ink: #221d18;
+      --ink-soft: #645a4f;
+      --line: #dccfb8;
+      --seal: #8c2d19;
+      --seal-hover: #732312;
+      --ok: #26603f;
+      --ok-bg: #eaf4ed;
+      --warn: #8a5b00;
+      --warn-bg: #fdf4dc;
+      --err: #a3261d;
+      --err-bg: #fcebe9;
+      --shadow: 0 8px 28px rgba(42, 31, 20, 0.08);
+    }
+
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: "Noto Serif SC", "Source Han Serif SC", "Songti SC", "Microsoft YaHei", sans-serif;
+      background: radial-gradient(circle at top right, #efe6d4 0%, var(--bg) 55%, #ede3cf 100%);
+      color: var(--ink);
+      line-height: 1.6;
+      min-height: 100vh;
+      padding: 28px 16px 48px;
+    }
+
+    .container {
+      max-width: 880px;
+      margin: 0 auto;
+      display: flex;
+      flex-direction: column;
+      gap: 18px;
+    }
+
+    .header {
+      background: var(--paper);
+      border: 1px solid var(--line);
+      border-radius: 14px;
+      padding: 22px 26px;
+      box-shadow: var(--shadow);
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-start;
+      gap: 16px;
+      flex-wrap: wrap;
+    }
+
+    .brand-title {
+      margin: 0;
+      font-size: 22px;
+      font-weight: 700;
+      letter-spacing: 0.03em;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .seal-badge {
+      display: inline-block;
+      background: var(--seal);
+      color: #fff;
+      font-size: 12px;
+      font-weight: 600;
+      padding: 2px 8px;
+      border-radius: 4px;
+      letter-spacing: 0.06em;
+    }
+
+    .brand-sub {
+      margin: 6px 0 0;
+      font-size: 13.5px;
+      color: var(--ink-soft);
+    }
+
+    .status-pill {
+      font-family: ui-sans-serif, system-ui, sans-serif;
+      font-size: 12.5px;
+      padding: 6px 12px;
+      border-radius: 999px;
+      border: 1px solid var(--line);
+      background: var(--paper-2);
+      color: var(--ink-soft);
+      white-space: nowrap;
+    }
+    .status-pill.is-ok { background: var(--ok-bg); color: var(--ok); border-color: #b7dcc3; }
+    .status-pill.is-err { background: var(--err-bg); color: var(--err); border-color: #efc0bb; }
+
+    .card {
+      background: var(--paper);
+      border: 1px solid var(--line);
+      border-radius: 14px;
+      padding: 20px 24px;
+      box-shadow: var(--shadow);
+    }
+
+    .step-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 12px;
+      margin-bottom: 12px;
+      flex-wrap: wrap;
+    }
+
+    .step-title {
+      margin: 0;
+      font-size: 16.5px;
+      font-weight: 700;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .step-num {
+      width: 24px;
+      height: 24px;
+      border-radius: 50%;
+      background: var(--seal);
+      color: #fff;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 13px;
+      font-family: ui-sans-serif, system-ui, sans-serif;
+    }
+
+    .muted {
+      font-size: 13px;
+      color: var(--ink-soft);
+      margin: 0;
+    }
+
+    .row {
+      display: flex;
+      gap: 10px;
+      align-items: center;
+      flex-wrap: wrap;
+    }
+
+    input[type="text"],
+    input[type="password"],
+    textarea {
+      width: 100%;
+      font-family: ui-sans-serif, system-ui, "Microsoft YaHei", sans-serif;
+      font-size: 14px;
+      padding: 10px 12px;
+      border: 1px solid #cbbba0;
+      border-radius: 8px;
+      background: #fffdf8;
+      color: var(--ink);
+      outline: none;
+    }
+    input:focus, textarea:focus {
+      border-color: var(--seal);
+      box-shadow: 0 0 0 3px rgba(140, 45, 25, 0.1);
+    }
+
+    textarea {
+      min-height: 140px;
+      resize: vertical;
+      line-height: 1.55;
+    }
+
+    .token-input-wrap {
+      flex: 1 1 320px;
+      display: flex;
+      gap: 8px;
+    }
+
+    .btn {
+      font-family: ui-sans-serif, system-ui, "Microsoft YaHei", sans-serif;
+      font-size: 13.5px;
+      font-weight: 600;
+      padding: 9px 15px;
+      border-radius: 8px;
+      border: 1px solid #cbbba0;
+      background: var(--paper-2);
+      color: var(--ink);
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      transition: all 0.15s ease;
+      text-decoration: none;
+    }
+    .btn:hover:not(:disabled) { background: #e7dcc7; }
+    .btn:disabled { opacity: 0.5; cursor: not-allowed; }
+
+    .btn-primary {
+      background: var(--seal);
+      color: #fff;
+      border-color: var(--seal);
+      padding: 11px 22px;
+      font-size: 14.5px;
+    }
+    .btn-primary:hover:not(:disabled) { background: var(--seal-hover); }
+
+    .btn-ghost {
+      background: transparent;
+      border-color: transparent;
+      color: var(--seal);
+      padding: 6px 10px;
+    }
+    .btn-ghost:hover:not(:disabled) { background: rgba(140, 45, 25, 0.08); }
+
+    details.guide {
+      margin-top: 12px;
+      background: var(--paper-2);
+      border: 1px solid var(--line);
+      border-radius: 10px;
+      padding: 10px 14px;
+      font-size: 13px;
+    }
+    details.guide summary {
+      cursor: pointer;
+      font-weight: 600;
+      color: var(--seal);
+    }
+    details.guide ol {
+      margin: 8px 0 4px;
+      padding-left: 20px;
+    }
+    details.guide li { margin-bottom: 4px; }
+
+    .dropzone {
+      border: 2px dashed #bfa988;
+      border-radius: 12px;
+      background: #fffcf5;
+      padding: 32px 20px;
+      text-align: center;
+      cursor: pointer;
+      transition: all 0.15s ease;
+    }
+    .dropzone:hover, .dropzone.is-dragover {
+      border-color: var(--seal);
+      background: #fdf6eb;
+    }
+    .dropzone-main {
+      font-size: 15.5px;
+      font-weight: 700;
+      margin-bottom: 6px;
+    }
+    .dropzone-sub {
+      font-size: 13px;
+      color: var(--ink-soft);
+    }
+
+    .banner {
+      padding: 12px 14px;
+      border-radius: 10px;
+      font-size: 13.5px;
+      margin-top: 12px;
+      border: 1px solid transparent;
+    }
+    .banner.is-ok { background: var(--ok-bg); color: var(--ok); border-color: #b7dcc3; }
+    .banner.is-warn { background: var(--warn-bg); color: var(--warn); border-color: #ead39a; }
+    .banner.is-err { background: var(--err-bg); color: var(--err); border-color: #efc0bb; }
+
+    .banner ul { margin: 6px 0 0; padding-left: 20px; }
+
+    table.file-table {
+      width: 100%;
+      border-collapse: collapse;
+      margin-top: 12px;
+      font-size: 13px;
+      font-family: ui-sans-serif, system-ui, "Microsoft YaHei", sans-serif;
+    }
+    table.file-table th, table.file-table td {
+      text-align: left;
+      padding: 8px 10px;
+      border-bottom: 1px solid var(--line);
+    }
+    table.file-table th {
+      color: var(--ink-soft);
+      font-weight: 600;
+      font-size: 12px;
+    }
+    .tag {
+      display: inline-block;
+      padding: 2px 7px;
+      border-radius: 5px;
+      font-size: 11.5px;
+      font-weight: 600;
+    }
+    .tag-change { background: #fde9d9; color: #8c2d19; }
+    .tag-add { background: #e4f2e8; color: #26603f; }
+    .tag-same { background: #ece6da; color: #6c6257; }
+    .tag-note { background: #e8eef8; color: #244a80; }
+
+    .field-grid {
+      display: grid;
+      grid-template-columns: 220px 1fr;
+      gap: 12px;
+      margin-bottom: 12px;
+    }
+    @media (max-width: 640px) {
+      .field-grid { grid-template-columns: 1fr; }
+    }
+    .field-label {
+      display: block;
+      font-size: 12.5px;
+      font-weight: 600;
+      color: var(--ink-soft);
+      margin-bottom: 5px;
+    }
+
+    .submit-bar {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 12px;
+      margin-top: 14px;
+      flex-wrap: wrap;
+    }
+
+    .hidden { display: none !important; }
+    code {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      background: rgba(0, 0, 0, 0.05);
+      padding: 1px 5px;
+      border-radius: 4px;
+      font-size: 12.5px;
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header class="header">
+      <div>
+        <h1 class="brand-title">
+          《哀鸿 · 雪落无声》编剧一键交稿台
+          <span class="seal-badge">仅提交到 script 分支</span>
+        </h1>
+        <p class="brand-sub">
+          直接把 ChatGPT 产出的剧本 <code>.zip</code> 压缩包（及《改动清单 .md》）拖进来：自动解包、查错、对比差异，并一键发 PR 到 <code>script</code> 分支。
+        </p>
+      </div>
+      <div id="connPill" class="status-pill">未连接 GitHub</div>
+    </header>
+
+    <!-- Step 1: GitHub Token -->
+    <section class="card">
+      <div class="step-head">
+        <h2 class="step-title"><span class="step-num">1</span>连接 GitHub（首次填一次，本机自动记住）</h2>
+        <a class="btn btn-ghost" target="_blank" rel="noopener"
+           href="https://github.com/settings/tokens/new?scopes=repo&description=silent-snow-writer">
+          去生成 Token（10 秒）↗
+        </a>
+      </div>
+      <div class="row">
+        <div class="token-input-wrap">
+          <input id="tokenInput" type="password" placeholder="粘贴你的 GitHub Classic Token（ghp_... 开头）" autocomplete="off" />
+          <button id="toggleTokenBtn" type="button" class="btn">显示</button>
+        </div>
+        <button id="connectBtn" type="button" class="btn">测试并连接</button>
+      </div>
+      <div class="row" style="margin-top: 8px; justify-content: space-between;">
+        <label style="font-size: 13px; color: var(--ink-soft); cursor: pointer;">
+          <input id="rememberToken" type="checkbox" checked /> 在当前浏览器记住此 Token（只存本机，不上传给任何第三方）
+        </label>
+        <span id="scriptBranchInfo" class="muted">目标仓库：<code>cOkieeman/silent-snow</code>（分支 <code>script</code>）</span>
+      </div>
+      <div id="connMsg" class="banner hidden"></div>
+
+      <details class="guide">
+        <summary>第一次用？点我看 3 步怎么拿 Token（只需要做一次）</summary>
+        <ol>
+          <li>先确认你已经点了协作者邀请链接接受邀请：<a target="_blank" rel="noopener" href="https://github.com/cOkieeman/silent-snow/invitations">点此接受仓库邀请</a>。</li>
+          <li>点右上角的 <strong>「去生成 Token（10 秒）」</strong>（会打开 GitHub 的 <b>Personal access tokens (classic)</b> 页面，<code>repo</code> 权限已自动勾好；<b>注意不要用 Fine-grained Token</b>，协作者访问他人私库必须用 Classic Token）。</li>
+          <li>拉到页面最底点绿色按钮 <strong>Generate token</strong>，把生成的 <code>ghp_...</code> 字符串复制粘贴到上面，点 <strong>「测试并连接」</strong> 即可。</li>
+        </ol>
+      </details>
+    </section>
+
+    <!-- Step 2: Drop Zip / Files -->
+    <section class="card">
+      <div class="step-head">
+        <h2 class="step-title"><span class="step-num">2</span>拖入 ChatGPT 生成的剧本压缩包</h2>
+        <button id="clearFilesBtn" type="button" class="btn hidden">清空重选</button>
+      </div>
+
+      <div id="dropzone" class="dropzone" tabindex="0">
+        <div class="dropzone-main">把 <code>哀鸿·雪落无声_vXX.X.zip</code> 直接拖到这里，或点此选择文件</div>
+        <div class="dropzone-sub">支持同时多选：《改动清单 .md》可一起拖入，会自动填进下方 PR 说明里；也支持增量压缩包或散装文件。</div>
+        <input id="fileInput" type="file" multiple accept=".zip,.md,.txt,.json,.png,.jpg,.jpeg,.webp" class="hidden" />
+      </div>
+
+      <div id="validationBox" class="banner hidden"></div>
+      <div id="copyFixWrap" class="row hidden" style="margin-top: 8px;">
+        <button id="copyFixBtn" type="button" class="btn">一键复制“发给 ChatGPT 修复”的提示词</button>
+        <span id="copyFixHint" class="muted"></span>
+      </div>
+
+      <div id="fileListWrap" class="hidden">
+        <table class="file-table">
+          <thead>
+            <tr>
+              <th style="width: 36px;">传</th>
+              <th>仓库目标路径</th>
+              <th style="width: 110px;">大小</th>
+              <th style="width: 150px;">与现行 script 对比</th>
+            </tr>
+          </thead>
+          <tbody id="fileTableBody"></tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- Step 3: PR Description & Submit -->
+    <section class="card">
+      <div class="step-head">
+        <h2 class="step-title"><span class="step-num">3</span>确认改动说明并提交 PR 到 <code>script</code> 分支</h2>
+      </div>
+
+      <div class="field-grid">
+        <div>
+          <label class="field-label" for="versionInput">剧本版本号（自动识别）</label>
+          <input id="versionInput" type="text" placeholder="例如 v24.1" />
+        </div>
+        <div>
+          <label class="field-label" for="prTitleInput">PR 标题</label>
+          <input id="prTitleInput" type="text" placeholder="例如：剧本更新 v24.1" />
+        </div>
+      </div>
+
+      <div>
+        <label class="field-label" for="prNotesInput">本次改动说明（拖入改动清单 .md 会自动填入这里）</label>
+        <textarea id="prNotesInput" placeholder="简述本次改了哪些章节、对白、世界书或规则，方便 Soda 和自动化程序对照适配。"></textarea>
+      </div>
+
+      <div class="submit-bar">
+        <span class="muted">固定只向 <code>script</code> 分支发起 PR，绝不会误改 <code>main</code> 代码分支。</span>
+        <button id="submitBtn" type="button" class="btn btn-primary" disabled>一键校验并提交 PR 到 script</button>
+      </div>
+
+      <div id="submitResult" class="banner hidden"></div>
+    </section>
+  </div>
+
+  <script>
+    const REPO_OWNER = "cOkieeman";
+    const REPO_NAME = "silent-snow";
+    const TARGET_BRANCH = "script";
+    const TOKEN_STORAGE_KEY = "xueluo_writer_gh_token_v1";
+
+    const CANONICAL_SCRIPT_FILES = new Set([
+      "00_开团与主持手册.md",
+      "01_人物.md",
+      "02_原作文本.md",
+      "03_编剧补充规则.md",
+      "04_原文世界书.json",
+      "CG/01.png",
+      "CG/02.png",
+      "CG/03.png",
+      "CG/04.png",
+      "CG/05.png",
+      "CG/06.png",
+      "CG/07.png",
+    ]);
+
+    const REQUIRED_MANUAL_TARGETS = [
+      "fixed-intro",
+      "gate-opening",
+      "第一段 队伍里",
+      "第三段 偷听教学",
+      "2.2 一颗骰子，两种结果",
+      "0.3 车卡",
+      "4.1 方知宥",
+      "6.2 人物意愿与外部可行性",
+      "temple-night",
+      "fan-12",
+      "theatre-14",
+      "banquet-15",
+      "dance-15",
+      "cg",
+    ];
+
+    const REQUIRED_CHARACTER_TARGETS = [
+      "reflection",
+      "ref-r0",
+      "ref-r05",
+      "ref-r1",
+      "ref-r2",
+      "ref-r3",
+      "ref-r4",
+      "ref-r41",
+      "ref-r42",
+      "ref-r6",
+      "ref-r7",
+      "ref-continuity",
+      "ref-vitality",
+      "ref-reconcile",
+      "三、气口：在哪里把这一轮交给玩家",
+    ];
+
+    const VALID_STAGE_IDS = new Set([
+      "W01_FIRST_NIGHT",
+      "W02_POX_TEMPLE_DAY11",
+      "W03_POX_TEMPLE_DAY12_TALK",
+      "W04_HUODE_OLD_LIN",
+      "W05_CITY_SHOP_INVESTIGATION",
+      "W06_DAY15_BANQUET",
+      "W07_COURTYARD_DAILY",
+      "W08_COURTYARD_WALL_SACHET",
+      "W09_INQUIRY_TIGHTENED",
+      "W10_DEPARTURE_FERRY_FATE",
+      "W11_RECONCILIATION",
+    ]);
+
+    const PNG_SIG = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
+
+    const state = {
+      token: "",
+      userLogin: "",
+      canPush: false,
+      baseCommitSha: "",
+      baseTreeSha: "",
+      remoteTree: new Map(), // path -> { sha, size }
+      items: [], // { path, bytes, text, sha, lfSha, status, include, isChangelog, isCanonical }
+      validation: { ok: true, errors: [], warnings: [] },
+      submitting: false,
+    };
+
+    const $ = (id) => document.getElementById(id);
+
+    function formatBytes(n) {
+      if (n < 1024) return `${n} B`;
+      if (n < 1024 * 1024) return `${(n / 1024).toFixed(1)} KB`;
+      return `${(n / (1024 * 1024)).toFixed(2)} MB`;
+    }
+
+    function escapeHtml(s) {
+      return String(s)
+        .replaceAll("&", "&amp;")
+        .replaceAll("<", "&lt;")
+        .replaceAll(">", "&gt;")
+        .replaceAll('"', "&quot;");
+    }
+
+    function isTextPath(p) {
+      return /\.(md|txt|json)$/i.test(p);
+    }
+
+    function isChangelogFilename(name) {
+      const base = name.split("/").pop() || "";
+      if (!/\.(md|txt)$/i.test(base)) return false;
+      if (CANONICAL_SCRIPT_FILES.has(base)) return false;
+      return /改动清单|更新清单|修改说明|changelog|playtest|给soda|待办/i.test(base);
+    }
+
+    function shouldIgnorePath(rawPath) {
+      const p = rawPath.replace(/\\/g, "/");
+      const parts = p.split("/").filter(Boolean);
+      if (parts.length === 0) return true;
+      const base = parts[parts.length - 1];
+      if (parts.some((seg) => seg === "__MACOSX" || seg === ".git" || seg === "node_modules" || seg === ".github")) {
+        return true;
+      }
+      if (base === ".DS_Store" || base === "Thumbs.db" || base === "desktop.ini") return true;
+      if (/\.(zip|rar|7z|exe|apk|dmg|ipa|sqlite|db)$/i.test(base)) return true;
+      return false;
+    }
+
+    function bytesToBase64(bytes) {
+      let binary = "";
+      const chunkSize = 0x4000;
+      for (let i = 0; i < bytes.length; i += chunkSize) {
+        const slice = bytes.subarray(i, i + chunkSize);
+        binary += String.fromCharCode.apply(null, slice);
+      }
+      return btoa(binary);
+    }
+
+    async function gitBlobSha1(bytes) {
+      const header = new TextEncoder().encode(`blob ${bytes.length}\0`);
+      const combined = new Uint8Array(header.length + bytes.length);
+      combined.set(header, 0);
+      combined.set(bytes, header.length);
+      const digest = await crypto.subtle.digest("SHA-1", combined);
+      return Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, "0")).join("");
+    }
+
+    function normalizeLfBytes(bytes) {
+      const text = new TextDecoder("utf-8").decode(bytes).replace(/\r\n/g, "\n");
+      return new TextEncoder().encode(text);
+    }
+
+    function decodeZipEntryName(nameBytes, flags) {
+      if ((flags & 0x800) !== 0) {
+        return new TextDecoder("utf-8").decode(nameBytes);
+      }
+      try {
+        return new TextDecoder("utf-8", { fatal: true }).decode(nameBytes);
+      } catch {
+        try {
+          return new TextDecoder("gb18030").decode(nameBytes);
+        } catch {
+          return new TextDecoder("utf-8").decode(nameBytes);
+        }
+      }
+    }
+
+    async function inflateDeflateRaw(compressedBytes) {
+      if (typeof DecompressionStream === "undefined") {
+        throw new Error("当前浏览器版本过低，请使用新版 Edge 或 Chrome 打开此页面。");
+      }
+      const stream = new Blob([compressedBytes]).stream().pipeThrough(new DecompressionStream("deflate-raw"));
+      const buf = await new Response(stream).arrayBuffer();
+      return new Uint8Array(buf);
+    }
+
+    async function parseZipEntries(arrayBuffer) {
+      const view = new DataView(arrayBuffer);
+      const bytes = new Uint8Array(arrayBuffer);
+      const minOffset = Math.max(0, bytes.length - 65557);
+      let eocdOffset = -1;
+      for (let i = bytes.length - 22; i >= minOffset; i -= 1) {
+        if (view.getUint32(i, true) === 0x06054b50) {
+          eocdOffset = i;
+          break;
+        }
+      }
+      if (eocdOffset === -1) {
+        throw new Error("无法识别为有效的 .zip 压缩包（未找到 ZIP 目录尾）。");
+      }
+
+      const entryCount = view.getUint16(eocdOffset + 10, true);
+      let cdOffset = view.getUint32(eocdOffset + 16, true);
+      const results = [];
+
+      for (let idx = 0; idx < entryCount; idx += 1) {
+        if (cdOffset + 46 > bytes.length || view.getUint32(cdOffset, true) !== 0x02014b50) {
+          throw new Error("ZIP 中央目录损坏，请重新下载压缩包。");
+        }
+        const flags = view.getUint16(cdOffset + 8, true);
+        const method = view.getUint16(cdOffset + 10, true);
+        const compSize = view.getUint32(cdOffset + 20, true);
+        const nameLen = view.getUint16(cdOffset + 28, true);
+        const extraLen = view.getUint16(cdOffset + 30, true);
+        const commentLen = view.getUint16(cdOffset + 32, true);
+        const localOffset = view.getUint32(cdOffset + 42, true);
+
+        const nameBytes = bytes.subarray(cdOffset + 46, cdOffset + 46 + nameLen);
+        const rawName = decodeZipEntryName(nameBytes, flags);
+        cdOffset += 46 + nameLen + extraLen + commentLen;
+
+        if (rawName.endsWith("/")) continue;
+        if (view.getUint32(localOffset, true) !== 0x04034b50) {
+          throw new Error(`ZIP 文件头损坏：${rawName}`);
+        }
+        const lhNameLen = view.getUint16(localOffset + 26, true);
+        const lhExtraLen = view.getUint16(localOffset + 28, true);
+        const dataStart = localOffset + 30 + lhNameLen + lhExtraLen;
+        const compressedSlice = bytes.subarray(dataStart, dataStart + compSize);
+
+        let uncompressed;
+        if (method === 0) {
+          uncompressed = compressedSlice.slice();
+        } else if (method === 8) {
+          uncompressed = await inflateDeflateRaw(compressedSlice);
+        } else {
+          throw new Error(`暂不支持的 ZIP 压缩方式 (${method})：${rawName}，请用标准 ZIP 格式打包。`);
+        }
+        results.push({ rawPath: rawName, bytes: uncompressed });
+      }
+      return results;
+    }
+
+    function stripOuterStoryPrefix(entries) {
+      const cleaned = entries
+        .map((e) => ({ ...e, normPath: e.rawPath.replace(/\\/g, "/").replace(/^\.\//, "").replace(/^\/+/, "") }))
+        .filter((e) => !shouldIgnorePath(e.normPath));
+
+      // Find the shallowest folder containing a canonical root file like 00_开团与主持手册.md
+      const anchorNames = new Set([
+        "00_开团与主持手册.md",
+        "01_人物.md",
+        "02_原作文本.md",
+        "03_编剧补充规则.md",
+        "04_原文世界书.json",
+      ]);
+      let detectedPrefix = "";
+      for (const e of cleaned) {
+        const parts = e.normPath.split("/");
+        const fileName = parts[parts.length - 1];
+        if (anchorNames.has(fileName) && parts.length > 1) {
+          detectedPrefix = parts.slice(0, -1).join("/") + "/";
+          break;
+        }
+      }
+      if (!detectedPrefix && cleaned.length > 0) {
+        const firstSegs = new Set(cleaned.map((e) => e.normPath.split("/")[0]));
+        if (firstSegs.size === 1) {
+          const sole = [...firstSegs][0];
+          if (sole && sole.toUpperCase() !== "CG" && cleaned.every((e) => e.normPath.includes("/"))) {
+            detectedPrefix = sole + "/";
+          }
+        }
+      }
+
+      return cleaned.map((e) => {
+        let rel = detectedPrefix && e.normPath.startsWith(detectedPrefix)
+          ? e.normPath.slice(detectedPrefix.length)
+          : e.normPath;
+        rel = rel.replace(/^cg\/(0[1-7]\.png)$/i, "CG/$1");
+        return { path: rel, bytes: e.bytes };
+      });
+    }
+
+    function indexMarkdownSections(text) {
+      const sections = [];
+      const open = [];
+      let line = 0;
+      let offset = 0;
+      let anchor;
+      for (const row of text.split("\n")) {
+        line += 1;
+        const heading = /^(#{1,6}) +(.+?)\r?$/.exec(row);
+        const marker = /^<a id="([^"]+)"><\/a>\s*$/.exec(row);
+        const anchoredLabel = anchor ? /^\*\*(.+?)\*\*(?:\s|$)/u.exec(row) : null;
+        const title = heading?.[2] ?? anchoredLabel?.[1];
+        if (marker) {
+          anchor = marker[1];
+        } else if (title) {
+          const depth = heading ? heading[1].length : Math.min(6, (open.at(-1)?.depth ?? 0) + 1);
+          while (open.length && open[open.length - 1].depth >= depth) {
+            open.pop().end = offset;
+          }
+          const section = { title, depth, line, anchor, start: offset, end: text.length };
+          anchor = undefined;
+          sections.push(section);
+          open.push(section);
+        } else if (row.trim()) {
+          anchor = undefined;
+        }
+        offset += row.length + 1;
+      }
+      return sections;
+    }
+
+    function validateItems() {
+      const errors = [];
+      const warnings = [];
+      const byPath = new Map(state.items.filter((i) => !i.isChangelog && (i.include || i.status === "unchanged")).map((i) => [i.path, i]));
+      const hasRemote = state.remoteTree.size > 0;
+      if (!hasRemote) {
+        warnings.push("尚未连接 GitHub：目前只检查了压缩包内自带的文件，连接后会自动补全对比远端 script 分支缺失文件。");
+      }
+
+      for (const reqPath of CANONICAL_SCRIPT_FILES) {
+        const local = byPath.get(reqPath);
+        const remote = state.remoteTree.get(reqPath);
+        if (hasRemote && !local && !remote) {
+          errors.push(`缺少必需文件：${reqPath}`);
+        }
+        if (local && local.bytes.length === 0) {
+          errors.push(`文件不能为空：${reqPath}`);
+        }
+        if (local && reqPath.endsWith(".png")) {
+          if (local.bytes.length < 8 || PNG_SIG.some((b, i) => local.bytes[i] !== b)) {
+            errors.push(`PNG 文件头损坏：${reqPath}`);
+          }
+        }
+      }
+
+      const checkBook = (rel, requiredTargets) => {
+        const item = byPath.get(rel);
+        if (!item) return;
+        const text = item.text ?? new TextDecoder("utf-8").decode(item.bytes);
+        const sections = indexMarkdownSections(text);
+        for (const target of requiredTargets) {
+          const hit = sections.find((s) => s.anchor === target || s.title === target);
+          if (!hit) {
+            errors.push(`${rel} 缺少运行锚点或标题：${target}`);
+            continue;
+          }
+          if (target === "fixed-intro") {
+            const body = text.slice(hit.start, hit.end);
+            if (!body.split(/\r?\n/).some((row) => row.startsWith(">"))) {
+              errors.push(`${rel} 的 fixed-intro 缺少 '>' 固定导语引用行`);
+            }
+          }
+        }
+      };
+
+      checkBook("00_开团与主持手册.md", REQUIRED_MANUAL_TARGETS);
+      checkBook("01_人物.md", REQUIRED_CHARACTER_TARGETS);
+
+      const orig = byPath.get("02_原作文本.md");
+      const remoteOrig = state.remoteTree.get("02_原作文本.md");
+      if (orig && remoteOrig && orig.bytes.length < remoteOrig.size * 0.85) {
+        errors.push(
+          `02_原作文本.md 体积缩水超过 15%（原 ${formatBytes(remoteOrig.size)} → 现 ${formatBytes(orig.bytes.length)}），疑似被 ChatGPT 截断，已拦截提交！`
+        );
+      }
+
+      const sup = byPath.get("03_编剧补充规则.md");
+      if (sup) {
+        const text = sup.text ?? new TextDecoder("utf-8").decode(sup.bytes);
+        for (const m of text.matchAll(/^##[ \t]+\[stage:([A-Z0-9_]+)\]/gmu)) {
+          if (!VALID_STAGE_IDS.has(m[1])) {
+            warnings.push(`03_编剧补充规则.md 出现新阶段标记 [stage:${m[1]}]（请提醒 Soda 同步适配引擎）`);
+          }
+        }
+        if (text.length > 16000) {
+          warnings.push(`03_编剧补充规则.md 当前 ${text.length} 字符（建议控制在 16,000 字符内）`);
+        }
+      }
+
+      const wb = byPath.get("04_原文世界书.json");
+      if (wb) {
+        const text = wb.text ?? new TextDecoder("utf-8").decode(wb.bytes);
+        const remoteWb = state.remoteTree.get("04_原文世界书.json");
+        if (remoteWb && wb.status === "changed" && wb.bytes.length < remoteWb.size - 500) {
+          warnings.push(
+            `04_原文世界书.json 体积比当前 script 分支小（${formatBytes(wb.bytes.length)} vs ${formatBytes(remoteWb.size)}），请确认不是旧版未清洗世界书覆盖了新版；如无改动可在下方取消勾选 04_原文世界书.json。`
+          );
+        }
+        try {
+          const doc = JSON.parse(text);
+          if (!doc || typeof doc !== "object" || doc.version !== 1 || !Array.isArray(doc.entries)) {
+            errors.push('04_原文世界书.json 顶层必须为 { "version": 1, "entries": [...] }');
+          } else {
+            const seenIds = new Set();
+            const junkTail = /([。！？…—”」』])\s*(?:[\]］]|[\\/`<>$+@!&:~^(){}|,;0-9A-Za-z"'])+$/u;
+            const uiNoise = /關閉對話方塊|载入此存盘|是否初始化所有设定|解锁条件：阅读/u;
+            for (const [idx, entry] of doc.entries.entries()) {
+              if (!entry || typeof entry !== "object") {
+                errors.push(`04_原文世界书.json entries[${idx}] 不是有效对象`);
+                continue;
+              }
+              const id = typeof entry.id === "string" ? entry.id.trim() : "";
+              const title = typeof entry.title === "string" ? entry.title.trim() : "";
+              const content = typeof entry.content === "string" ? entry.content.trim() : "";
+              if (!id) errors.push(`04_原文世界书.json entries[${idx}] 缺少非空 id`);
+              else if (seenIds.has(id)) errors.push(`04_原文世界书.json 存在重复 id：${id}`);
+              else seenIds.add(id);
+              if (!title) errors.push(`04_原文世界书.json [${id || idx}] 缺少非空 title`);
+              if (typeof entry.enabled !== "boolean") errors.push(`04_原文世界书.json [${id || idx}] enabled 必须为布尔值`);
+              if (!Array.isArray(entry.keywords)) errors.push(`04_原文世界书.json [${id || idx}] keywords 必须为字符串数组`);
+              if (!content) {
+                errors.push(`04_原文世界书.json [${id || idx}] content 不能为空`);
+                continue;
+              }
+              if (uiNoise.test(content)) errors.push(`04_原文世界书.json [${id || idx}] 含疑似菜单/UI解包噪声`);
+              for (const [lno, line] of content.split(/\r?\n/).entries()) {
+                if (junkTail.test(line)) {
+                  errors.push(`04_原文世界书.json [${id || idx}] 第 ${lno + 1} 行末尾含疑似解包残留字符`);
+                }
+              }
+            }
+          }
+        } catch (err) {
+          errors.push(`04_原文世界书.json 解析失败：${err instanceof Error ? err.message : String(err)}`);
+        }
+      }
+
+      const extraItems = [...byPath.values()].filter((i) => !i.isCanonical);
+      if (extraItems.length > 0) {
+        warnings.push(
+          `包内含 ${extraItems.length} 个新增非标准文件（${extraItems.map((i) => i.path).join("、")}），如确需一起提交给 Soda 请保留勾选，不需要则可在下表取消勾选。`
+        );
+      }
+
+      state.validation = { ok: errors.length === 0, errors, warnings };
+    }
+
+    async function ghRequest(apiPath, options = {}) {
+      const headers = {
+        Accept: "application/vnd.github+json",
+        "X-GitHub-Api-Version": "2022-11-28",
+        ...(options.headers || {}),
+      };
+      if (state.token) {
+        headers.Authorization = `Bearer ${state.token}`;
+      }
+      const res = await fetch(`https://api.github.com${apiPath}`, { ...options, headers });
+      const text = await res.text();
+      let data = null;
+      try { data = text ? JSON.parse(text) : null; } catch { data = text; }
+      if (!res.ok) {
+        const msg = data && typeof data === "object" && data.message ? data.message : `HTTP ${res.status}`;
+        const err = new Error(msg);
+        err.status = res.status;
+        err.data = data;
+        throw err;
+      }
+      return data;
+    }
+
+    async function refreshDiffAgainstRemote() {
+      for (const item of state.items) {
+        if (item.isChangelog) {
+          item.status = "changelog";
+          item.include = false;
+          continue;
+        }
+        const remote = state.remoteTree.get(item.path);
+        if (!remote) {
+          item.status = "added";
+        } else if (item.sha === remote.sha || (item.lfSha && item.lfSha === remote.sha)) {
+          item.status = "unchanged";
+          item.include = false;
+        } else {
+          item.status = "changed";
+        }
+      }
+    }
+
+    function renderUI() {
+      const pill = $("connPill");
+      if (state.canPush) {
+        pill.className = "status-pill is-ok";
+        pill.textContent = `已连接：${state.userLogin}（可提交 script PR）`;
+      } else if (state.userLogin) {
+        pill.className = "status-pill is-err";
+        pill.textContent = `已登录 ${state.userLogin}（无写入权限）`;
+      } else {
+        pill.className = "status-pill";
+        pill.textContent = "未连接 GitHub";
+      }
+
+      $("clearFilesBtn").classList.toggle("hidden", state.items.length === 0);
+      $("fileListWrap").classList.toggle("hidden", state.items.length === 0);
+
+      const vbox = $("validationBox");
+      const fixWrap = $("copyFixWrap");
+      if (state.items.length === 0) {
+        vbox.classList.add("hidden");
+        fixWrap.classList.add("hidden");
+      } else {
+        vbox.classList.remove("hidden");
+        const { ok, errors, warnings } = state.validation;
+        if (!ok) {
+          vbox.className = "banner is-err";
+          vbox.innerHTML =
+            `<strong>❌ 体检未通过（发现 ${errors.length} 项问题，请先让 ChatGPT 补齐后再提交）：</strong><ul>` +
+            errors.map((e) => `<li>${escapeHtml(e)}</li>`).join("") +
+            (warnings.length ? warnings.map((w) => `<li>⚠️ ${escapeHtml(w)}</li>`).join("") : "") +
+            `</ul>`;
+          fixWrap.classList.remove("hidden");
+        } else if (warnings.length) {
+          vbox.className = "banner is-warn";
+          vbox.innerHTML =
+            `<strong>✅ 必需结构校验通过（有 ${warnings.length} 条提醒供确认）：</strong><ul>` +
+            warnings.map((w) => `<li>${escapeHtml(w)}</li>`).join("") +
+            `</ul>`;
+          fixWrap.classList.add("hidden");
+        } else {
+          vbox.className = "banner is-ok";
+          vbox.innerHTML = `<strong>✅ 全部静态体检通过！</strong> 运行锚点、世界书与文件完整性均合规。`;
+          fixWrap.classList.add("hidden");
+        }
+      }
+
+      const tbody = $("fileTableBody");
+      tbody.innerHTML = "";
+      for (const [idx, item] of state.items.entries()) {
+        const tr = document.createElement("tr");
+        const badge =
+          item.status === "changelog"
+            ? `<span class="tag tag-note">已填入 PR 说明</span>`
+            : item.status === "added"
+            ? `<span class="tag tag-add">新增文件</span>`
+            : item.status === "changed"
+            ? `<span class="tag tag-change">内容有更新</span>`
+            : `<span class="tag tag-same">与线上一致(跳过)</span>`;
+
+        const checkDisabled = item.isChangelog || item.status === "unchanged";
+        const checkedAttr = item.include && !checkDisabled ? "checked" : "";
+        tr.innerHTML = `
+          <td><input type="checkbox" data-idx="${idx}" ${checkedAttr} ${checkDisabled ? "disabled" : ""} /></td>
+          <td><code>${escapeHtml(item.path)}</code></td>
+          <td>${formatBytes(item.bytes.length)}</td>
+          <td>${badge}</td>
+        `;
+        tbody.appendChild(tr);
+      }
+
+      tbody.querySelectorAll('input[type="checkbox"]').forEach((cb) => {
+        cb.addEventListener("change", (ev) => {
+          const i = Number(ev.target.dataset.idx);
+          state.items[i].include = ev.target.checked;
+          validateItems();
+          renderUI();
+        });
+      });
+
+      const uploadableCount = state.items.filter((i) => !i.isChangelog && i.include && i.status !== "unchanged").length;
+      $("submitBtn").disabled =
+        state.submitting || !state.canPush || state.items.length === 0 || !state.validation.ok || uploadableCount === 0;
+    }
+
+    async function connectGitHub() {
+      const rawToken = $("tokenInput").value.trim();
+      const msgBox = $("connMsg");
+      if (!rawToken) {
+        msgBox.className = "banner is-err";
+        msgBox.textContent = "请先粘贴你的 GitHub Token。";
+        msgBox.classList.remove("hidden");
+        return;
+      }
+
+      state.token = rawToken;
+      if ($("rememberToken").checked) {
+        localStorage.setItem(TOKEN_STORAGE_KEY, rawToken);
+      } else {
+        localStorage.removeItem(TOKEN_STORAGE_KEY);
+      }
+
+      msgBox.className = "banner is-warn";
+      msgBox.textContent = "正在连接 GitHub 并读取 script 分支基线...";
+      msgBox.classList.remove("hidden");
+
+      try {
+        const user = await ghRequest("/user");
+        state.userLogin = user.login || "";
+
+        const repo = await ghRequest(`/repos/${REPO_OWNER}/${REPO_NAME}`);
+        state.canPush = Boolean(repo.permissions && (repo.permissions.push || repo.permissions.admin || repo.permissions.maintain));
+
+        if (!state.canPush) {
+          msgBox.className = "banner is-err";
+          msgBox.textContent = `账号 ${state.userLogin} 对仓库没有写入权限，请先去仓库邀请页面点击接受邀请。`;
+          renderUI();
+          return;
+        }
+
+        const ref = await ghRequest(`/repos/${REPO_OWNER}/${REPO_NAME}/git/ref/heads/${TARGET_BRANCH}`);
+        state.baseCommitSha = ref.object.sha;
+        const commit = await ghRequest(`/repos/${REPO_OWNER}/${REPO_NAME}/git/commits/${state.baseCommitSha}`);
+        state.baseTreeSha = commit.tree.sha;
+        const treeRes = await ghRequest(`/repos/${REPO_OWNER}/${REPO_NAME}/git/trees/${state.baseTreeSha}?recursive=1`);
+
+        state.remoteTree.clear();
+        for (const node of treeRes.tree || []) {
+          if (node.type === "blob") {
+            state.remoteTree.set(node.path, { sha: node.sha, size: node.size || 0 });
+          }
+        }
+
+        $("scriptBranchInfo").innerHTML = `已同步 <code>script</code> 基线（${state.baseCommitSha.slice(0, 7)} · 共 ${state.remoteTree.size} 个文件）`;
+        msgBox.className = "banner is-ok";
+        msgBox.textContent = `✅ 连接成功！当前登录账号为 ${state.userLogin}，已加载 script 分支最新文件指纹。`;
+
+        if (state.items.length > 0) {
+          await refreshDiffAgainstRemote();
+          validateItems();
+        }
+        renderUI();
+      } catch (err) {
+        state.canPush = false;
+        msgBox.className = "banner is-err";
+        let hint = err instanceof Error ? err.message : String(err);
+        if (err && (err.status === 401 || err.status === 403 || err.status === 404)) {
+          hint += " — 请确认：① 已接受仓库邀请；② 生成的是 Classic Token 且勾选了 repo 权限（不要用 Fine-grained Token）。";
+        }
+        msgBox.textContent = `连接失败：${hint}`;
+        renderUI();
+      }
+    }
+
+    async function handleIncomingFiles(fileList) {
+      const files = Array.from(fileList || []);
+      if (files.length === 0) return;
+
+      const parsedRaw = [];
+      let detectedVersion = "";
+
+      for (const file of files) {
+        const lower = file.name.toLowerCase();
+        if (lower.endsWith(".zip")) {
+          const vm = /(v\d+\.\d+(?:\.\d+)?)/i.exec(file.name);
+          if (vm && !detectedVersion) detectedVersion = vm[1];
+          const buf = await file.arrayBuffer();
+          const zipEntries = await parseZipEntries(buf);
+          const normalized = stripOuterStoryPrefix(zipEntries);
+          for (const e of normalized) parsedRaw.push(e);
+        } else if (!shouldIgnorePath(file.name)) {
+          const bytes = new Uint8Array(await file.arrayBuffer());
+          parsedRaw.push({ path: file.name, bytes });
+        }
+      }
+
+      const hasZip = files.some((f) => f.name.toLowerCase().endsWith(".zip"));
+      const map = new Map();
+      // If dropping loose files (like a separate changelog .md or hotfix .json) after a .zip, merge on top of existing items.
+      if (!hasZip) {
+        for (const prev of state.items) {
+          map.set(prev.path, { path: prev.path, bytes: prev.bytes });
+        }
+      }
+      for (const entry of parsedRaw) {
+        map.set(entry.path, entry);
+      }
+      if (hasZip && parsedRaw.every((e) => !isChangelogFilename(e.path))) {
+        for (const prev of state.items) {
+          if (prev.isChangelog && !map.has(prev.path)) {
+            map.set(prev.path, { path: prev.path, bytes: prev.bytes });
+          }
+        }
+      }
+
+      const nextItems = [];
+      const changelogSections = [];
+
+      for (const entry of map.values()) {
+        const sha = await gitBlobSha1(entry.bytes);
+        const text = isTextPath(entry.path) ? new TextDecoder("utf-8").decode(entry.bytes) : null;
+        const lfSha = text !== null ? await gitBlobSha1(normalizeLfBytes(entry.bytes)) : null;
+        const isChangelog = isChangelogFilename(entry.path);
+        const isCanonical = CANONICAL_SCRIPT_FILES.has(entry.path);
+
+        if (isChangelog && text) {
+          changelogSections.push(`<!-- 来源：${entry.path} -->\n${text.trim()}`);
+        }
+
+        nextItems.push({
+          path: entry.path,
+          bytes: entry.bytes,
+          text,
+          sha,
+          lfSha,
+          status: "changed",
+          include: !isChangelog,
+          isChangelog,
+          isCanonical,
+        });
+      }
+
+      // Sort: canonical first, then extras, then changelogs
+      nextItems.sort((a, b) => {
+        if (a.isChangelog !== b.isChangelog) return a.isChangelog ? 1 : -1;
+        if (a.isCanonical !== b.isCanonical) return a.isCanonical ? -1 : 1;
+        return a.path.localeCompare(b.path, "zh-CN");
+      });
+
+      state.items = nextItems;
+      if (detectedVersion) {
+        $("versionInput").value = detectedVersion;
+        if (!$("prTitleInput").value.trim() || /^剧本更新\s+v/.test($("prTitleInput").value.trim())) {
+          $("prTitleInput").value = `剧本更新 ${detectedVersion}`;
+        }
+      } else if (!$("prTitleInput").value.trim()) {
+        $("prTitleInput").value = "剧本更新";
+      }
+
+      if (changelogSections.length > 0) {
+        $("prNotesInput").value = changelogSections.join("\n\n---\n\n");
+      }
+
+      if (state.remoteTree.size > 0) {
+        await refreshDiffAgainstRemote();
+      }
+      validateItems();
+      renderUI();
+    }
+
+    async function submitPr() {
+      if (state.submitting) return;
+      const toUpload = state.items.filter((i) => !i.isChangelog && i.include && i.status !== "unchanged");
+      if (toUpload.length === 0) return;
+
+      const resultBox = $("submitResult");
+      state.submitting = true;
+      renderUI();
+
+      try {
+        resultBox.className = "banner is-warn";
+        resultBox.classList.remove("hidden");
+
+        // Re-fetch latest script head right before committing to avoid stale base tree
+        const ref = await ghRequest(`/repos/${REPO_OWNER}/${REPO_NAME}/git/ref/heads/${TARGET_BRANCH}`);
+        const latestCommitSha = ref.object.sha;
+        const latestCommit = await ghRequest(`/repos/${REPO_OWNER}/${REPO_NAME}/git/commits/${latestCommitSha}`);
+        const baseTreeSha = latestCommit.tree.sha;
+
+        const treeEntries = [];
+        for (let idx = 0; idx < toUpload.length; idx += 1) {
+          const item = toUpload[idx];
+          resultBox.textContent = `正在上传文件 (${idx + 1}/${toUpload.length})：${item.path}...`;
+          const blob = await ghRequest(`/repos/${REPO_OWNER}/${REPO_NAME}/git/blobs`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              content: bytesToBase64(item.bytes),
+              encoding: "base64",
+            }),
+          });
+          treeEntries.push({
+            path: item.path,
+            mode: "100644",
+            type: "blob",
+            sha: blob.sha,
+          });
+        }
+
+        resultBox.textContent = "正在生成提交记录并创建 PR...";
+        const newTree = await ghRequest(`/repos/${REPO_OWNER}/${REPO_NAME}/git/trees`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            base_tree: baseTreeSha,
+            tree: treeEntries,
+          }),
+        });
+
+        const ver = $("versionInput").value.trim();
+        const prTitle = $("prTitleInput").value.trim() || (ver ? `剧本更新 ${ver}` : "剧本更新");
+        const prNotes = $("prNotesInput").value.trim();
+        const commitMsg = ver ? `script(${ver}): ${prTitle}` : `script: ${prTitle}`;
+
+        const commit = await ghRequest(`/repos/${REPO_OWNER}/${REPO_NAME}/git/commits`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            message: commitMsg,
+            tree: newTree.sha,
+            parents: [latestCommitSha],
+          }),
+        });
+
+        const now = new Date();
+        const pad = (n) => String(n).padStart(2, "0");
+        const stamp = `${now.getFullYear()}${pad(now.getMonth() + 1)}${pad(now.getDate())}-${pad(now.getHours())}${pad(now.getMinutes())}${pad(now.getSeconds())}`;
+        const safeVer = ver.replace(/[^a-zA-Z0-9._-]/g, "");
+        const branchName = safeVer ? `writer/${stamp}-${safeVer}` : `writer/${stamp}`;
+
+        await ghRequest(`/repos/${REPO_OWNER}/${REPO_NAME}/git/refs`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            ref: `refs/heads/${branchName}`,
+            sha: commit.sha,
+          }),
+        });
+
+        const prBody = [
+          `## 编剧提交摘要`,
+          prNotes || "（本次未附带额外改动清单）",
+          "",
+          `## 本次实际更新文件（${toUpload.length} 个）`,
+          ...toUpload.map((i) => `- \`${i.path}\`（${formatBytes(i.bytes.length)}）`),
+          "",
+          `> 由「编剧一键交稿台」自动校验并提交至 \`${TARGET_BRANCH}\` 分支。`,
+        ].join("\n");
+
+        const pr = await ghRequest(`/repos/${REPO_OWNER}/${REPO_NAME}/pulls`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            title: prTitle,
+            head: branchName,
+            base: TARGET_BRANCH,
+            body: prBody,
+          }),
+        });
+
+        resultBox.className = "banner is-ok";
+        resultBox.innerHTML =
+          `<strong>🎉 交稿成功！已向 <code>script</code> 分支创建 PR #${pr.number}</strong><br/>` +
+          `点击查看：<a target="_blank" rel="noopener" href="${escapeHtml(pr.html_url)}">${escapeHtml(pr.html_url)}</a><br/>` +
+          `GitHub 正在自动跑最后一遍校验，稍后 Soda 端的 Codex 会自动接手适配并合并。`;
+      } catch (err) {
+        resultBox.className = "banner is-err";
+        resultBox.textContent = `提交失败：${err instanceof Error ? err.message : String(err)}`;
+      } finally {
+        state.submitting = false;
+        renderUI();
+      }
+    }
+
+    // Wire UI events
+    $("toggleTokenBtn").addEventListener("click", () => {
+      const inp = $("tokenInput");
+      const show = inp.type === "password";
+      inp.type = show ? "text" : "password";
+      $("toggleTokenBtn").textContent = show ? "隐藏" : "显示";
+    });
+
+    $("connectBtn").addEventListener("click", () => void connectGitHub());
+
+    $("clearFilesBtn").addEventListener("click", () => {
+      state.items = [];
+      state.validation = { ok: true, errors: [], warnings: [] };
+      $("fileInput").value = "";
+      $("submitResult").classList.add("hidden");
+      renderUI();
+    });
+
+    $("copyFixBtn").addEventListener("click", async () => {
+      const prompt = [
+        "刚刚用交稿工具检查你生成的剧本包时，发现以下结构报错，请帮我修复后重新打一份完整 `.zip` 给我：",
+        ...state.validation.errors.map((e, i) => `${i + 1}. ${e}`),
+        "",
+        "修复要求：",
+        "- 保留 `00_开团与主持手册.md` 与 `01_人物.md` 中所有 `<a id=\"...\"></a>` 运行锚点和原小节标题；",
+        "- `02_原作文本.md` 必须保留全本不得截断；",
+        "- `04_原文世界书.json` 必须是合法 JSON（`{\"version\":1,\"entries\":[...]}`），字符串内请用中文全角引号，去掉多余解包符号。",
+      ].join("\n");
+      try {
+        await navigator.clipboard.writeText(prompt);
+        $("copyFixHint").textContent = "已复制，直接粘贴发给 ChatGPT 即可！";
+      } catch {
+        $("copyFixHint").textContent = "复制失败，请手动复制上方红框里的报错列表。";
+      }
+    });
+
+    const dz = $("dropzone");
+    dz.addEventListener("click", () => $("fileInput").click());
+    dz.addEventListener("keydown", (e) => {
+      if (e.key === "Enter" || e.key === " ") $("fileInput").click();
+    });
+    dz.addEventListener("dragover", (e) => {
+      e.preventDefault();
+      dz.classList.add("is-dragover");
+    });
+    dz.addEventListener("dragleave", () => dz.classList.remove("is-dragover"));
+    dz.addEventListener("drop", (e) => {
+      e.preventDefault();
+      dz.classList.remove("is-dragover");
+      void handleIncomingFiles(e.dataTransfer.files).catch((err) => {
+        const vbox = $("validationBox");
+        vbox.className = "banner is-err";
+        vbox.textContent = `读取压缩包失败：${err instanceof Error ? err.message : String(err)}`;
+        vbox.classList.remove("hidden");
+      });
+    });
+
+    $("fileInput").addEventListener("change", (e) => {
+      void handleIncomingFiles(e.target.files).catch((err) => {
+        const vbox = $("validationBox");
+        vbox.className = "banner is-err";
+        vbox.textContent = `读取压缩包失败：${err instanceof Error ? err.message : String(err)}`;
+        vbox.classList.remove("hidden");
+      });
+    });
+
+    $("submitBtn").addEventListener("click", () => void submitPr());
+
+    // Auto-restore remembered token on load
+    const saved = localStorage.getItem(TOKEN_STORAGE_KEY);
+    if (saved) {
+      $("tokenInput").value = saved;
+      void connectGitHub();
+    }
+  </script>
+</body>
+</html>
