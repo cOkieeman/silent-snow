@@ -211,6 +211,8 @@ export interface EndingState {
   phase: 'announced' | 'reconciliation' | 'afterword' | 'finished';
 }
 
+export type PlayerMapAssetId = 'map_mansion_courtyard' | 'map_mansion_perimeter';
+
 export interface PlayerSnapshot {
   contract_version: string;
   story_version: string;
@@ -234,6 +236,7 @@ export interface PlayerSnapshot {
   pending_question: PendingQuestion | null;
   active_stage: ActiveStageState;
   seen_cg_asset_ids: string[];
+  unlocked_map_asset_ids?: PlayerMapAssetId[];
   allowed_commands: CommandType[];
   latest_candidates: CandidateSummary[];
   /** Per-turn AI-generated contextual player action suggestions (0–3 items, public & spoiler-free). */

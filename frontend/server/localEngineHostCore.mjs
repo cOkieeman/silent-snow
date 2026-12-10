@@ -114,43 +114,92 @@ class LocalFileSecretStore {
   constructor(filePath) {
     this.filePath = filePath;
     this.cache = null;
+    this.queue = Promise.resolve();
+  }
+
+  serialize(fn) {
+    const next = this.queue.then(fn, fn);
+    this.queue = next.then(
+      () => undefined,
+      () => undefined
+    );
+    return next;
   }
 
   async load() {
     if (this.cache) return this.cache;
     try {
       const raw = await fsp.readFile(this.filePath, 'utf8');
-      this.cache = JSON.parse(raw);
-    } catch {
-      this.cache = {};
+      const parsed = JSON.parse(raw);
+      if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+        throw new Error('Secret store JSON root must be an object');
+      }
+      this.cache = parsed;
+    } catch (err) {
+      if (err && typeof err === 'object' && err.code === 'ENOENT') {
+        this.cache = {};
+      } else {
+        throw new Error(
+          'Refusing to overwrite corrupted local secret store (SECRET_STORE_CORRUPT). Inspect or remove the store file manually before saving again.'
+        );
+      }
     }
     return this.cache;
   }
 
   async flush() {
     const data = this.cache ?? {};
-    await fsp.mkdir(path.dirname(this.filePath), { recursive: true });
-    await fsp.writeFile(this.filePath, JSON.stringify(data, null, 2), {
-      encoding: 'utf8',
-      mode: 0o600
+    const dir = path.dirname(this.filePath);
+    await fsp.mkdir(dir, { recursive: true });
+    const tmpPath = `${this.filePath}.${process.pid}.${Date.now()}.${Math.random().toString(16).slice(2)}.tmp`;
+    try {
+      await fsp.writeFile(tmpPath, JSON.stringify(data, null, 2), {
+        encoding: 'utf8',
+        mode: 0o600
+      });
+      await fsp.rename(tmpPath, this.filePath);
+    } catch (err) {
+      await fsp.rm(tmpPath, { force: true }).catch(() => undefined);
+      throw err;
+    }
+  }
+
+  get(key) {
+    return this.serialize(async () => {
+      const map = await this.load();
+      return map[key] ?? null;
     });
   }
 
-  async get(key) {
-    const map = await this.load();
-    return map[key] ?? null;
+  set(key, value) {
+    return this.serialize(async () => {
+      const map = await this.load();
+      const prevExists = Object.prototype.hasOwnProperty.call(map, key);
+      const prevValue = map[key];
+      map[key] = value;
+      try {
+        await this.flush();
+      } catch (err) {
+        if (prevExists) map[key] = prevValue;
+        else delete map[key];
+        throw err;
+      }
+    });
   }
 
-  async set(key, value) {
-    const map = await this.load();
-    map[key] = value;
-    await this.flush();
-  }
-
-  async delete(key) {
-    const map = await this.load();
-    delete map[key];
-    await this.flush();
+  delete(key) {
+    return this.serialize(async () => {
+      const map = await this.load();
+      const prevExists = Object.prototype.hasOwnProperty.call(map, key);
+      const prevValue = map[key];
+      delete map[key];
+      try {
+        await this.flush();
+      } catch (err) {
+        if (prevExists) map[key] = prevValue;
+        throw err;
+      }
+    });
   }
 }
 

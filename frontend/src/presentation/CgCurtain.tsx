@@ -54,6 +54,9 @@ export function CgCurtain({
 }: CgCurtainProps) {
   const assetId = cue?.asset_id ?? galleryAssetId ?? null;
   const asset = getCachedAsset(manifest, assetId);
+  const isMapAsset = asset?.kind === 'map';
+  const kindLabel = isMapAsset ? '堪舆图' : '画卷';
+  const mapTitle = isMapAsset ? (asset?.title ?? '王府堪舆图') : null;
   const imgRef = useRef<HTMLImageElement | null>(null);
   const reportedRef = useRef<string | null>(null);
   const touchStartXRef = useRef<number | null>(null);
@@ -79,13 +82,13 @@ export function CgCurtain({
     try {
       const ext = asset.url.endsWith('.png') ? 'png' : 'webp';
       const res = await exportImageAsset({
-        title: '保存画卷',
-        defaultName: `雪落无声_画卷_${Date.now().toString(36)}.${ext}`,
+        title: isMapAsset ? '保存地图' : '保存画卷',
+        defaultName: `雪落无声_${kindLabel}_${Date.now().toString(36)}.${ext}`,
         imageUrl: asset.url,
         mimeType: ext === 'png' ? 'image/png' : 'image/webp'
       });
       if (res.saved) {
-        onNotify?.('画卷已保存');
+        onNotify?.(`${kindLabel}已保存`);
       } else if (!res.canceled && res.message) {
         onNotify?.(res.message);
       }
@@ -195,7 +198,7 @@ export function CgCurtain({
           exit="exit"
           role="dialog"
           aria-modal="true"
-          aria-label="场景画卷"
+          aria-label={isMapAsset ? (mapTitle ?? '王府堪舆图') : '场景画卷'}
           onClick={onClose}
           onTouchStart={(e) => {
             if (isGalleryNav) {
@@ -223,7 +226,7 @@ export function CgCurtain({
           >
             {isGalleryNav && !pureArtMode && (
               <span className="cg-cinema-top-counter tabular">
-                画卷 {currentIndex + 1} / {galleryAssetIds.length}
+                {kindLabel} {currentIndex + 1} / {galleryAssetIds.length}
               </span>
             )}
           </motion.div>
@@ -250,16 +253,16 @@ export function CgCurtain({
             )}
 
             <div className={`cg-cinema-artwork-wrap ${loaded ? 'is-unfurled' : ''}`}>
-              {!loaded && !loadError && <div className="cg-loading-hint">展卷中…</div>}
+              {!loaded && !loadError && <div className="cg-loading-hint">{isMapAsset ? '展图中…' : '展卷中…'}</div>}
               {loadError ? (
                 <div className="cg-loading-hint" role="status">
-                  画卷载入受阻，可先回到正文继续阅读
+                  {kindLabel}载入受阻，可先回到正文继续阅读
                 </div>
               ) : (
                 <img
                   ref={imgRef}
                   src={asset.url}
-                  alt=""
+                  alt={isMapAsset ? (mapTitle ?? '王府堪舆图') : ''}
                   className={`cg-cinema-image ${loaded ? 'is-loaded' : ''}`}
                   onLoad={() => setLoaded(true)}
                   onError={() => {
@@ -297,6 +300,21 @@ export function CgCurtain({
               </motion.div>
             )}
 
+            {!cue && isMapAsset && !pureArtMode && (
+              <motion.div
+                key={`map-caption-${asset.asset_id}`}
+                className="cg-cinema-caption"
+                initial={{ opacity: 0, y: 12 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0, y: 6 }}
+                transition={{ duration: 0.36, ease: [0.16, 1, 0.3, 1] }}
+              >
+                <div className="cg-cinema-title-row">
+                  <strong className="cg-cinema-title">{mapTitle}</strong>
+                </div>
+              </motion.div>
+            )}
+
             {cue && loaded && !loadError && (
               <motion.div
                 className="cg-collected-badge"
@@ -324,7 +342,7 @@ export function CgCurtain({
                   type="button"
                   className="cg-cinema-btn is-icon"
                   onClick={() => stepGallery(-1)}
-                  aria-label="上一幅画卷"
+                  aria-label={`上一幅${kindLabel}`}
                   title="上一幅（←）"
                 >
                   <IconChevronLeft size={15} />
@@ -333,7 +351,7 @@ export function CgCurtain({
 
               <button type="button" className="cg-cinema-btn is-primary" onClick={onClose}>
                 <IconClose size={14} />
-                <span>{cue ? '收起画卷 · 回到正文' : '收起画卷'}</span>
+                <span>{cue ? '收起画卷 · 回到正文' : `收起${kindLabel}`}</span>
               </button>
 
               {!cue && replayMoment && (
@@ -362,18 +380,20 @@ export function CgCurtain({
                       <span>回到此幕重演</span>
                     </button>
                   )}
-
-                  <button
-                    type="button"
-                    className={`cg-cinema-btn ${pureArtMode ? 'is-active' : ''}`}
-                    onClick={() => setPureArtMode((v) => !v)}
-                    aria-label={pureArtMode ? '显示重演词牌' : '纯净赏画'}
-                    title={pureArtMode ? '显示题词' : '隐藏题词 · 纯净赏画'}
-                  >
-                    {pureArtMode ? <IconEye size={13} /> : <IconEyeOff size={13} />}
-                    <span>{pureArtMode ? '显词' : '纯净赏画'}</span>
-                  </button>
                 </>
+              )}
+
+              {!cue && (replayMoment || isMapAsset) && (
+                <button
+                  type="button"
+                  className={`cg-cinema-btn ${pureArtMode ? 'is-active' : ''}`}
+                  onClick={() => setPureArtMode((v) => !v)}
+                  aria-label={pureArtMode ? '显示标题' : `纯净查看${kindLabel}`}
+                  title={pureArtMode ? '显示标题' : `隐藏标题 · 纯净查看${kindLabel}`}
+                >
+                  {pureArtMode ? <IconEye size={13} /> : <IconEyeOff size={13} />}
+                  <span>{pureArtMode ? '显题' : isMapAsset ? '纯净看图' : '纯净赏画'}</span>
+                </button>
               )}
 
               <button
@@ -381,8 +401,8 @@ export function CgCurtain({
                 className="cg-cinema-btn"
                 disabled={savingImage || !loaded || loadError}
                 onClick={() => void handleSaveArtwork()}
-                aria-label="保存画卷"
-                title="保存画卷到本地"
+                aria-label={`保存${kindLabel}`}
+                title={`保存${kindLabel}到本地`}
               >
                 <IconDownload size={13} />
                 <span>{savingImage ? '保存中…' : '保存'}</span>

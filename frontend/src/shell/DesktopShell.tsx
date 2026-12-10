@@ -871,9 +871,23 @@ export function DesktopShell({ session }: DesktopShellProps) {
                           <div className="esc-quick-name">卷面主题</div>
                           <div className="esc-quick-hint">宣纸日卷 / 寒夜墨卷</div>
                         </div>
-                        <div className="segmented-control">
+                        <div
+                          className="segmented-control"
+                          role="radiogroup"
+                          aria-label="卷面主题"
+                          onKeyDown={(e) => {
+                            if (e.key === 'ArrowLeft' || e.key === 'ArrowRight' || e.key === 'ArrowUp' || e.key === 'ArrowDown') {
+                              e.preventDefault();
+                              audioEngine.playUiSfx('click');
+                              updatePrefs({ theme: prefs.theme === 'paper' ? 'ink' : 'paper' });
+                            }
+                          }}
+                        >
                           <button
                             type="button"
+                            role="radio"
+                            aria-checked={prefs.theme === 'paper'}
+                            tabIndex={prefs.theme === 'paper' ? 0 : -1}
                             className={`segmented-btn ${prefs.theme === 'paper' ? 'is-active' : ''}`}
                             onClick={() => {
                               audioEngine.playUiSfx('click');
@@ -884,6 +898,9 @@ export function DesktopShell({ session }: DesktopShellProps) {
                           </button>
                           <button
                             type="button"
+                            role="radio"
+                            aria-checked={prefs.theme === 'ink'}
+                            tabIndex={prefs.theme === 'ink' ? 0 : -1}
                             className={`segmented-btn ${prefs.theme === 'ink' ? 'is-active' : ''}`}
                             onClick={() => {
                               audioEngine.playUiSfx('click');
@@ -946,9 +963,22 @@ export function DesktopShell({ session }: DesktopShellProps) {
                           <div className="esc-quick-name">显文节奏</div>
                           <div className="esc-quick-hint">墨韵逐句 / 即刻全显</div>
                         </div>
-                        <div className="segmented-control">
+                        <div
+                          className="segmented-control"
+                          role="radiogroup"
+                          aria-label="显文节奏"
+                          onKeyDown={(e) => {
+                            if (e.key === 'ArrowLeft' || e.key === 'ArrowRight' || e.key === 'ArrowUp' || e.key === 'ArrowDown') {
+                              e.preventDefault();
+                              updatePrefs({ typewriterReveal: !prefs.typewriterReveal });
+                            }
+                          }}
+                        >
                           <button
                             type="button"
+                            role="radio"
+                            aria-checked={prefs.typewriterReveal}
+                            tabIndex={prefs.typewriterReveal ? 0 : -1}
                             className={`segmented-btn ${prefs.typewriterReveal ? 'is-active' : ''}`}
                             onClick={() => updatePrefs({ typewriterReveal: true })}
                           >
@@ -956,6 +986,9 @@ export function DesktopShell({ session }: DesktopShellProps) {
                           </button>
                           <button
                             type="button"
+                            role="radio"
+                            aria-checked={!prefs.typewriterReveal}
+                            tabIndex={!prefs.typewriterReveal ? 0 : -1}
                             className={`segmented-btn ${!prefs.typewriterReveal ? 'is-active' : ''}`}
                             onClick={() => updatePrefs({ typewriterReveal: false })}
                           >

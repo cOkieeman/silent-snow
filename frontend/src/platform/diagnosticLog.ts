@@ -77,7 +77,8 @@ export interface SqliteDiagnosticBundle {
       generation_attempt_id: string;
       turn_id: string;
       status: string;
-      internal_reason: string | null;
+      has_internal_reason?: boolean;
+      internal_reason?: string | null;
     }>;
     committed_events: Array<{
       seq: number;
@@ -112,7 +113,8 @@ export interface SqliteDiagnosticBundle {
     generation_attempt_id: string;
     turn_id: string;
     status: string;
-    internal_reason: string | null;
+    has_internal_reason?: boolean;
+    internal_reason?: string | null;
   }>;
   host_console_logs: Array<{ at: string; level: string; message: string }>;
 }
@@ -402,25 +404,17 @@ export function formatDiagnosticMarkdown(report: FullDiagnosticReport): string {
     if (cal?.first_entry) {
       lines.push(`- **入城记录**：\`${JSON.stringify(cal.first_entry)}\``);
     }
-    const milestones = cal?.milestones && typeof cal.milestones === 'object' ? Object.keys(cal.milestones as Record<string, unknown>) : [];
-    lines.push(`- **已达成日历节点（${milestones.length}）**：${milestones.length ? milestones.map((m) => `\`${m}\``).join('、') : '无'}`);
+    if (typeof cal?.milestones_count === 'number') {
+      lines.push(`- **已达成剧情节点数**：${cal.milestones_count}`);
+    }
     const recentFacts = Array.isArray(st.recent_facts) ? (st.recent_facts as string[]) : [];
     if (recentFacts.length) {
       lines.push(`- **知宥已知事实（共 ${String(st.facts_count ?? recentFacts.length)} 条，近 ${recentFacts.length} 条）**：`);
       for (const f of recentFacts) lines.push(`  - ${f}`);
     }
-    const knowledge = st.knowledge && typeof st.knowledge === 'object' ? (st.knowledge as Record<string, string[]>) : {};
-    const kEntries = Object.entries(knowledge).filter(([, arr]) => Array.isArray(arr) && arr.length > 0);
-    if (kEntries.length) {
-      lines.push('- **NPC 记忆账本**：');
-      for (const [npc, items] of kEntries) {
-        lines.push(`  - \`${npc}\`：${items.join('；')}`);
-      }
-    }
-    const notes = Array.isArray(st.character_notes) ? (st.character_notes as string[]) : [];
-    if (notes.length) {
-      lines.push(`- **林翩翩心境记录（${notes.length}）**：`);
-      for (const n of notes) lines.push(`  - ${n}`);
+    const notesCount = typeof st.character_notes_count === 'number' ? st.character_notes_count : 0;
+    if (notesCount > 0) {
+      lines.push(`- **角色心境记录数**：${notesCount} 条（玩家诊断仅输出公开投影）`);
     }
   } else if (report.active_snapshot_summary) {
     lines.push('```json');
@@ -457,12 +451,11 @@ export function formatDiagnosticMarkdown(report: FullDiagnosticReport): string {
       }
     }
     if (rejectedAttempts.length > 0) {
-      lines.push(`### 引擎拒审 / 重试明细（${rejectedAttempts.length}）`);
+      lines.push(`### 引擎拒审 / 重试计数（${rejectedAttempts.length}）`);
       for (const a of rejectedAttempts) {
-        lines.push(`- \`${a.turn_id}\` / \`${a.generation_attempt_id}\` [\`${a.status}\`]：`);
-        for (const reasonLine of (a.internal_reason || '(无详情)').split(/\r?\n/)) {
-          lines.push(`  - ${reasonLine}`);
-        }
+        lines.push(
+          `- \`${a.turn_id}\` / \`${a.generation_attempt_id}\` [\`${a.status}\`]${a.has_internal_reason ? '（内部规则校验触发重试，明细已脱敏）' : ''}`
+        );
       }
     }
     if (hostWarns.length > 0) {
@@ -486,10 +479,9 @@ export function formatDiagnosticMarkdown(report: FullDiagnosticReport): string {
   lines.push('## 三、逐回合完整复盘');
   if (sql && sql.turns.length > 0) {
     for (const t of sql.turns) {
-      const adopted =
-        t.candidates.find((c) => c.candidate_id === t.adopted_id) ??
-        t.candidates.at(-1) ??
-        null;
+      const adopted = t.adopted_id
+        ? (t.candidates.find((c) => c.candidate_id === t.adopted_id && c.ever_adopted) ?? null)
+        : null;
       const inputSummary =
         typeof t.command_payload?.text === 'string'
           ? t.command_payload.text
@@ -513,12 +505,7 @@ export function formatDiagnosticMarkdown(report: FullDiagnosticReport): string {
         );
       }
       if (t.attempts.length > 0) {
-        const summary = t.attempts
-          .map(
-            (a) =>
-              `\`${a.status}\`${a.internal_reason ? `(${a.internal_reason.replace(/\r?\n/g, ' ; ')})` : ''}`
-          )
-          .join(' → ');
+        const summary = t.attempts.map((a) => `\`${a.status}\``).join(' → ');
         lines.push(`- **生成尝试（${t.attempts.length}）**：${summary}`);
       }
       if (t.committed_events.length > 0) {
@@ -626,12 +613,59 @@ async function collectDiagnosticsFromMobileSqlite(
         .catch(() => [] as Array<{ asset_id: string }>)
     ]);
 
+  const sanitizeDiagnosticEvent = (ev: Record<string, unknown>): Record<string, unknown> => {
+    const type = String(ev.type ?? 'unknown');
+    switch (type) {
+      case 'time_elapsed':
+      case 'story_time_advanced':
+        return { type, minutes: typeof ev.minutes === 'number' ? ev.minutes : null };
+      case 'scene_moved':
+        return {
+          type,
+          location: ev.location ?? null,
+          location_label: ev.location_label ?? null
+        };
+      case 'specialty_selected':
+        return { type, specialty: ev.specialty ?? null };
+      case 'intro_entered':
+      case 'left_gate_queue':
+      case 'tutorial_used':
+      case 'help_offered':
+      case 'help_considered':
+      case 'plan_agreed':
+      case 'permission_obtained':
+      case 'departure_completed':
+      case 'mansion_front_entered':
+      case 'wall_opened':
+        return { type };
+      default:
+        return { type, redacted: true };
+    }
+  };
+
+  const summarizePublicWall = (wall: unknown): Record<string, unknown> | null => {
+    if (!wall || typeof wall !== 'object') return null;
+    const w = wall as Record<string, unknown>;
+    if (!w.discovered_at) {
+      return { discovered: false, discovered_at: null, opened_at: null };
+    }
+    return {
+      discovered: true,
+      discovered_at: w.discovered_at ?? null,
+      opened_at: w.opened_at ?? null
+    };
+  };
+
   const summarizeState = (state: Record<string, unknown> | null): Record<string, unknown> | null => {
     if (!state || typeof state !== 'object') return null;
     const cal = (state.calendar as Record<string, unknown> | undefined) ?? null;
     const facts = Array.isArray(state.facts) ? state.facts : [];
     const shared = Array.isArray(state.shared_knowledge) ? state.shared_knowledge : [];
     const notes = Array.isArray(state.reflection) ? state.reflection : [];
+    const milestones =
+      cal?.milestones && typeof cal.milestones === 'object'
+        ? (cal.milestones as Record<string, unknown>)
+        : null;
     return sanitizeDiagnosticObject({
       scene: state.scene ?? null,
       location: state.location ?? null,
@@ -646,10 +680,8 @@ async function collectDiagnosticsFromMobileSqlite(
       response_point: state.response_point ?? null,
       facts_count: facts.length,
       recent_facts: facts.slice(-30),
-      knowledge: state.knowledge ?? {},
-      shared_knowledge: shared.slice(-30),
+      shared_knowledge_count: shared.length,
       character_notes_count: notes.length,
-      character_notes: notes.slice(-20),
       inventory: Array.isArray(state.inventory) ? state.inventory : [],
       calendar: cal
         ? {
@@ -657,10 +689,8 @@ async function collectDiagnosticsFromMobileSqlite(
             first_entry: cal.first_entry ?? null,
             recognized_pianpian: Boolean(cal.recognized_pianpian),
             disguised_residence_visit: Boolean(cal.disguised_residence_visit),
-            wall: cal.wall ?? null,
-            sachet: cal.sachet ?? null,
-            milestones: cal.milestones ?? {},
-            inquiry: cal.inquiry ?? null
+            wall: summarizePublicWall(cal.wall),
+            milestones_count: milestones ? Object.keys(milestones).length : 0
           }
         : null,
       ending: state.ending ?? null
@@ -696,7 +726,7 @@ async function collectDiagnosticsFromMobileSqlite(
         generation_attempt_id: String(a.generation_attempt_id ?? ''),
         turn_id: String(a.turn_id ?? ''),
         status: String(a.status ?? ''),
-        internal_reason: typeof a.internal_reason === 'string' ? a.internal_reason : null
+        has_internal_reason: Boolean(a.internal_reason)
       })
     );
   const attemptsByTurn = new Map<string, typeof allAttempts>();
@@ -732,10 +762,21 @@ async function collectDiagnosticsFromMobileSqlite(
     );
   }
 
+  const adoptedIdsByTurn = new Map<string, string>();
+  for (const row of turnRows) {
+    const t = safeParseJson<Record<string, unknown>>(row.payload);
+    if (typeof t?.turn_id === 'string' && typeof t?.adopted_id === 'string') {
+      adoptedIdsByTurn.set(t.turn_id, t.adopted_id);
+    }
+  }
+
   const candidatesByTurn = new Map<string, SqliteDiagnosticBundle['turns'][number]['candidates']>();
   for (const row of candidateRows) {
     const c = safeParseJson<Record<string, unknown>>(row.payload);
     if (!c) continue;
+    const tid = String(c.turn_id ?? '');
+    const cid = String(c.candidate_id ?? '');
+    if (adoptedIdsByTurn.get(tid) !== cid || !c.ever_adopted) continue;
     const resState = (c.result_state as Record<string, unknown> | null) ?? null;
     const resCal = (resState?.calendar as Record<string, unknown> | undefined) ?? null;
     const item = sanitizeDiagnosticObject({
@@ -744,7 +785,9 @@ async function collectDiagnosticsFromMobileSqlite(
       branch_id: String(c.branch_id ?? ''),
       kind: String(c.kind ?? 'result'),
       ever_adopted: Boolean(c.ever_adopted),
-      events: Array.isArray(c.events) ? (c.events as Array<Record<string, unknown>>) : [],
+      events: Array.isArray(c.events)
+        ? (c.events as Array<Record<string, unknown>>).map(sanitizeDiagnosticEvent)
+        : [],
       cues: Array.isArray(c.cues)
         ? (c.cues as Array<Record<string, unknown>>).map((cue) => ({
             channel: String(cue.channel ?? ''),
@@ -790,7 +833,7 @@ async function collectDiagnosticsFromMobileSqlite(
         seq: Number(e.seq ?? 0),
         state_version: Number(e.state_version ?? 0),
         candidate_id: (e.candidate_id as string | null) ?? null,
-        event: (e.event as Record<string, unknown>) ?? {}
+        event: sanitizeDiagnosticEvent((e.event as Record<string, unknown>) ?? {})
       })
     );
     eventsByTurn.set(tid, list);
@@ -847,7 +890,7 @@ async function collectDiagnosticsFromMobileSqlite(
     branches,
     active_branch_state: activeBranch?.state_summary ?? null,
     turns,
-    attempts_with_reasons: allAttempts.filter((a) => Boolean(a.internal_reason) || a.status === 'failed'),
+    attempts_with_reasons: allAttempts.filter((a) => Boolean(a.has_internal_reason) || a.status === 'failed'),
     host_console_logs: []
   };
 }

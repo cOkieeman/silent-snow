@@ -439,7 +439,7 @@ export function useGameSession() {
         loadPublicAssetManifest().catch(() => null),
         probeLocalEngineHost()
       ]);
-      setManifest(mf);
+      setManifest((prev) => prev ?? mf);
       setRealEngineAvailable(probe.available);
       setSqliteFileHint(probe.sqliteFile ?? null);
 
@@ -452,6 +452,20 @@ export function useGameSession() {
       await initializeWithRuntime(rt, targetKind);
     })();
   }, [initializeWithRuntime]);
+
+  // Retry loading public asset manifest on view navigation if initial load failed (e.g. transient 503)
+  useEffect(() => {
+    if (manifest) return;
+    let cancelled = false;
+    void loadPublicAssetManifest()
+      .then((mf) => {
+        if (!cancelled) setManifest(mf);
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, [manifest, section]);
 
   // Live SSE event subscription for Codex's real async JobRunner (turn_status / turn_committed / cg_exposed)
   useEffect(() => {

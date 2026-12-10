@@ -64,13 +64,14 @@ export default defineConfig({
   },
   server: {
     port: 5173,
-    host: true,
+    host: process.env.XUELUO_VITE_LAN === '1' ? true : '127.0.0.1',
     fs: {
       allow: [__dirname, path.join(repoRoot, 'packages'), path.join(repoRoot, 'node_modules')],
       // Setting deny replaces Vite 6's defaults. Keep them alongside app-private files.
       deny: [
         '.env', '.env.*', '*.{crt,pem}', '**/.git/**',
-        ...privateAssetNames, 'secrets*.json', '**/.android-release/**', '*.{jks,keystore}', 'keystore.properties'
+        ...privateAssetNames, 'secrets*.json', '**/.local-data/**', '**/.writer-preview-data/**',
+        '**/*.tmp', '**/.android-release/**', '*.{jks,keystore}', 'keystore.properties'
       ]
     }
   },

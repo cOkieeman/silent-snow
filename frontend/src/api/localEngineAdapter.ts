@@ -19,6 +19,7 @@ import type {
   PendingFate,
   EndingState,
   PlayerCommand,
+  PlayerMapAssetId,
   PlayerSnapshot,
   PresentationCue,
   PublicModelConfig,
@@ -106,6 +107,7 @@ interface CodexPlayerSnapshot {
     visibility_mode: VisibilityMode;
   };
   seen_cg_asset_ids: string[];
+  unlocked_map_asset_ids?: PlayerMapAssetId[];
   event_cursor: number;
   reading_cursor?: { branch_id: string; block_id: string; block_offset?: number };
 }
@@ -332,6 +334,9 @@ function mapSnapshot(
     pending_question: pendingQuestion,
     active_stage: stage,
     seen_cg_asset_ids: snap.seen_cg_asset_ids,
+    unlocked_map_asset_ids: Array.isArray(snap.unlocked_map_asset_ids)
+      ? [...snap.unlocked_map_asset_ids]
+      : [],
     allowed_commands: snap.allowed_commands,
     latest_candidates: candidates,
     ...(Array.isArray(snap.suggested_actions) ? { suggested_actions: snap.suggested_actions } : {}),

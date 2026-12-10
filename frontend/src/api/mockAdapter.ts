@@ -459,6 +459,7 @@ export class FixtureReplayRuntime implements GameRuntimePort {
       pending_question: pendingQuestion,
       active_stage: stage,
       seen_cg_asset_ids: [],
+      unlocked_map_asset_ids: [],
       allowed_commands: this.computeAllowedCommands(s01Stage, responsePoint, null, false),
       latest_candidates: [],
       checkpoint_tag: checkpointTag,

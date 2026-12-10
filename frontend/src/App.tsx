@@ -35,25 +35,36 @@ export function App() {
   const isMobile = useIsMobileViewport();
 
   const seenCgAssetIds = session.snapshot?.seen_cg_asset_ids ?? [];
+  const unlockedMapAssetIds = session.snapshot?.unlocked_map_asset_ids ?? [];
+  const viewingMap = Boolean(session.galleryCgAssetId?.startsWith('map_'));
   const galleryNavIds = useMemo(() => {
+    if (viewingMap) {
+      if (session.prefs.developerMode) {
+        return ['map_mansion_courtyard', 'map_mansion_perimeter'];
+      }
+      return unlockedMapAssetIds;
+    }
     if (session.prefs.developerMode) {
       return PUBLIC_CG_CATALOG.map((item) => item.assetId);
     }
     return seenCgAssetIds;
-  }, [session.prefs.developerMode, seenCgAssetIds]);
+  }, [viewingMap, session.prefs.developerMode, unlockedMapAssetIds, seenCgAssetIds]);
 
   const replayMoment = useMemo(
     () =>
-      buildCgReplayMoment({
-        assetId: session.galleryCgAssetId,
-        seenCgAssetIds,
-        developerMode: session.prefs.developerMode,
-        cues: session.cues,
-        blocks: session.blocks,
-        fallbackDate: session.snapshot?.scene.lunar_date,
-        fallbackLocation: session.snapshot?.scene.location_label
-      }),
+      viewingMap
+        ? null
+        : buildCgReplayMoment({
+            assetId: session.galleryCgAssetId,
+            seenCgAssetIds,
+            developerMode: session.prefs.developerMode,
+            cues: session.cues,
+            blocks: session.blocks,
+            fallbackDate: session.snapshot?.scene.lunar_date,
+            fallbackLocation: session.snapshot?.scene.location_label
+          }),
     [
+      viewingMap,
       session.galleryCgAssetId,
       seenCgAssetIds,
       session.prefs.developerMode,

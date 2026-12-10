@@ -326,6 +326,9 @@ export function HistoryArchiveView({ session, active = true }: HistoryArchiveVie
 
   const seenSet = new Set(snapshot.seen_cg_asset_ids);
   const seenCgCount = snapshot.seen_cg_asset_ids.length;
+  const unlockedMaps = snapshot.unlocked_map_asset_ids ?? [];
+  const unlockedMapSet = new Set(unlockedMaps);
+  const allPublicMapIds = ['map_mansion_courtyard', 'map_mansion_perimeter'] as const;
   const lockedSlotCount = Math.max(0, TOTAL_CG_SLOTS - seenCgCount);
   const isWriterPreviewAll = prefs.developerMode;
 
@@ -463,6 +466,66 @@ export function HistoryArchiveView({ session, active = true }: HistoryArchiveVie
             )}
           </div>
         </section>
+
+        {/* 1b. 王府堪舆图 — Player-unlocked floorplans (spoiler-free, strictly driven by snapshot.unlocked_map_asset_ids) */}
+        {(unlockedMaps.length > 0 || isWriterPreviewAll) && (
+          <section className="archive-gallery-showcase" aria-label="王府堪舆图">
+            <div className="archive-gallery-head">
+              <div className="archive-gallery-title-group">
+                <span className="cinnabar-seal-mark" style={{ width: 24, height: 24, fontSize: 9.5 }}>
+                  <span>堪</span>
+                  <span>舆</span>
+                </span>
+                <div>
+                  <h2 className="archive-gallery-heading">王府堪舆图</h2>
+                  <p className="archive-gallery-sub">
+                    {isWriterPreviewAll
+                      ? '编剧模式已开放全部 2 幅玩家平面图预览（不含主持专用图）'
+                      : '实步踏勘王府前院或绕府查明线索后收录，点击可展卷细看'}
+                  </p>
+                </div>
+              </div>
+              <div className="archive-gallery-progress">
+                <span className="archive-gallery-count tabular">
+                  已录 <strong>{unlockedMaps.length}</strong> / {allPublicMapIds.length} 幅
+                  {isWriterPreviewAll ? ' · 全览' : ''}
+                </span>
+              </div>
+            </div>
+
+            <div className="cg-gallery-grid">
+              {(isWriterPreviewAll ? allPublicMapIds : unlockedMaps).map((mapId) => {
+                const asset = getCachedAsset(manifest, mapId);
+                if (!asset) return null;
+                const unlocked = unlockedMapSet.has(mapId);
+                return (
+                  <button
+                    key={mapId}
+                    type="button"
+                    className={`cg-thumb-card ${unlocked ? 'is-unlocked' : 'is-writer-preview'}`}
+                    onClick={() => session.setGalleryCgAssetId(mapId)}
+                    aria-label={`查看地图：${asset.title ?? mapId}`}
+                  >
+                    <span className="hui-corner hui-corner-tl" />
+                    <span className="hui-corner hui-corner-tr" />
+                    <span className="hui-corner hui-corner-bl" />
+                    <span className="hui-corner hui-corner-br" />
+                    <img src={asset.url} alt="" className="cg-thumb-img" />
+                    {isWriterPreviewAll && (
+                      <span className={`cg-thumb-badge ${unlocked ? 'is-unlocked' : 'is-preview'}`}>
+                        {unlocked ? '已踏勘' : '编剧预览'}
+                      </span>
+                    )}
+                    <span className="cg-thumb-caption">
+                      <strong>{asset.title ?? '王府平面图'}</strong>
+                      <span>展图细看</span>
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          </section>
+        )}
 
         {/* 2. 脉络分支条 — Only shown when player actually has 2+ branches (no redundant single-branch box) */}
         {branches.length > 1 && (

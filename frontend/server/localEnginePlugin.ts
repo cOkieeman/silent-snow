@@ -20,7 +20,29 @@ export function localEngineHostPlugin(repoRoot: string): Plugin {
         host.close();
       });
 
+      const allowLanEngine = process.env.XUELUO_ALLOW_LAN_ENGINE === '1';
+      const isLoopbackAddress = (addr: string | undefined): boolean => {
+        if (!addr) return false;
+        return addr === '127.0.0.1' || addr === '::1' || addr === '::ffff:127.0.0.1';
+      };
+
       server.middlewares.use(async (req, res, next) => {
+        if (
+          !allowLanEngine &&
+          typeof req.url === 'string' &&
+          req.url.startsWith('/_local-engine/') &&
+          !isLoopbackAddress(req.socket?.remoteAddress)
+        ) {
+          res.statusCode = 403;
+          res.setHeader('Content-Type', 'application/json; charset=utf-8');
+          res.end(
+            JSON.stringify({
+              ok: false,
+              error: 'Local engine RPC is restricted to loopback. Set XUELUO_ALLOW_LAN_ENGINE=1 to opt in.'
+            })
+          );
+          return;
+        }
         const handled = await host.handleRequest(req, res);
         if (!handled) {
           return next();

@@ -52,6 +52,55 @@ function safeJsonParse(raw) {
   }
 }
 
+/**
+ * Strict public-only whitelist for player-facing diagnostic events.
+ * Strips internal GM notes, unpublicized NPC knowledge, reflection text,
+ * mansion private talk summaries, and gate/message payloads.
+ */
+function sanitizeDiagnosticEvent(ev) {
+  if (!ev || typeof ev !== 'object') return { type: 'unknown' };
+  const type = String(ev.type ?? 'unknown');
+  switch (type) {
+    case 'time_elapsed':
+      return { type, minutes: typeof ev.minutes === 'number' ? ev.minutes : null };
+    case 'story_time_advanced':
+      return { type, minutes: typeof ev.minutes === 'number' ? ev.minutes : null };
+    case 'scene_moved':
+      return {
+        type,
+        location: ev.location ?? null,
+        location_label: ev.location_label ?? null
+      };
+    case 'specialty_selected':
+      return { type, specialty: ev.specialty ?? null };
+    case 'intro_entered':
+    case 'left_gate_queue':
+    case 'tutorial_used':
+    case 'help_offered':
+    case 'help_considered':
+    case 'plan_agreed':
+    case 'permission_obtained':
+    case 'departure_completed':
+    case 'mansion_front_entered':
+    case 'wall_opened':
+      return { type };
+    default:
+      return { type, redacted: true };
+  }
+}
+
+function summarizePublicWall(wall) {
+  if (!wall || typeof wall !== 'object') return null;
+  if (!wall.discovered_at) {
+    return { discovered: false, discovered_at: null, opened_at: null };
+  }
+  return {
+    discovered: true,
+    discovered_at: wall.discovered_at ?? null,
+    opened_at: wall.opened_at ?? null
+  };
+}
+
 function summarizeWorldState(state) {
   if (!state || typeof state !== 'object') return null;
   const cal = state.calendar && typeof state.calendar === 'object' ? state.calendar : null;
@@ -69,12 +118,8 @@ function summarizeWorldState(state) {
     response_point: state.response_point ?? null,
     facts_count: Array.isArray(state.facts) ? state.facts.length : 0,
     recent_facts: Array.isArray(state.facts) ? state.facts.slice(-30) : [],
-    knowledge: state.knowledge ?? {},
-    shared_knowledge: Array.isArray(state.shared_knowledge)
-      ? state.shared_knowledge.slice(-30)
-      : [],
+    shared_knowledge_count: Array.isArray(state.shared_knowledge) ? state.shared_knowledge.length : 0,
     character_notes_count: Array.isArray(state.reflection) ? state.reflection.length : 0,
-    character_notes: Array.isArray(state.reflection) ? state.reflection.slice(-20) : [],
     inventory: Array.isArray(state.inventory) ? state.inventory : [],
     calendar: cal
       ? {
@@ -82,10 +127,11 @@ function summarizeWorldState(state) {
           first_entry: cal.first_entry ?? null,
           recognized_pianpian: Boolean(cal.recognized_pianpian),
           disguised_residence_visit: Boolean(cal.disguised_residence_visit),
-          wall: cal.wall ?? null,
-          sachet: cal.sachet ?? null,
-          milestones: cal.milestones ?? {},
-          inquiry: cal.inquiry ?? null
+          wall: summarizePublicWall(cal.wall),
+          milestones_count:
+            cal.milestones && typeof cal.milestones === 'object'
+              ? Object.keys(cal.milestones).length
+              : 0
         }
       : null,
     ending: state.ending ?? null
@@ -172,7 +218,7 @@ export async function collectSqliteCampaignDiagnostics(sqlite, campaignId, hostL
         generation_attempt_id: a.generation_attempt_id,
         turn_id: a.turn_id,
         status: a.status,
-        internal_reason: a.internal_reason ?? null
+        has_internal_reason: Boolean(a.internal_reason)
       })
     );
   for (const a of allAttempts) {
@@ -207,17 +253,28 @@ export async function collectSqliteCampaignDiagnostics(sqlite, campaignId, hostL
     );
   }
 
+  const adoptedIdsByTurn = new Map();
+  for (const row of turnRows) {
+    const t = safeJsonParse(row.payload);
+    if (t?.turn_id && t?.adopted_id) {
+      adoptedIdsByTurn.set(t.turn_id, t.adopted_id);
+    }
+  }
+
   const candidatesByTurn = new Map();
   for (const row of candidateRows) {
     const c = safeJsonParse(row.payload);
     if (!c) continue;
+    // Only include officially adopted candidates in player-facing diagnostics (never un-adopted drafts)
+    const adoptedId = adoptedIdsByTurn.get(c.turn_id);
+    if (!adoptedId || c.candidate_id !== adoptedId || !c.ever_adopted) continue;
     const item = sanitizeValue({
       candidate_id: c.candidate_id,
       turn_id: c.turn_id,
       branch_id: c.branch_id,
       kind: c.kind,
       ever_adopted: Boolean(c.ever_adopted),
-      events: Array.isArray(c.events) ? c.events : [],
+      events: Array.isArray(c.events) ? c.events.map(sanitizeDiagnosticEvent) : [],
       cues: Array.isArray(c.cues)
         ? c.cues.map((cue) => ({
             channel: cue.channel,
@@ -262,7 +319,7 @@ export async function collectSqliteCampaignDiagnostics(sqlite, campaignId, hostL
         seq: e.seq,
         state_version: e.state_version,
         candidate_id: e.candidate_id,
-        event: e.event
+        event: sanitizeDiagnosticEvent(e.event)
       })
     );
     eventsByTurn.set(e.turn_id, list);
@@ -317,7 +374,7 @@ export async function collectSqliteCampaignDiagnostics(sqlite, campaignId, hostL
       branches,
       active_branch_state: activeBranch?.state_summary ?? null,
       turns,
-      attempts_with_reasons: allAttempts.filter((a) => Boolean(a.internal_reason) || a.status === 'failed'),
+      attempts_with_reasons: allAttempts.filter((a) => Boolean(a.has_internal_reason) || a.status === 'failed'),
       host_console_logs: sanitizeValue(hostLogs.slice(-200))
     }
   };
