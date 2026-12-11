@@ -40,6 +40,7 @@
    ```powershell
    node ./scripts/sync-from-script.mjs diff --from v24.1 --to v24.5
    ```
-4. **按差异报告核对引擎规则与测试**：
+4. **同步更新 `script` 纯剧本分支**（用隔离 `git worktree` 将最新版 `00`–`04`、`CG/`、`王府图/`、`最新改动清单.md` 与 `README.md` 同步推送至 `origin/script`，保持 https://github.com/cOkieeman/silent-snow/tree/script 与 `main` 同步）。
+5. **按差异报告核对引擎规则与测试**：
    - 检查 `gateOpening`、`ruleSources`、`calendar.ts`、`turn-preset.ts`、`reducer.ts` 等规则同步；
    - 跑通 `npm.cmd run check:fixtures`、`npm.cmd run typecheck`、`npm.cmd test` 及 `frontend/` 检查。

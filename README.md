@@ -13,8 +13,8 @@
   <a href="./docs/使用教程.md"><strong>玩家图文使用教程</strong></a> ·
   <a href="./docs/编剧使用教程.md">编剧工作台教程</a> ·
   <a href="./docs/story-releases/INDEX.md">剧本版本档案</a> ·
+  <a href="https://github.com/cOkieeman/silent-snow/tree/script">最新纯剧本分支 (script)</a> ·
   <a href="#界面一览">界面一览</a> ·
-  <a href="#核心架构与功能">核心架构</a> ·
   <a href="#快速开始与四端构建">四端构建</a>
 </p>
 
@@ -90,7 +90,8 @@
 |---|---|---|
 | **`main`** | **主开发与唯一代码基准分支** | **所有源码、引擎、前端、只读原稿与版本档案均由 `main` 统一维护与下发。** |
 | **`feat/mac-ios`** | **打包触发分支** | 仅用于按 `main` 状态触发 Apple 平台（macOS / iOS）CI 打包（由 `main` 向下同步，不独立积累功能分化；Windows 与 Android 改走本机出包并可选上传 Release）。 |
-| `docs/story-releases/` | **本地交付剧本追溯档案** | 编剧只需交付本地 `.zip` 与改动清单 `.md`，开发侧通过 `scripts/sync-from-script.mjs` 完成只读原稿归档、补丁保存、版本对比与引擎迁移。 |
+| [`script`](https://github.com/cOkieeman/silent-snow/tree/script) | **纯剧本最新镜像分支** | **孤立分支（无代码文件）**：由开发侧随每次新稿同步更新至最新版本（当前 `v24.5`，含 `00`–`04`、`CG/`、`王府图/` 与 `最新改动清单.md`），方便随时直接浏览或拉取纯剧本，并通过 `.github/workflows/validate-script.yml` 自动校验。 |
+| `docs/story-releases/` | **本地交付剧本追溯档案** | 编剧只需交付本地 `.zip` 与改动清单 `.md`，开发侧通过 `scripts/sync-from-script.mjs` 完成只读原稿归档、补丁保存、版本对比、引擎迁移与 `script` 分支同步。 |
 
 ---
 
