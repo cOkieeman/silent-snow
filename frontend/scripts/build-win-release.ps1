@@ -69,7 +69,7 @@ $provPath = Join-Path $releaseDir '.release-provenance.json'
 $prov = @{ artifacts = @{} }
 if (Test-Path $provPath) {
   try {
-    $loaded = Get-Content -LiteralPath $provPath -Raw | ConvertFrom-Json
+    $loaded = Get-Content -LiteralPath $provPath -Raw -Encoding UTF8 | ConvertFrom-Json
     if ($loaded.artifacts) {
       foreach ($p in $loaded.artifacts.PSObject.Properties) {
         $prov.artifacts[$p.Name] = $p.Value
