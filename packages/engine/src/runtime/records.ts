@@ -10,6 +10,7 @@ export interface BranchRow {
   expression_revisions?: ExpressionRevision[];
 }
 export interface TurnRow {
+  // Older saves may describe a revision to AI prose. Read it for archive validation only.
   fact_edit?: import("@xueluo/contracts/internal").StoryContext["fact_edit"];
   replay_decision_id?: string;
   fate?: FateRecord;

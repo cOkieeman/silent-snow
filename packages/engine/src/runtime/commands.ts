@@ -198,13 +198,10 @@ async function dispatch(tx: StoryTransaction, campaign: CampaignRow, branch: Bra
       if (pending) return reject("TURN_IN_PROGRESS");
       const prefix = await historyThrough(tx, branch, command.payload.turn_id);
       if (!prefix) return reject("FORBIDDEN");
-      let blockId = command.payload.block_id;
       if (command.command_type === "revise_expression") {
-        const revision = await tryReviseExpression(tx, campaign, branch, command, prefix.candidate);
-        if ("turn" in revision) return { turn: revision.turn };
-        blockId = revision.fact_block_id;
+        return tryReviseExpression(tx, campaign, branch, command, prefix.candidate);
       }
-      return editFromHistory(tx, campaign, branch, prefix, command, blockId);
+      return editFromHistory(tx, campaign, branch, prefix, command);
     }
     case "backtrack_to_turn": {
       const prefix = await historyThrough(tx, branch, command.payload.turn_id);

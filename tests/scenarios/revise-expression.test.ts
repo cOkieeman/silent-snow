@@ -169,28 +169,41 @@ it("keeps old candidate versions when switching candidates and restores their di
   expect((await game.importSaveArchive(await game.exportSaveArchive(cid))).ok).toBe(true);
 });
 
-it.each([["门外有12个人。","门外有1 2个人。"],["她会来吗？","她会来吗。"]])("sends a changed number or question to a real new fact-edit branch", async (original, replacement) => {
-  const { game,start,contexts } = await boot(prose(original),prose(replacement));
-  const before = await act(game,start,"我注意听。");
+it.each([
+  { kind: "narration", original: "门外有12个人。", replacement: "门外有1 2个人。" },
+  { kind: "dialogue", original: "她会来吗？", replacement: "她会来吗。" },
+] as const)("forbids semantic changes to $kind with or without an explicit block ID", async ({ kind, original, replacement }) => {
+  const block = kind === "narration" ? { kind, text: original } : { kind, speaker: "pianpian" as const, text: original };
+  const { game, start, contexts, repo } = await boot({ ...prose(original), blocks: [block] });
+  const before = await act(game, start, "我注意听。");
   const cid = start.campaign_id;
-  const block = before.latest_blocks.at(-1)!;
-  const result = await game.submitCommand(cid,revise(before,replacement));
-  if (!result.ok) throw new Error(result.error.code);
-  expect(result.snapshot.branch_id).not.toBe(before.branch_id);
-  const turn = await waitTurn(game,cid,result.turn_id!,t => ["committed","failed"].includes(t.phase));
-  expect(turn.error).toBeNull();
-  expect(contexts.at(-1)?.fact_edit).toMatchObject({ original, replacement, block_id: block.block_id });
-  expect((await game.getHistory(cid,before.branch_id)).blocks.at(-1)).toEqual(block);
-  expect((await game.getHistory(cid,result.snapshot.branch_id)).blocks.at(-1)?.text).toBe(replacement);
+  const target = before.latest_blocks.at(-1)!;
+  await game.saveReadingCursor(cid, "reader", { branch_id: before.branch_id, block_id: target.block_id, block_offset: original.length });
+  const displayed = await game.getPlayerState(cid, "reader");
+  const rows = (await repo.exportData(cid)).tables;
+  for (const blockId of [undefined, target.block_id]) {
+    expect(await game.submitCommand(cid, revise(before, replacement, blockId)))
+      .toMatchObject({ ok: false, error: { code: "FORBIDDEN" } });
+  }
+  expect(await game.getPlayerState(cid, "reader")).toEqual(displayed);
+  expect((await game.getHistory(cid, before.branch_id)).blocks).toEqual(before.latest_blocks);
+  const after = (await repo.exportData(cid)).tables;
+  for (const table of ["branches", "candidates", "events", "turns", "jobs"] as const) {
+    expect(after[table]).toEqual(rows[table]);
+  }
+  expect(contexts).toHaveLength(1);
 });
 
 it("rejects ambiguous and non-narrative targets and forged revision records before importing", async () => {
   const text = "灯亮着。";
-  const { game,start,repo } = await boot({ ...prose(text), blocks: [{ kind:"narration",text },{ kind:"narration",text }] });
+  const { game,start,repo,contexts } = await boot({ ...prose(text), blocks: [{ kind:"narration",text },{ kind:"narration",text }] });
   const state = await act(game,start,"我望着灯。");
   const cid = state.campaign_id;
   const revised = "灯　亮着。";
   const block = state.latest_blocks.at(-1)!;
+  expect(await game.submitCommand(cid,revise(state,"院门已经关了。"))).toMatchObject({ ok: false, error: { code: "FORBIDDEN" } });
+  expect(contexts).toHaveLength(1);
+  expect(await game.listBranches(cid)).toHaveLength(1);
   expect(await game.submitCommand(cid,revise(state,revised))).toMatchObject({ ok: false, error: { code: "INVALID_INPUT" } });
   expect(await game.submitCommand(cid,revise(state,revised,state.latest_blocks[0]!.block_id))).toMatchObject({ ok: false, error: { code: "FORBIDDEN" } });
   const accepted = await game.submitCommand(cid,revise(state,revised,block.block_id));

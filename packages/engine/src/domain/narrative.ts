@@ -207,10 +207,6 @@ export function approveNarrative(context: StoryContext, raw: unknown, warn?: (re
   const forward = command.command_type === "fast_forward";
   const forwardLimit = forward ? fastForwardBudget(state, command.payload.minutes) : 0;
   const playerAction = command.command_type === "player_action";
-  if (context.fact_edit && (proposal.decision || !proposal.blocks.some(block =>
-    block.kind === context.fact_edit!.kind && block.text === context.fact_edit!.replacement))) {
-    throw new InvalidProposal("The historical correction was not applied");
-  }
   const publicText = proposal.blocks.map((block) => block.text).join("\n");
   assertVisible(publicText, context);
   if (forward) {
@@ -559,7 +555,7 @@ export function approveNarrative(context: StoryContext, raw: unknown, warn?: (re
   if (playerAction) {
     const from = getStoryMoment(state);
     const to = getStoryMoment(next);
-    if (!context.fact_edit && !state.ending?.outcome &&
+    if (!state.ending?.outcome &&
         proposal.blocks.some(block => block.kind === "narration" && narratesPlayerSleep(block.text))) {
       const sleep = playerSleepAuthorization(command.payload.text, from.minute_of_day);
       const crossesMidnight = compareStoryDates(to.date, from.date) > 0 ||
@@ -621,12 +617,6 @@ export function projectBlocks(proposal: NarrativeProposal, context: StoryContext
       speaker = displaySpeaker(block.speaker, heard);
     }
     blocks.push({ kind: command.command_type === "ooc_question" ? "ooc_answer" : block.kind, text: block.text, ...(speaker ? { speaker } : {}) });
-  }
-  const edit = context.fact_edit;
-  if (edit && !blocks.some(b => b.kind === edit.kind && b.text === edit.replacement &&
-      b.speaker?.identity_confirmed === edit.speaker?.identity_confirmed &&
-      b.speaker?.display_name === edit.speaker?.display_name)) {
-    throw new InvalidProposal("Historical correction changed the speaker");
   }
   return blocks.map((block, seq) => StoryBlockSchema.parse({ ...block, block_id: `${id}_${seq}`, turn_id, candidate_id: id, seq }));
 }

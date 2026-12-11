@@ -13,7 +13,7 @@ import { dialogueReference, extractProposal, languageRepairInstruction } from ".
 import { ProposalRejection, validateProposal, WriterReviewRejection } from "./proposal-validator.js";
 import { retryableRejection, writerCorrection } from "./retry-feedback.js";
 import {
-  estimatePromptTokens, parseWriterDraft, trimWriterSignoff, writerLatinWords, WriterOutputError,
+  estimatePromptTokens, parseWriterDraft, trimWriterSignoff, WriterOutputError,
 } from "./writer.js";
 
 export { buildStoryContext, type NarrativeTrace } from "./context-builder.js";
@@ -174,12 +174,11 @@ export function createModelNarrator(
               throw new WriterOutputError("writer wait exceeds authorized interval");
             }
             blocks = draft.blocks;
-            if (!ctx.fact_edit) trimWriterSignoff(blocks);
+            trimWriterSignoff(blocks);
             if (draft.latin_words?.length) {
-              languageWords = writerLatinWords(blocks, ctx.fact_edit?.replacement);
+              languageWords = draft.latin_words;
               viewport.repair_attempts!.push({ attempt: attempts.writer, stage: "writing",
-                reason: languageWords.length ? "正戏发现英文串词，交本轮提取器改写。" : "保留玩家指定改写原句中的英文。",
-                ...(languageWords.length ? { correction: "按原意把英文词改成自然清初汉语。" } : {}),
+                reason: "正戏发现英文串词，交本轮提取器改写。", correction: "按原意把英文词改成自然清初汉语。",
               });
             }
             viewport.assistant_blocks = blocks;
@@ -222,7 +221,7 @@ export function createModelNarrator(
             await flush();
             throw error;
           }
-          const rewrite = writerCorrection(error, proposal, ctx);
+          const rewrite = writerCorrection(error, ctx);
           const next = stage === "writer" || rewrite ? "writer" : "extractor";
           const correction = rewrite ?? rejected.correction;
           viewport.repair_attempts!.push({

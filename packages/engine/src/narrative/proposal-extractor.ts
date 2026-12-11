@@ -94,7 +94,7 @@ function repairDraftLanguage(blocks: NarrativeProposal["blocks"], terms: readonl
     }
   }
   const rewrite = (text: string) => text.replace(/[ \t]*([A-Za-z]+)[ \t]*/g, (match, word: string) => fixed.get(word) ?? match);
-  const revised = blocks.map(block => block.text === ctx.fact_edit?.replacement ? block : { ...block, text: rewrite(block.text) });
+  const revised = blocks.map(block => ({ ...block, text: rewrite(block.text) }));
   if (fixed.size) {
     try {
       parseWriterDraft(JSON.stringify({ blocks: revised, waited_minutes: waitedMinutes }),

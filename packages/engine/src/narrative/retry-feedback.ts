@@ -1,4 +1,4 @@
-import { WorldEventSchema, type NarrativeProposal, type StoryContext } from "@xueluo/contracts/internal";
+import { WorldEventSchema, type StoryContext } from "@xueluo/contracts/internal";
 import { InvalidProposal } from "../domain/narrative.js";
 import { ModelError } from "../providers/index.js";
 import { departureEvidenceInstructions } from "./prompt-instructions.js";
@@ -21,7 +21,6 @@ const domainCorrections: [string[], string][] = [
   [["Narrator spoke for the player", "Waiting did not authorize a decision on the player's behalf"], "移除替玩家发言、选择或答应的内容；只写当场可观察的变化，并停下来等玩家回应。"],
   [["Face is out of sight"], "当前隔墙或只闻其声，请删除对脸、眼神和嘴角动作的描写，只写知宥能听见的声响和对白。"],
   [["Private narrative material", "Private reflection in player prose"], "从正文和问句移除主持私记、后台状态、未公开身份和角色未获悉的事实，保留当场可感知的信息。"],
-  [["Historical correction changed the speaker", "The historical correction was not applied"], "按 fact_edit 使用完整 replacement，保留原先的块类型与说话人身份，并沿用已锁判定。"],
   [["The blocked courtyard crack cannot pass the sachet"], "墙缝已经封住，从这处缝无法递物。删除这次隔缝交接，只写实际可发生的声音或等候。"],
   [["Shelter transfer is before the scheduled morning"], "二月十三晨起，看院人当晨在后殿实际见疹才记 observation_inspected 与 inspection_result=rash；只有当日已抵达城外收容场院才接记 shelter_transfer。"],
   [["Knowledge lacks a source"], "删除不满足当前在场、地点或信息来源的 npc_learned 事件，正文保持原样。只在本轮已经公开重要线索时另用 player_observed。"],
@@ -118,12 +117,10 @@ const writerCorrections = new Map([
   ["Narration goes backward in story time", "正文写回了早于当前场景的日期或时段。从当前时刻接续，旧事只作为回忆，不把它接成眼下发生。"],
   ["Sleeping was not authorized", "玩家还没有授权入睡或跨过这一夜。停在住宿安排、眼前的行动或下一个需要玩家决定的时点。不要写他睡去或醒在次日。"],
   ["Temple first sight disclosed identity", "未恢复旧日记忆，玩家也尚未认出眼前女子。不要照用原稿的相认示例；请把本轮写成匿名初见。"],
-  ["Historical correction changed the speaker", "保留该处原来的说话人。"],
-  ["The historical correction was not applied", "把要求替换的文字全文用于同类型正文块，保留原来的人物身份。"],
   ["Fate is still unresolved", "停在实际离开当时。未知的病情结局和人物生死不写进正文。"],
 ]);
 
-export function writerCorrection(error: unknown, proposal: NarrativeProposal | undefined, ctx: StoryContext): string | undefined {
+export function writerCorrection(error: unknown, ctx: StoryContext): string | undefined {
   if (error instanceof WriterReviewRejection) return error.correction;
   if (error instanceof InvalidProposal) {
     if (ctx.command.command_type === "player_action") {
@@ -134,8 +131,6 @@ export function writerCorrection(error: unknown, proposal: NarrativeProposal | u
       if (evidence.endsWith("No approaching guard") || evidence.endsWith("No matching witnessed pursuit incident")) return "分清脚步接近与实际发现。若人已到门前写清是谁走近；若真撞见擅入并追来，明确谁撞见谁、做了什么。若尚未发现，不把它写成败露，更不要提前结算脱身。";
     }
     if (error.internalReason === reconciliationRejection + "missing_speaker") return reconciliationSpeakerCorrection;
-    if (error.message === "The historical correction was not applied" && proposal?.decision && ctx.fact_edit &&
-        proposal.blocks.some(block => block.kind === ctx.fact_edit!.kind && block.text === ctx.fact_edit!.replacement)) return;
     if (privateProposalMetadata(error)) return;
     return writerCorrections.get(error.message);
   }

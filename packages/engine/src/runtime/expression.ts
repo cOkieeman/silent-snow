@@ -14,7 +14,7 @@ export function inheritExpressionRevisions(parent: BranchRow, child: BranchRow):
 
 export async function tryReviseExpression(tx: StoryTransaction, campaign: CampaignRow, branch: BranchRow,
   command: Extract<PlayerCommand, { command_type: "revise_expression" }>,
-  candidate: CandidateRow): Promise<{ turn: TurnRow } | { fact_block_id: string }> {
+  candidate: CandidateRow): Promise<{ turn: TurnRow }> {
   const { turn_id, block_id, text } = command.payload;
   const reject = (code: "FORBIDDEN" | "INVALID_INPUT"): never => {
     throw new GameRuntimeError(failure(code, campaign, branch));
@@ -25,10 +25,10 @@ export async function tryReviseExpression(tx: StoryTransaction, campaign: Campai
   if (!editable.length) return reject("FORBIDDEN");
   const matching = block_id ? editable.filter(b => b.block_id === block_id)
     : editable.length === 1 ? editable : editable.filter(b => sameExpression(b.text, text));
-  if (matching.length !== 1) return reject(block_id ? "FORBIDDEN" : "INVALID_INPUT");
+  if (matching.length === 0) return reject("FORBIDDEN");
+  if (matching.length > 1) return reject("INVALID_INPUT");
   const block = matching[0]!;
-  if (!preservesAuthoredWords(block.text, text)) return reject("FORBIDDEN");
-  if (!sameExpression(block.text, text)) return { fact_block_id: block.block_id };
+  if (!sameExpression(block.text, text) || !preservesAuthoredWords(block.text, text)) return reject("FORBIDDEN");
   const turn = await loadTurn(tx, campaign.campaign_id, turn_id);
   if (text === block.text) return { turn };
   campaign.session_revision++;

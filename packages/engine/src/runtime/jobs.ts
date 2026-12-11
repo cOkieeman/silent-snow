@@ -232,7 +232,6 @@ export class JobRunner {
         generation_attempt_id, state_version: branch.state_version, session_revision: campaign.session_revision,
         command: turn.command, state, history,
         ...(previouslyDisclosed.length ? { previously_disclosed: previouslyDisclosed.slice(-1000) } : {}),
-        ...(turn.fact_edit ? { fact_edit: turn.fact_edit } : {}),
         ...(decision?.raw_roll != null ? { decision: decisionView(decision) } : {}),
         ...(turn.fate?.raw_roll != null ? { fate: { survived: resolveFateRoll(turn.fate.raw_roll) === "survives" } } : {}),
       } };
@@ -293,7 +292,7 @@ export class JobRunner {
       const checked: { result?: ReturnType<typeof prepare> } = {};
       let accepted: ReturnType<typeof prepare>;
       try {
-        const tutorial = claim.context.fact_edit ? undefined : lockedTutorialProposal(claim.context.decision);
+        const tutorial = lockedTutorialProposal(claim.context.decision);
         const proposed: NarrativeProposal = claim.context.fate ? {
           blocks: [{ kind: "narration", text: claim.context.fate.survived
             ? "过了几日，她的病势终于稳住了。" : "后来得了确讯，她没有熬过这场病。" }],
@@ -370,7 +369,7 @@ export class JobRunner {
         }
         // The authored tutorial is deterministic after the die is locked. Avoid
         // creating another adoptable copy of the same prose and event batch.
-        if (previewOnly && turn.adopted_id && !turn.fact_edit && claim.context.decision?.rule_ref === GATE_RULE) {
+        if (previewOnly && turn.adopted_id && claim.context.decision?.rule_ref === GATE_RULE) {
           const prior = await loadCandidate(tx, campaignId, turn.adopted_id);
           const prose = (items: CandidateRow["blocks"]) => items.map(({ kind, text, speaker }) => ({ kind, text, speaker }));
           if (canonicalJson(prose(prior.blocks)) === canonicalJson(prose(blocks)) &&

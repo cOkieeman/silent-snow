@@ -170,7 +170,7 @@ export function buildWriterPrompt(ctx: StoryContext, material: WriterPromptMater
   const segment = (id: string, kind: PromptSegmentKind, label: string, role: PromptSegment["role"], text: string, truncated = false) =>
     segments.push({ id, kind, label, role, text, characters: text.length, est_tokens: estimatePromptTokens(text), truncated });
   const corrections = material.corrections?.length ? { 上一份回复未通过校验: material.corrections } : {};
-  const { state, command, decision, fact_edit } = ctx;
+  const { state, command, decision } = ctx;
   // The engine delivers the tutorial result after the locked die. The writer needs the preceding hook only.
   const excerpts = material.excerpts.filter(({ ref }) => !/#(?:cg0[1-7]|第三段 偷听教学)$/iu.test(ref));
   const sources = excerpts.map(({ ref, text }) => ({ 篇目: ref, 摘录: text }));
@@ -247,12 +247,6 @@ export function buildWriterPrompt(ctx: StoryContext, material: WriterPromptMater
       已定判定: { 动作: decision.action_summary, 结果: decision.succeeded ? "成功" : "失败",
         已说好的后果: decision.succeeded ? decision.success_stakes : decision.failure_stakes },
     } : {}),
-    ...(fact_edit ? { 本轮改写: {
-      要求: "这是从被改写处之前重来的一轮。把替换句完整放进与原句类型相同的一个块，保留原说话者与已经裁定的结果。",
-      文段: fact_edit.kind === "dialogue" ? "对白" : "旁白", 原句: fact_edit.original, 替换句: fact_edit.replacement,
-      ...(fact_edit.speaker ? { 原说话者: fact_edit.speaker.display_name } : {}),
-    } } : {}),
-
     这一幕的注意处: sceneGuidance(ctx),
     ...corrections,
   };
@@ -340,8 +334,8 @@ export function parseWriterDraft(value: string, mode: "story" | "ooc" | "wait" =
   return latin.length ? { ...parsed.data, latin_words: latin } : parsed.data;
 }
 
-export function writerLatinWords(blocks: NarrativeProposal["blocks"], protectedText?: string): string[] {
-  const terms = blocks.flatMap(({ text }) => text === protectedText ? [] : (text.match(/[A-Za-z]+/g) ?? []));
+function writerLatinWords(blocks: NarrativeProposal["blocks"]): string[] {
+  const terms = blocks.flatMap(({ text }) => text.match(/[A-Za-z]+/g) ?? []);
   return [...new Set(terms)].slice(0, 24);
 }
 
