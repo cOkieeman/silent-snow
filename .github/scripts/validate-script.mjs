@@ -197,7 +197,7 @@ if (fs.existsSync(wbPath)) {
             errors.push(`04_原文世界书.json [${id || idx}] 第 ${lno + 1} 行末尾含疑似解包残留字符: ${line.slice(-18)}`);
           }
           if (id.startsWith('wb_') && tradLeak.test(line)) {
-            errors.push(`04_原文世界书.json [${id || idx}] 第 ${lno + 1} 行含疑似繁体字，请核对是否为繁体重复句: ${line.slice(0, 28)}`);
+            warnings.push(`04_原文世界书.json [${id || idx}] 第 ${lno + 1} 行含疑似繁体字（保留原稿原文）: ${line.slice(0, 28)}`);
           }
         }
       }
