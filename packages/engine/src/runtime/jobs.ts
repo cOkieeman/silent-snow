@@ -71,7 +71,7 @@ export class JobRunner {
   private readonly live: LiveJobs;
 
   constructor(private readonly repo: SqliteRepository, private readonly narrator: Narrator, driver: SqliteDriver,
-    private readonly tracePrompts = false) {
+    private readonly readBanquetAfterword: () => Promise<string[]>, private readonly tracePrompts = false) {
     this.live = liveJobsByDriver.get(driver) ?? { claims: new Map(), listeners: new Set() };
     liveJobsByDriver.set(driver, this.live);
   }
@@ -232,7 +232,8 @@ export class JobRunner {
         generation_attempt_id, state_version: branch.state_version, session_revision: campaign.session_revision,
         command: turn.command, state, history,
         ...(previouslyDisclosed.length ? { previously_disclosed: previouslyDisclosed.slice(-1000) } : {}),
-        ...(decision?.raw_roll != null ? { decision: decisionView(decision) } : {}),
+        ...(decision?.raw_roll != null ? { decision: decisionView(decision),
+          ...(decision.proposal.banquet_check ? { banquet_check: decision.proposal.banquet_check } : {}) } : {}),
         ...(turn.fate?.raw_roll != null ? { fate: { survived: resolveFateRoll(turn.fate.raw_roll) === "survives" } } : {}),
       } };
       return prepared;
@@ -280,6 +281,9 @@ export class JobRunner {
     };
     try {
       const candidateId = newId("result_");
+      const { state, command } = claim.context;
+      const wineAfterword = command.command_type === "continue_narration" && state.banquet_wine?.joint_deaths &&
+        state.ending?.phase === "afterword" && state.ending.outcome === "PE";
       const prepare = (proposal: NarrativeProposal, warn?: (reason: string) => void) => {
         const planned = finalizeEndingTurn(claim.context, approveNarrative(claim.context, proposal, warn ?? (reason => {
           if (!warnings.some(entry => entry.reason === reason)) warnings.push({ attempt: 0, stage: "validating", reason });
@@ -297,6 +301,9 @@ export class JobRunner {
           blocks: [{ kind: "narration", text: claim.context.fate.survived
             ? "过了几日，她的病势终于稳住了。" : "后来得了确讯，她没有熬过这场病。" }],
           events: [], sources: ["00§2.5"], response_point: { type: "free_action" },
+        } : wineAfterword ? {
+          blocks: (await this.readBanquetAfterword()).map(text => ({ kind: "narration", text })),
+          events: [], sources: ["00§7.4"], response_point: { type: "continue_allowed" },
         } : tutorial ?? await this.narrator.propose({
           ...claim.context, state: { ...claim.context.state, response_point: claim.displayedResponse },
         }, controller.signal, (proposal, warn) => { checked.result = prepare(proposal, warn); }, stage => this.notifyStage(claim, stage));
@@ -337,6 +344,7 @@ export class JobRunner {
             const sameStakes = prior?.action_summary === row.action_summary && prior.success_stakes === row.success_stakes &&
               prior.failure_stakes === row.failure_stakes;
             if (prior?.raw_roll != null && sameStakes && prior.proposal.kind === raw.kind &&
+                canonicalJson(prior.proposal.banquet_check ?? null) === canonicalJson(raw.banquet_check ?? null) &&
                 prior.difficulty_dc === row.difficulty_dc && prior.specialty_key === row.specialty_key && prior.bonus === row.bonus) {
               const locked: DecisionRow = {
                 ...row, status: "rolled_locked", raw_roll: prior.raw_roll, total: prior.total,
@@ -367,9 +375,8 @@ export class JobRunner {
           resultState = reduceEvent(resultState, stageEvent);
           events.push(stageEvent);
         }
-        // The authored tutorial is deterministic after the die is locked. Avoid
-        // creating another adoptable copy of the same prose and event batch.
-        if (previewOnly && turn.adopted_id && claim.context.decision?.rule_ref === GATE_RULE) {
+        // Regenerating an authored sequence need not create an identical adoptable copy.
+        if (previewOnly && turn.adopted_id && (claim.context.decision?.rule_ref === GATE_RULE || wineAfterword)) {
           const prior = await loadCandidate(tx, campaignId, turn.adopted_id);
           const prose = (items: CandidateRow["blocks"]) => items.map(({ kind, text, speaker }) => ({ kind, text, speaker }));
           if (canonicalJson(prose(prior.blocks)) === canonicalJson(prose(blocks)) &&

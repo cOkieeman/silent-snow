@@ -33,6 +33,8 @@ const contactMeaning: Record<ContactEvent["mode"], string> = {
 };
 
 const calendarMeaning: Partial<Record<CalendarMilestone, string>> = {
+  huode_rite: "火德观道人已经入府开坛",
+  laolintou_met_pianpian: "这场法事将散时，老林头实际向翩翩见了礼",
   player_first_sleep: "知宥确已首次睡着并经历扬州旧梦，准备睡或单纯等候不算",
   return_order_received: "回令实际送达并被接收",
   inquiry_order_received: "调查令实际送达并被接收",

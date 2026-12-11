@@ -13,11 +13,12 @@ export const legacyStoryReleases = {
   "v23.3": "30d5a64e1b89dbc5bab88bd7f1d98417af8b86955a508e9f91fa121a1060f28b",
   "v23.4": "30d5a64e1b89dbc5bab88bd7f1d98417af8b86955a508e9f91fa121a1060f28b",
   "v24.1": "3893611f5afe058b70b772e7ee2bcee0c675478c70e246ea09cff0d7c356346f",
+  "v24.5": "c04a3d95a30e25e52a49767f8df18790375856dfcc00704615f04c9781cdec7a",
 } as const;
 
 export const sourceInventory = [
-  { path: manualPath, size: 219201, sha256: "37605b0f127ad2cca1435ee3c9d02dbec561bfc0be8d77587b1fb5cc99edc6fa" },
-  { path: charactersPath, size: 115112, sha256: "4fda844f7010044bea99d4a1b140ca852caa7f40eb27258bfca47ff195168340" },
+  { path: manualPath, size: 229800, sha256: "6743ee453e248066b9bc1941f0f56ec0da49eb433792ab96adc6a3d17490c11d" },
+  { path: charactersPath, size: 115190, sha256: "8ac239f35f90e5253d81e1ab6981346206c2dbd38a1114433fffae3c42e48a27" },
   { path: originalPath, size: 7146449, sha256: "e14915d0e263ce80f50800ffbe81dd2e97daac95ba79760be9bcef5cb20b58e2" },
   { path: "CG/01.png", size: 2843206, sha256: "e482b8b2ced8ae3b9e44e53aac860ca62d2fd893b38d127d88f8b8b62c935c7d" },
   { path: "CG/02.png", size: 2824588, sha256: "b28c1b2616ffa667afd0d068b2082f90c5648eb51d5f170104f842d0eb66cfd3" },
@@ -44,6 +45,12 @@ export const ruleSources = {
   mansionChases: { path: manualPath, anchor: "palace-chase", kind: "author_rule" },
   mingyuTheater: { path: manualPath, anchor: "theatre-14", kind: "author_rule" },
   laolintou: { path: charactersPath, anchor: "lin", kind: "character_guidance" },
+  huodeRite: { path: manualPath, title: "火德观与二月十三的法事", kind: "author_rule" },
+  banquetPlayer: { path: manualPath, anchor: "banquet-player", kind: "author_rule" },
+  banquetWineKitchen: { path: manualPath, anchor: "banquet-wine-kitchen", kind: "author_rule" },
+  banquetWineAftermath: { path: manualPath, anchor: "banquet-wine-aftermath", kind: "author_rule" },
+  banquetDeparture: { path: manualPath, anchor: "banquet-departure", kind: "author_rule" },
+  banquetWineEpilogue: { path: manualPath, anchor: "banquet-pe-epilogue", kind: "author_rule" },
   day12Fan: { path: manualPath, anchor: "fan-12", kind: "author_rule" },
   npcEvidence: { path: manualPath, anchor: "npc-evidence", kind: "author_rule" },
   reflection: { path: charactersPath, anchor: "reflection", kind: "character_guidance" },

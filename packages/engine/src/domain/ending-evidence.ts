@@ -1,9 +1,10 @@
 import type { NarrativeProposal, StoryContext, WorldEvent, WorldState } from "@xueluo/contracts/internal";
-import { canReconcile, endingFor, shouldRollFate } from "./ending.js";
+import { wineReunionAvailable } from "./banquet-wine.js";
+import { canReconcile, endingFor, shouldRollFate, unresolvedDepartureRisk } from "./ending.js";
 
 export const endingEvidenceInstructions = [
   "实际终局事实逐项提案。evidence 用简短中文概括本轮已经发生、玩家能够确认的事实。打算、许诺、猜测和未送达的消息不能充作证据。",
-  "pianpian_health_observed 需要 health（ill_at_risk、care_secured、risk_resolved 或 dead）和 evidence。医者实际到场并有效照护、病势解除、已确认死亡分别记。离府时有人答应日后帮忙不算已给照护。",
+  "pianpian_health_observed 记实际病情（ill_at_risk、risk_resolved 或 dead）和 evidence。出城时病死风险未决，不可自行写定生死或解除风险。实际照护已经保住性命时不能再判她死于此病；若已证实死于其他缘故，dead 同时填 death_cause 为 other。",
   "正式放行可提 permission_obtained。实际离府提 pianpian_left_estate（together 说明知宥是否确实随她离府）；真正离京提 pianpian_departed（via 为 gate、boat 或 other，together 说明知宥是否确实随她离京）。两条均需 evidence。私逃需要已经谈妥，且是当事人自己的选择，同时用 passage_fact 引用 facts 中已经成立的可行通路。若本轮才办成通路，先记 player_observed 再提离府。",
   "实际收到多铎的确切消息提 duoduo_outcome_known（outcome 为 alive_confirmed、illness、by_zhiyou 或 other_death，附 evidence）。病故应由本局日历先记实。知宥本人确已死亡可提 zhiyou_died，附 evidence。",
   "实已到了此线终点或两人确有安全相聚机会时可提 ending_opportunity（safe_reunion 布尔值及 evidence）。她当面谈及旧事可提 reconciliation_spoken，即使尚未谈完。note 只记她实际说出的内容。若仍有问题等玩家回答，使用 npc_question_pending 与 settled:false；双方确已谈定才用 settled:true。",
@@ -40,12 +41,17 @@ export function approvesEndingEvent(event: WorldEvent, state: WorldState, ctx: S
 
   switch (event.type) {
     case "permission_obtained":
-      requireState(inEstate && state.relationships === "agreed" && !end.left_estate);
+      requireState(inEstate && state.relationships === "agreed" && !end.left_estate && !wineReunionAvailable(state));
+      return true;
+    case "pianpian_cared_for":
+      requireState(end.health !== "dead" && !ctx.fate && !shouldRollFate(ctx.state) && ctx.decision?.succeeded !== false);
       return true;
     case "pianpian_health_observed":
-      requireState(end.health !== "dead" && !ctx.fate && !shouldRollFate(state));
-      if (event.health === "ill_at_risk") requireState(end.health === "no_symptoms" || end.health === "care_secured");
-      if (event.health === "care_secured") requireState(end.health === "ill_at_risk");
+      requireState(end.health !== "dead" && !ctx.fate && !unresolvedDepartureRisk(state));
+      if (event.health === "dead" && (end.care_received || end.health === "care_secured" || end.health === "risk_resolved")) {
+        requireState(event.death_cause === "other");
+      }
+      if (event.health === "ill_at_risk") requireState(end.health === "no_symptoms");
       if (event.health === "risk_resolved") requireState(end.health === "ill_at_risk" || end.health === "care_secured");
       return true;
     case "pianpian_left_estate": {
@@ -66,6 +72,10 @@ export function approvesEndingEvent(event: WorldEvent, state: WorldState, ctx: S
       requireState(end.zhiyou_alive);
       return true;
     case "duoduo_outcome_known": {
+      if (state.banquet_wine?.joint_deaths) {
+        requireState(event.outcome === "other_death" && !end.duoduo_news_known);
+        return true;
+      }
       requireState(end.duoduo === "unknown" || end.duoduo === "alive_confirmed");
       const recordedIllnessDeath = state.calendar?.milestones.doduo_illness_death !== undefined;
       if (recordedIllnessDeath || event.outcome === "illness") requireState(recordedIllnessDeath && event.outcome === "illness");

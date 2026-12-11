@@ -70,6 +70,10 @@ const privateMarkers = [
   "cg_conditions",
   "api_key",
   "original_text",
+  "banquet_scene",
+  "banquet_check",
+  "banquet_wine",
+  "departure_care_window",
 ];
 
 const contractsRoot = fileURLToPath(new URL("../../packages/contracts/", import.meta.url));
@@ -126,7 +130,8 @@ describe("R02 public contract isolation", () => {
   it("only exposes an announced outcome and its player-facing phase", () => {
     const ending = { outcome: "HE", phase: "reconciliation" };
     expect(PlayerSnapshotSchema.safeParse({ ...snapshot, ending }).success).toBe(true);
-    for (const extra of [{ phase: "playing" }, { reconciliation_notes: ["私记"] }, { duoduo_news_known: true }]) {
+    for (const extra of [{ phase: "playing" }, { reconciliation_notes: ["私记"] }, { duoduo_news_known: true },
+      { care_received: true }, { departure_care_window: "open" }]) {
       expect(PlayerSnapshotSchema.safeParse({ ...snapshot, ending: { ...ending, ...extra } }).success).toBe(false);
     }
   });

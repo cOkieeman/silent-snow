@@ -5,7 +5,7 @@
 **顺治六年早春北京 · 完全本地优先（Local-First）单故事 AI 互动叙事与轻跑团客户端**
 
 ![应用版本](https://img.shields.io/badge/App-v0.9.0-8c2d19?style=flat-square)
-![故事基线](https://img.shields.io/badge/Story-v24.5-2f4858?style=flat-square)
+![故事基线](https://img.shields.io/badge/Story-v25.1-2f4858?style=flat-square)
 ![平台支持](https://img.shields.io/badge/Platforms-Windows%20%7C%20macOS%20%7C%20Android%20%7C%20iOS-4a6b53?style=flat-square)
 ![自动化测试](https://img.shields.io/badge/Tests-See%20VERIFICATION.md-3a5a40?style=flat-square)
 
@@ -67,7 +67,7 @@
 - **严格因果与反剧透护栏**：
   - 顺治六年农历日历 DAG（支持 `v23.3` 痘神庙前殿/后殿合并、每日晨检出疹时程、动态 `D0` 窗口 `二月十六–二月廿五`、自由快进目标与精确子时/丑时跨夜校时）；
   - 教学骰 / 普通 d20 骰 / 命运骰锁定、隔墙与未知声源零身份/神态泄漏、OOC 场外快通道严格拦截内部字段与私有文档名。
-- **跨平台四端口抽象 & 存档升级**：通过 `SqliteDriver`、`HttpTransport`、`SecretStore`、`StorySourceLoader` 四个纯接口端口运行于 Node/Vitest、Electron 桌面端与 Capacitor Android/iOS 客户端；SQLite 迁移链已演进至 `migration 011`，无损自动升级 `v19.0` / `v20.0` / `v22.0` / `v22.8` / `v23.3` / `v23.4` / `v24.1` 旧库与口令加密存档包至 `v24.5`。
+- **跨平台四端口抽象 & 存档升级**：通过 `SqliteDriver`、`HttpTransport`、`SecretStore`、`StorySourceLoader` 四个纯接口端口运行于 Node/Vitest、Electron 桌面端与 Capacitor Android/iOS 客户端；SQLite 迁移链已演进至 `migration 012`，无损自动升级 `v19.0` / `v20.0` / `v22.0` / `v22.8` / `v23.3` / `v23.4` / `v24.1` / `v24.5` 旧库与口令加密存档包至 `v25.1`。
 
 ### 2. 四端书卷美学客户端（`frontend/`）
 - **书卷美学与视听舞台**：宣纸日卷 / 寒夜墨卷双主题，内置离线 `Noto Serif SC` 子集与宋体/楷体/黑体字号行距调节；33 张高分 WebP 立绘差分（`winter-sumptuous`）、11 张全场景背景、7 席正式 CG 曝光回执、时辰光氛、飘雪画布，以及 OGG / AAC `.m4a` 双格式 10 轨古风配乐与拟音。
@@ -90,7 +90,7 @@
 |---|---|---|
 | **`main`** | **主开发与唯一代码基准分支** | **所有源码、引擎、前端、只读原稿与版本档案均由 `main` 统一维护与下发。** |
 | **`feat/mac-ios`** | **打包触发分支** | 仅用于按 `main` 状态触发 Apple 平台（macOS / iOS）CI 打包（由 `main` 向下同步，不独立积累功能分化；Windows 与 Android 改走本机出包并可选上传 Release）。 |
-| [`script`](https://github.com/cOkieeman/silent-snow/tree/script) | **纯剧本最新镜像分支** | **孤立分支（无代码文件）**：由开发侧随每次新稿同步更新至最新版本（当前 `v24.5`，含 `00`–`04`、`CG/`、`王府图/` 与 `最新改动清单.md`），方便随时直接浏览或拉取纯剧本，并通过 `.github/workflows/validate-script.yml` 自动校验。 |
+| [`script`](https://github.com/cOkieeman/silent-snow/tree/script) | **纯剧本最新镜像分支** | **孤立分支（无代码文件）**：由开发侧随每次新稿同步更新至最新版本（含 `00`–`04`、`CG/`、`王府图/` 与 `最新改动清单.md`），方便随时直接浏览或拉取纯剧本，并通过 `.github/workflows/validate-script.yml` 自动校验。 |
 | `docs/story-releases/` | **本地交付剧本追溯档案** | 编剧只需交付本地 `.zip` 与改动清单 `.md`，开发侧通过 `scripts/sync-from-script.mjs` 完成只读原稿归档、补丁保存、版本对比、引擎迁移与 `script` 分支同步。 |
 
 ---
@@ -100,10 +100,10 @@
 ```text
 silent-snow/
 ├── packages/contracts/          # 公共 / 内部严格 TypeScript 契约、Zod Schema 与 S01–S04 夹具
-├── packages/engine/             # Local-First 领域规则、叙事管线、模型适配器、检索与 SQLite 迁移 (001–011)
+├── packages/engine/             # Local-First 领域规则、叙事管线、模型适配器、检索与 SQLite 迁移 (001–012)
 ├── frontend/                    # React 19 + Vite 6 + Electron 35 + Capacitor 6 四端客户端与打包脚本
 ├── tests/                       # 契约隔离、真实 SQLite 确定性联调与故障注入验收（最近实测见 tests/VERIFICATION.md）
-├── 哀鸿·雪落无声_v24.5/         # 当前默认只读故事基线原稿（另保留 v19.0–v24.1 只读历史基线）
+├── 哀鸿·雪落无声_v25.1/         # 当前默认只读故事基线原稿（另保留 v19.0–v24.5 只读历史基线）
 ├── docs/                        # 玩家/编剧使用教程、剧本版本档案（story-releases）、构建指南与 UI 截图
 └── .github/workflows/           # Apple (macOS/iOS) 平台构建工作流（Win/Android 改走本机出包）
 ```

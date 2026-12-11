@@ -1,8 +1,8 @@
 import { z } from "zod";
 
 export const CONTRACT_VERSION = "0.3.0";
-export const STORY_VERSION = "v24.5";
-export const LEGACY_STORY_VERSIONS = ["v19.0", "v20.0", "v22.0", "v22.8", "v23.3", "v23.4", "v24.1"] as const;
+export const STORY_VERSION = "v25.1";
+export const LEGACY_STORY_VERSIONS = ["v19.0", "v20.0", "v22.0", "v22.8", "v23.3", "v23.4", "v24.1", "v24.5"] as const;
 const id = z.string().min(1).max(128).regex(/^[a-zA-Z0-9_-]+$/);
 const revision = z.number().int().nonnegative().safe();
 const positive = revision.min(1);

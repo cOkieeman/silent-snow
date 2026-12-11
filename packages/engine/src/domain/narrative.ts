@@ -4,13 +4,15 @@ import { CalendarMilestoneSchema, NarrativeProposalSchema, PublicNpcRoleSchema }
 import type { NarrativeProposal, StoryContext, WorldEvent, WorldState } from "@xueluo/contracts/internal";
 import { canEavesdrop, GATE_RULE, usefulOrdinaryRoll } from "./rules.js";
 import { reduceEvent } from "./reducer.js";
+import { assertBanquetCheck, awaitingBanquetExit, banquetNight, insideBanquet, InvalidBanquetEvent, onBanquetShore } from "./banquet.js";
+import { approveWineBeat, missedWineAftermath, wineReunionAvailable } from "./banquet-wine.js";
 import { assertCurrentCalendarEvent, calendarFor, calendarHas, getStoryMoment, hasRecognizedPianpian, InvalidCalendarEvent,
   isTempleRearHall, MissingLegacyMilestonePrerequisite, shelterTransferWindowOpen, templeMoveLabel } from "./calendar.js";
 import { compareStoryDates, storyTimeMismatch } from "./story-clock.js";
 import { fastForwardBudget, maxPlayerActionMinutes, narratesPlayerSleep, playerSleepAuthorization } from "./fast-forward.js";
 import { checkFastForwardBoundary, narratedMinutes, writerWait } from "./fast-forward-boundary.js";
 import { approvesEndingEvent, normalizePendingReconciliation, ReconciliationProposalError } from "./ending-evidence.js";
-import { shouldRollFate } from "./ending.js";
+import { unresolvedDepartureRisk } from "./ending.js";
 import { frontCourtyardArrival, insideMainMansion, InvalidMansionEvent, ordinaryDayVisitWindow } from "./mansion.js";
 import { assertMansionEvidence, assertObservedAppearance, crossedIntoNamedFrontCourt, observerDoorwaySide, pursuingLockedObstacle, sightedWall, wallActuallyOpened, wallOpeningEstablished, witnessedDayVisit, witnessedDispatch } from "./mansion-evidence.js";
 
@@ -41,11 +43,14 @@ const internalTerms = [
   "active_stage", "stage_expression_set", "prompt_trace", "raw_system", "raw_user", "repair_attempts",
   "suggested_actions", "language_repairs", "latin_words", "npc_knowledge_options", "minutes_until_next_dawn",
   "source_refs", "event_choices", "fast_forward_limit_minutes", "departure_evidence", "reconciliation_spoken",
+  "departure_care_window", "pianpian_cared_for", "care_received", "death_cause",
   "pianpian_expression", "context_mode", "est_total_tokens", "inspection_result",
-  "mansion_", "beast_vision", "doorway_side", "mansion_side", "front_courtyard_seen", "day_visits",
+  "banquet_", "qianhai_", "mansion_", "beast_vision", "doorway_side", "mansion_side", "front_courtyard_seen", "day_visits",
   "current_visit", "private_talk", "current_talk_start", "gate_reports", "guards_returned_at", "report_index",
   "wall_opened", "wall_discovered", "discovered_at", "discovered_place", "opened_at", "west_wall_south",
   "separate_courtyard_wall", "主持用王府记录",
+  "主持用宴酒记录", "banquet_wine", "cart_seen", "prop_received", "stores_seen", "guard_recognized", "plan_exposed",
+  "plan_blocked", "plan_completed", "joint_deaths", "gate_question", "gate_cleared",
 ];
 export const pianpianName = /林翩翩|翩翩|林姑娘|林氏|林悔儿|pianpian/iu;
 const privateReflection = (note: string) => Array.from(note.replace(/[\p{P}\p{Z}\s]/gu, "")).length >= 5;
@@ -242,6 +247,15 @@ export function approveNarrative(context: StoryContext, raw: unknown, warn?: (re
   }
   if (proposal.decision) {
     if (decision || proposal.events.length || command.command_type !== "player_action") throw new InvalidProposal("Unexpected decision");
+    if (state.banquet_wine?.gate_question && !state.banquet_wine.gate_cleared &&
+        state.response_point.type === "npc_question_pending" && /(?:出府|通行|放行|盘问|来由|府门|应答)/u.test(proposal.decision.action_summary)) {
+      throw new InvalidProposal("The routine banquet gate answer requires no roll");
+    }
+    try { assertBanquetCheck(state, proposal.decision); }
+    catch (error) {
+      if (error instanceof InvalidBanquetEvent) throw new InvalidProposal("Invalid banquet check", error.message);
+      throw error;
+    }
     if (proposal.decision.kind === "gate_eavesdropping" && !canEavesdrop(state, command)) {
       throw new InvalidProposal("Teaching preconditions not met");
     }
@@ -277,6 +291,12 @@ export function approveNarrative(context: StoryContext, raw: unknown, warn?: (re
   const stages: WorldEvent[] = autoChase ? [
     { type: "mansion_chase_step", via: "roll", success: decision!.succeeded! }, ...ordered,
   ] : [...ordered];
+  if (ordered.some(event => event.type === "banquet_check_resolved")) {
+    throw new InvalidProposal("Banquet check results come from the locked die");
+  }
+  if (context.banquet_check && decision?.succeeded != null) {
+    stages.unshift({ type: "banquet_check_resolved", check: context.banquet_check, succeeded: decision.succeeded });
+  }
   function recordMissingDayVisit() {
     if (command.command_type !== "player_action" || decision || !insideMainMansion(next) || !ordinaryDayVisitWindow(next) ||
         next.mansion?.current_visit || (next.mansion?.day_visits?.length ?? 0) >= 2 ||
@@ -302,12 +322,25 @@ export function approveNarrative(context: StoryContext, raw: unknown, warn?: (re
   }
   for (const proposed of stages) {
     let event: WorldEvent = proposed.type === "time_elapsed" ? { type: "story_time_advanced", minutes: proposed.minutes } : proposed;
-    if (forward && !["story_time_advanced", "player_observed", "scene_contact"].includes(event.type)) {
+    if (event.type === "pianpian_health_observed" && event.health === "ill_at_risk" && next.ending?.health === "care_secured") {
+      // Renewed symptoms do not undo actual care, including care recorded by an older engine.
+      continue;
+    }
+    // Older extractors report care as a health status. New turns retain the act even before any illness.
+    if (event.type === "pianpian_health_observed" && event.health === "care_secured") {
+      event = { type: "pianpian_cared_for", evidence: event.evidence };
+    }
+    const waitingObservation = event.type === "banquet_wine" && ["cart_seen", "joint_deaths"].includes(event.beat);
+    if (forward && !waitingObservation && !["story_time_advanced", "player_observed", "scene_contact", "banquet_opening_offered"].includes(event.type)) {
       throw new InvalidProposal("Waiting does not authorize another action");
     }
     const before = next;
     try {
     switch (event.type) {
+      case "banquet_wine":
+        if (event.beat === "joint_deaths" && next.banquet_wine?.joint_deaths && !state.banquet_wine?.joint_deaths) continue;
+        approveWineBeat(event, context, proposal);
+        break;
       case "left_gate_queue":
         if (!playerAction || !next.gate_queue || next.location !== "yongding_gate" || decision?.succeeded === false) {
           throw new InvalidProposal("Leaving queue not authorized");
@@ -321,6 +354,14 @@ export function approveNarrative(context: StoryContext, raw: unknown, warn?: (re
         break;
       }
       case "scene_moved": {
+        const venueDestination = insideBanquet({ ...next, location: event.location,
+          scene: { ...next.scene, location_label: event.location_label ?? "" } });
+        if (venueDestination && banquetNight(next) && !insideBanquet(next)) {
+          throw new InvalidProposal("Banquet admission needs an actual entry");
+        }
+        if (!venueDestination && awaitingBanquetExit(next)) {
+          throw new InvalidProposal("Banquet exit needs a separate player choice");
+        }
         if (!playerAction || decision?.succeeded === false) {
           throw new InvalidProposal("Scene change lacks an authorized action and result");
         }
@@ -375,6 +416,19 @@ export function approveNarrative(context: StoryContext, raw: unknown, warn?: (re
           }
         }
         assertMansionEvidence(event, next, context, proposal, events);
+        break;
+      case "banquet_check_resolved":
+        break;
+      case "banquet_opening_offered":
+        if ((!forward && !playerAction) || decision) throw new InvalidProposal("Shore choice requires waiting");
+        break;
+      case "banquet_opening_declined": case "banquet_entered": case "banquet_ice_exit":
+        if (!playerAction || decision || events.some(e => e.type === "banquet_opening_offered")) {
+          throw new InvalidProposal("Banquet movement needs a separate player choice");
+        }
+        if (event.type === "banquet_entered" && event.arrangement_fact && !state.facts.includes(event.arrangement_fact)) {
+          throw new InvalidProposal("Banquet entry needs a previously established arrangement");
+        }
         break;
       case "inquiry_verified":
         if (event.basis.kind === "corroborated" && !event.basis.accounts.every(({ fact }) => state.facts.includes(fact))) {
@@ -435,12 +489,21 @@ export function approveNarrative(context: StoryContext, raw: unknown, warn?: (re
         }
         break;
       case "plan_agreed":
+        if (wineReunionAvailable(next) && insideMainMansion(next) && next.visibility === "face_to_face" &&
+            next.identity_known && playerAction && decision?.succeeded !== false &&
+            !["agreed", "permitted", "completed"].includes(next.relationships) &&
+            proposal.blocks.some(b => b.kind === "dialogue" && b.speaker === "pianpian")) break;
         if (state.relationships !== "considering" || next.relationships !== "considering" ||
             next.visibility === "offstage" || !playerAction) {
           throw new InvalidProposal("Agreement needs both participants");
         }
         break;
       default:
+        if (event.type === "duoduo_outcome_known" && event.outcome === "by_zhiyou" &&
+            banquetNight(next) && (insideBanquet(next) || onBanquetShore(next))) {
+          if (context.banquet_check?.kind === "confrontation" && context.banquet_check.intent === "fatal" && decision?.succeeded) continue;
+          throw new InvalidProposal("Banquet outcome needs the matching locked die");
+        }
         try {
           if (approvesEndingEvent(event, next, context, proposal)) break;
         } catch (error) {
@@ -456,6 +519,11 @@ export function approveNarrative(context: StoryContext, raw: unknown, warn?: (re
         throw new InvalidMansionEvent("An active chase cannot skip to an estate exit");
       }
       events.push(event);
+      if (event.type === "story_time_advanced" && missedWineAftermath(next)) {
+        const overnight = { type: "banquet_wine", beat: "joint_deaths" } as const;
+        next = reduceEvent(next, overnight);
+        events.push(overnight);
+      }
       if (frontCourtyardArrival(before, next, event, narration)) {
         const entered = { type: "mansion_front_entered" } as const;
         next = reduceEvent(next, entered);
@@ -473,14 +541,15 @@ export function approveNarrative(context: StoryContext, raw: unknown, warn?: (re
         warn?.(`跳过旧线路里程碑 ${event.milestone}：${error.message}`);
         continue;
       }
-      if (error instanceof InvalidCalendarEvent || error instanceof InvalidMansionEvent || error instanceof RangeError) {
+      if (error instanceof InvalidCalendarEvent || error instanceof InvalidMansionEvent || error instanceof InvalidBanquetEvent || error instanceof RangeError) {
         throw new InvalidProposal("Invalid calendar or scene transition",
           `Invalid calendar or scene transition (${event.type}): ${error.message}`);
       }
       throw error;
     }
     if (next.visibility !== "offstage") lastContact = next;
-    if (forward && (event.type === "player_observed" || (event.type === "scene_contact" && event.mode !== "offstage"))) reachedChoice = true;
+    if (forward && (event.type === "player_observed" || event.type === "banquet_opening_offered" ||
+        (event.type === "scene_contact" && event.mode !== "offstage"))) reachedChoice = true;
   }
   recordMissingDayVisit();
   if (playerAction && decision?.succeeded !== false && !next.mansion?.front_courtyard_seen &&
@@ -567,7 +636,7 @@ export function approveNarrative(context: StoryContext, raw: unknown, warn?: (re
     if (mismatch === "ahead") throw new InvalidProposal("Narrated time advance needs a matching event");
     if (mismatch === "overshot") throw new InvalidProposal("Elapsed time overshoots the narrated period");
   }
-  if (!context.fate && shouldRollFate(next) &&
+  if (!context.fate && unresolvedDepartureRisk(next) &&
       /(?:翩翩|她).{0,12}(?:活下来|活了下来|生还|没能活|死了|身亡|病故|病亡|痊愈|咽气|必死|肯定没事)|[五5]成|一半.{0,4}(?:希望|机会)|50\s*%|(?:1|一)[—至到-](?:10|十)/u.test(publicText)) {
     throw new InvalidProposal("Fate is still unresolved");
   }
@@ -582,7 +651,7 @@ export function approveNarrative(context: StoryContext, raw: unknown, warn?: (re
   const point = questionFor(proposal.response_point, proposal.blocks, publicIdentity);
   events.push({ type: "response_point_set", response_point: point });
   return { proposal: { ...proposal, response_point: point }, events, response: point,
-    ...(context.fate || shouldRollFate(next) || next.ending?.phase === "finished" ? {} : {
+    ...(context.fate || next.ending?.phase === "finished" ? {} : {
       suggested_actions: approveSuggestedActions(proposal.suggested_actions, context, next, warn),
     }),
   };

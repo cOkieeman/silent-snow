@@ -81,6 +81,13 @@ function unresolvedWardInspection(calendar: CalendarState): StoryMoment | undefi
 /** Fresh proposals follow the current release. Replaying a saved event preserves its date. */
 export function assertCurrentCalendarEvent(state: WorldState, event: CalendarEvent, presentSince?: StoryMoment): void {
   if (event.type !== "calendar_milestone") return;
+  if (event.milestone === "laolintou_met_pianpian") {
+    const rite = calendarFor(state).milestones.huode_rite;
+    const meeting = event.occurred_at ?? getStoryMoment(state);
+    if (!rite || compareStoryDates(rite.date, meeting.date) !== 0) {
+      throw new MissingLegacyMilestonePrerequisite("The meeting at the close of the rite needs its actual ritual date");
+    }
+  }
   if (event.milestone === "doduo_onset") {
     const date = (event.occurred_at ?? getStoryMoment(state)).date;
     if (compareStoryDates(date, firstDoduoOnset.date) < 0 || compareStoryDates(date, defaultDoduoOnset.date) > 0) {
@@ -125,7 +132,7 @@ const schedule: Partial<Record<CalendarMilestone, Schedule>> = {
   laolintou_gate_dispute: { fixed: feb(11, 9) },
   laolintou_huode_stay: { fixed: feb(11, 12) },
   huode_rite: { fixed: feb(13, 9) },
-  laolintou_met_pianpian: { fixed: feb(13, 12), requires: ["huode_rite"] },
+  laolintou_met_pianpian: { requires: ["huode_rite"] },
   pianpian_cost_taken: { fixed: feb(13, 18), requires: ["pianpian_old_clothes_obtained"] },
   flower_festival_grooming: { fixed: feb(15, 18) },
   flower_festival_feast: { fixed: feb(15, 18) },
@@ -192,6 +199,10 @@ const courtyardMilestones = new Set<CalendarMilestone>([
 const defaultDeathMilestones = new Set<CalendarMilestone>([
   "doduo_illness_death", "death_report_received", "dorgon_mourning_arrival", "investigation_reported",
 ]);
+const replacedBanquetMilestones = new Set<CalendarMilestone>([
+  "flower_festival_feast", "pianpian_danced", "pianpian_summons_sent", "pianpian_summons_attended",
+  "pianpian_original_action_completed", "doduo_onset", ...defaultDeathMilestones,
+]);
 const witnessNames = {
   chunxing: /春杏/u, physician: /府医|郎中|大夫/u, steward: /管事/u, summons_attendant: /经手人|传召人|当差/u,
 };
@@ -201,6 +212,7 @@ function estateControlsPianpian(state: WorldState): boolean {
 }
 
 function allowsMilestone(state: WorldState, calendar: CalendarState, milestone: CalendarMilestone): boolean {
+  if (state.banquet_wine?.joint_deaths && replacedBanquetMilestones.has(milestone)) return false;
   const doduo = state.ending?.duoduo;
   if ((doduo === "by_zhiyou" || doduo === "other_death") && defaultDeathMilestones.has(milestone)) return false;
   if (milestone === "investigation_reported" && !calendar.inquiry) return false;
@@ -261,6 +273,11 @@ function defaultDate(state: WorldState, calendar: CalendarState, key: CalendarMi
   let due = item.fixed ?? (item.offset && start
     ? { date: addStoryDays(start.date, item.offset[0]), minute_of_day: item.offset[1] * 60 }
     : null);
+  if (key === "laolintou_met_pianpian") {
+    const rite = calendar.milestones.huode_rite!;
+    if (compareStoryDates(calendar.clock.date, rite.date) !== 0) return null;
+    due = rite;
+  }
   if (due && item.transit) {
     const departure = calendar.milestones[item.transit[0]]!;
     const carried = addStoryDays(departure.date, item.transit[1]);
@@ -317,6 +334,7 @@ const labels: Record<StoryLocation, string> = {
   theater: "戏院", prince_residence: "多铎主府", prince_residence_doorway: "多铎主府门边",
   prince_residence_grooming: "多铎主府梳妆处", courtyard: "偏院门边", courtyard_outer_wall: "偏院门外",
   outside_beijing: "北京城外",
+  qianhai_shore: "前海岸边", qianhai_banquet: "前海岸上宴区",
 };
 // Older events omitted labels. Replay them verbatim for archive snapshot verification.
 // New proposals persist the canonical temple label at approval time.

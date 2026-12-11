@@ -53,7 +53,7 @@ export function buildExtractorInstructions(ctx: StoryContext, preset: ReturnType
   if ("departure_focus" in preset && preset.departure_focus) {
     lines.push("先依 turn_preset.departure_focus.guidance 核对本轮是否实际离京。确实发生才照 departure_focus.example 放入 events。" +
       "via 用 gate、boat 或 other，together 按实际同行情况填写。" + departureEvidenceInstructions,
-    '同行离京只提交一次 pianpian_departed，引擎会同时更新地点，不再提交 scene_moved 或 scene_contact。该回合写到实际离开就收住，response_point 用 free_action，让引擎处理命运骰、生还和结局。');
+    '同行离京只提交一次 pianpian_departed，引擎会同时更新地点，不再提交 scene_moved 或 scene_contact。出城时尚无照护且病险未结，写到初次安顿，response_point 用 free_action，等玩家选择照护。');
   }
   if (state.ending?.outcome) {
     if (state.ending.phase === "reconciliation") {
@@ -65,6 +65,13 @@ export function buildExtractorInstructions(ctx: StoryContext, preset: ReturnType
     return lines.join("\n");
   }
 
+  if ("banquet_scene" in preset && preset.banquet_scene) {
+    lines.push(
+      "前海夜宴按 §5.8 区分到岸、入席与离开。实际到岸用 scene_moved / qianhai_shore。岸边等候出现一次进场选择，记 banquet_opening_offered，在该处停下。下轮玩家选定入场才记 banquet_entered；明确放弃则记 banquet_opening_declined。已约定的差事可在 banquet_entered.arrangement_fact 引用先前事实。",
+      '前海涉冰入场、席间交锋、街道撤离各用一次 ordinary decision，额外字段 banquet_check 分别为 {"kind":"ice_entry"}、{"kind":"confrontation","approach":"quiet","intent":"other"}、{"kind":"street_exit"}。交锋按已声明的方式选 quiet/cunning 或 direct/physique。玩家明确选择当场了结多铎才将 intent 填为 fatal。难度及成败按 §2.3，不设固定骰值。',
+      "若有 locked_banquet_check，引擎直接结算，events 无须重复写判定结果、死讯或随之发生的移动。交锋与撤离分两次玩家行动。选择冰面撤离记 banquet_ice_exit，无需判定。宴区不用府内追逐事件。"
+    );
+  }
   if (type === "fast_forward") {
     lines.push('若正文替知宥从原处出发、梳洗准备后去别处、入队或自行完成别的行动，即使没提 scene_moved，也只返回 {"writer_issue":"unauthorized_transition"}。原处等候所见所闻可以记录。');
     lines.push('只承接等候。若提供了 waited_minutes，把它原值写入唯一一条 {"type":"story_time_advanced","minutes":1}，放在停点事件之前；为 0 时省略时间事件。没提供时才从停点前旁白已有的明确分钟数取值。不要从「片刻」「一盏茶」猜另一个数字，也不能用等候上限代替已经过的时长。fast_forward_question_option 为 null 时用 free_action；非空且 NPC 确实需要知宥回答或行动时用 {"type":"npc_question_pending","question_from_block":3}，编号取选项的 block。「姓名，哪里人氏。」没有问号也要停；旁人互问或自语用 free_action。');
@@ -92,6 +99,13 @@ export function buildExtractorInstructions(ctx: StoryContext, preset: ReturnType
   }
 
   const atCourt = state.location === "courtyard" || state.location === "courtyard_outer_wall";
+  const wine = state.banquet_wine;
+  const wineDate = getStoryMoment(state).date;
+  if (wine || (wineDate.month === 2 && wineDate.day >= 10 && wineDate.day <= 15)) {
+    lines.push('宴酒线用 {"type":"banquet_wine","beat":"cart_seen"} 的格式，只提本轮实际发生的节点：cart_seen 亲见酒车，prop_received 收到剧情物件，stores_seen 在府内亲见厨库，plan_completed 玩家选择的宴酒计划已做成。这个节点同时启动府内普通追逐，不另起行刺追逐。');
+    lines.push('guard_recognized 只记守卫确实认出知宥；plan_exposed 只记事前已识破宴酒一事，plan_blocked 只记事前已实际阻断。三者分别核实，不能彼此推定。十五日宴上两王同亡记 joint_deaths；若知宥也在场确认或后来收到确讯，另记 duoduo_outcome_known / other_death。推荐行动只提供戏内交谈、观察或去留选择。');
+  }
+  if (wine?.joint_deaths) lines.push('次日相见时她亲口同意同行可记 plan_agreed。府门询问来由用 banquet_wine 的 gate_question，并留 npc_question_pending 给玩家；下一轮实际回答且获准，记 gate_cleared。这次放行免骰；实际离府与离京再分别按事实记。');
   const atEstate = atCourt || state.location.startsWith("prince_residence");
   if (type === "player_action" || preset.scene_contacts.length || involvesPianpian(state, "text" in command.payload ? command.payload.text : "")) {
     lines.push(contact, character);
@@ -104,6 +118,7 @@ export function buildExtractorInstructions(ctx: StoryContext, preset: ReturnType
   if (involvesMansion(state, "text" in command.payload ? command.payload.text : "")) lines.push(wall, mansion);
   if (type === "player_action" || state.visibility === "face_to_face" || preset.scene_contacts.some(event => event.mode === "face_to_face")) lines.push(expression);
   if (hasIllustrations) lines.push(presentation);
+  lines.push('知宥实际给翩翩喂水、找到能躺下歇息之处，或他托付的人已照料她时，用 {"type":"pianpian_cared_for","evidence":"这一回实际做到的照护"}。即使尚未知病也要记。仅打算、许诺、请求尚未落实则不记。');
   if (atEstate || state.ending) lines.push(endingEvidenceInstructions);
   return lines.join("\n");
 }

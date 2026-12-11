@@ -10,7 +10,8 @@ import { reduceEvents } from "../domain/reducer";
 import { editableExpression, preservesAuthoredWords, sameExpression } from "../domain/expression.js";
 import { shouldRollFate } from "../domain/ending.js";
 import { resolveFateRoll } from "../domain/rules.js";
-import type { FateRecord, WorldEvent, WorldState } from "@xueluo/contracts/internal";
+import { assertBanquetCheck } from "../domain/banquet.js";
+import type { BanquetCheck, FateRecord, WorldEvent, WorldState } from "@xueluo/contracts/internal";
 import { encode, identifier, object, validateCampaign, validateRow, type RecordValue } from "./records";
 import type { Entry, Exposure } from "./transaction";
 import { updateOperationDisplays } from "./legacy-display.js";
@@ -89,12 +90,13 @@ function validateBranches(branches: Entry[], candidateIds: Set<string>): void {
 type IdSets = Record<StorageTable, Set<string>>;
 type Tables = ArchiveData["tables"];
 type AdoptedCandidate = { turn: string; state: WorldState; events: WorldEvent[] };
+type ResolvedDecision = { view: PendingDecision; banquetCheck?: BanquetCheck };
 
 function validateTurns(data: Tables, cid: string, ids: IdSets) {
   const parents = new Map<string, WorldState>();
   const fates = new Map<string, FateRecord>();
   const branchesByFateTurn = new Map<string, string>();
-  const decisionsByTurn = new Map<string, PendingDecision>();
+  const decisionsByTurn = new Map<string, ResolvedDecision>();
   let locked: FateRecord | undefined;
   const forks = new Map(data.branches.map(({id, value}) => [id, object(value).fork_turn_id]));
   const candidates = new Map(data.candidates.map(({id, value}) => [id, object(value)]));
@@ -154,15 +156,20 @@ function validateTurns(data: Tables, cid: string, ids: IdSets) {
   }
   for (const { value } of data.decisions) {
     const { campaign_id, branch_id, proposal, ...decision } = object(value);
-    DecisionProposalSchema.parse(proposal);
+    const parsed = DecisionProposalSchema.parse(proposal);
     const view = PendingDecisionSchema.parse(decision);
-    if (view.status === "resolved") decisionsByTurn.set(view.turn_id, view);
+    if (parsed.banquet_check) {
+      const parent = parents.get(view.turn_id);
+      if (!parent || view.specialty_key !== parsed.specialty_key) throw new Error("Invalid saved banquet check");
+      assertBanquetCheck(parent, parsed);
+    }
+    if (view.status === "resolved") decisionsByTurn.set(view.turn_id, { view, banquetCheck: parsed.banquet_check });
   }
   return { parents, fates, decisionsByTurn };
 }
 
 function validateCandidates(data: Tables, cid: string, parents: Map<string, WorldState>, fates: Map<string, FateRecord>,
-  decisionsByTurn: Map<string, PendingDecision>) {
+  decisionsByTurn: Map<string, ResolvedDecision>) {
   const committed = new Map<string, AdoptedCandidate>();
   const blocksById = new Map<string, StoryBlock>();
   for (const { value } of data.candidates) {
@@ -178,7 +185,7 @@ function validateCandidates(data: Tables, cid: string, parents: Map<string, Worl
         throw new Error("Inconsistent candidate block");
       }
       if (block.decision_snapshot && (row.kind !== "result" || block.kind !== "decision_result" ||
-          !sameJson(block.decision_snapshot, decisionsByTurn.get(block.turn_id)))) {
+          !sameJson(block.decision_snapshot, decisionsByTurn.get(block.turn_id)?.view))) {
         throw new Error("Saved result block differs from the locked die");
       }
       blocks.add(block.block_id);
@@ -189,6 +196,11 @@ function validateCandidates(data: Tables, cid: string, parents: Map<string, Worl
           cue.turn_id !== row.turn_id || !blocks.has(cue.anchor_block_id)) throw new Error("Inconsistent cue anchor");
     }
     const events = array(row.events).map(event => WorldEventSchema.parse(event));
+    const resolved = decisionsByTurn.get(identifier(row.turn_id));
+    const banquet = events.filter(event => event.type === "banquet_check_resolved");
+    if (row.kind === "result" && resolved?.banquetCheck
+      ? banquet.length !== 1 || !sameJson(banquet[0]!.check, resolved.banquetCheck) || banquet[0]!.succeeded !== resolved.view.succeeded
+      : banquet.length > 0) throw new Error("Saved banquet outcome differs from the locked die");
     const fate = fates.get(identifier(row.turn_id));
     const resolutions = events.filter(event => event.type === "fate_resolved");
     if (fate ? (fate.raw_roll === null || row.kind !== "result" || resolutions.length !== 1 ||

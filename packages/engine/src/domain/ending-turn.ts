@@ -1,7 +1,7 @@
 import type { ResponsePoint } from "@xueluo/contracts/public";
 import type { EndingOutcome, NarrativeProposal, StoryContext, WorldEvent } from "@xueluo/contracts/internal";
 import { canReconcile, classifyEnding, endingFor, shouldRollFate } from "./ending.js";
-import { reduceEvents } from "./reducer.js";
+import { reduceEvent, reduceEvents } from "./reducer.js";
 
 type Plan = { proposal:NarrativeProposal; events:WorldEvent[]; response:ResponsePoint; suggested_actions?: string[] };
 const announcement: Record<EndingOutcome,string> = {
@@ -21,15 +21,27 @@ export function finalizeEndingTurn(context: StoryContext, plan: Plan): Plan {
   if (context.fate) {
     events.push({type:"fate_resolved",survived:context.fate.survived});
   }
-  const state = reduceEvents(context.state, events);
   const old = endingFor(context.state);
+  let state = reduceEvents(context.state, events);
+  // An explicit recorded transition preserves replay of pre-v25.1 departures, which went straight to the die.
+  const careWindow = !old.departed_via && shouldRollFate(state) ? "open"
+    : old.departure_care_window === "open" ? "spent" : null;
+  if (careWindow) {
+    const event = { type: "departure_care_window", status: careWindow } as const;
+    events.push(event);
+    state = reduceEvent(state, event);
+    if (careWindow === "open") response = { type: "free_action" };
+  }
   const next = endingFor(state);
   const outcome = classifyEnding(state);
 
   if (shouldRollFate(state)) {
     blocks.push({kind:"narration",text:"这一下，看运气。"});
   } else if (!old.outcome && outcome) {
-    blocks.push({kind:"ending",text:announcement[outcome]});
+    const winePerfectEnding = outcome === "PE" && state.banquet_wine?.joint_deaths;
+    blocks.push({kind:"ending",text:winePerfectEnding
+      ? "《哀鸿：雪落无声》到这里结束了。两王因宴酒同夜身亡，翩翩和知宥一同离京，活了下来。恭喜你打出 PE，谢谢游玩。"
+      : announcement[outcome]});
     events.push({type:"ending_announced",outcome});
     if (canReconcile(next)) {
       const question = next.reconciliation_notes.length

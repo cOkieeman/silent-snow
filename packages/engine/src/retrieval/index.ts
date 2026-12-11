@@ -129,6 +129,13 @@ export function createStoryIndex(loader: StorySourceLoader) {
 
   return {
     section, originalEntry, fixedIntro,
+    async banquetAfterword(): Promise<string[]> {
+      // Workbench overrides made before v25.1 can still be active at this ending.
+      const fallback = ["次年冬至，桂林守住了。又过两年，李定国在湘南反攻。顺治十六年夏，西南明军与海上舟师在江上会师。那年夏末，扬州光复。"];
+      const chapter = await section(manualPath, "banquet-pe-epilogue").catch(() => null);
+      const quoted = chapter?.text.split(/\r?\n/u).map(line => line.startsWith(">") ? line.replace(/^> ?/u, "") : "").join("\n").trim();
+      return quoted ? quoted.split(/\n\s*\n/u) : fallback;
+    },
     async fullBook(path: Book) { return (await books[path]()).text; },
     async fullBookWithRefs(path: Book) {
       const { text, chapterRefs } = await books[path]();

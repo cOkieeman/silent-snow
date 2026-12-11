@@ -4,6 +4,7 @@ import { assertCurrentCalendarEvent, calendarDue, calendarFor, calendarHas, getS
   mayMeetPianpian, reduceCalendarEvent, shelterTransferWindowOpen } from "../domain/calendar.js";
 import { playerSleepAuthorization } from "../domain/fast-forward.js";
 import { insideMainMansion } from "../domain/mansion.js";
+import { awaitingBanquetExit, banquetNight } from "../domain/banquet.js";
 import { canEavesdrop, gateRisk } from "../domain/rules.js";
 
 type State = StoryContext["state"];
@@ -149,6 +150,12 @@ export function buildTurnPreset(ctx: StoryContext) {
   const calendarFocus = focusEstateCalendar(state, due);
   const calendarEvents: MilestoneEvent[] = atCourtyard
     ? due.flatMap(({ milestone }) => milestone !== "doduo_onset" ? [{ type: "calendar_milestone", milestone }] : []) : [];
+  if (type === "player_action" && date.month === 2 && (date.day === 13 || date.day === 14) && insideMainMansion(state)) {
+    guidance.push("火德观道人入府做法事，按手册 5.5 和人物附件演父女照面。法事开始与散场见礼分开记录；知宥亲见或实际听人转述才记入他的见闻。");
+    for (const key of ["huode_rite", "laolintou_met_pianpian"] as const) {
+      if (due.some(({ milestone }) => milestone === key)) calendarEvents.push({ type: "calendar_milestone", milestone: key });
+    }
+  }
   if (atEstate && type === "player_action") {
     const onset = { type: "calendar_milestone", milestone: "doduo_onset" } as const;
     if (previewCalendarEvent(state, onset)) calendarEvents.push(onset);
@@ -172,6 +179,8 @@ export function buildTurnPreset(ctx: StoryContext) {
   }
   return {
     ...(calendarFocus ? { calendar_focus: calendarFocus } : {}),
+    ...(banquetNight(state) || awaitingBanquetExit(state) ? { banquet_scene: state.banquet_scene ?? {},
+      ...(ctx.banquet_check ? { locked_banquet_check: ctx.banquet_check } : {}) } : {}),
     guidance,
     // These are preconditions checked against the current world. Actual action and prose are still required.
     scene_moves: moves,

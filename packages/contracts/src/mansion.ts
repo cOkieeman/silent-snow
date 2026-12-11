@@ -6,7 +6,7 @@ const scene = z.enum(["dance", "chess"]);
 const beat = z.enum(["exchange", "reflection_completed", "guard_approaches"]);
 const participant = z.enum(["laolintou", "zhiyou"]);
 const message = z.enum(["entrusted", "missed", "intermediary", "delivered"]);
-const chaseKind = z.enum(["private_meeting", "assassination"]);
+const chaseKind = z.enum(["private_meeting", "assassination", "banquet_wine"]);
 const report = { participant, word: note, address: note.optional() };
 
 // Optional on old branches. Only established events add entries to this private history.
@@ -34,7 +34,7 @@ export const mansionEvents = [
   z.strictObject({ type: z.literal("mansion_private_talk"), beat, summary: note }),
   z.strictObject({ type: z.literal("mansion_gate_report"), ...report }),
   z.strictObject({ type: z.literal("mansion_message"), outcome: message, word: note }),
-  z.strictObject({ type: z.literal("mansion_chase_started"), kind: chaseKind }),
+  z.strictObject({ type: z.literal("mansion_chase_started"), kind: z.enum(["private_meeting", "assassination"]) }),
   z.strictObject({ type: z.literal("mansion_chase_step"), via: z.enum(["roll", "plan"]), success: z.boolean() }),
 ] as const;
 export type MansionState = z.infer<typeof MansionStateSchema>;

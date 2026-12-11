@@ -4,6 +4,7 @@ import type { PromptSegment, PromptSegmentKind } from "../runtime/development-ch
 import { z } from "zod";
 import { calendarFor, calendarHas, describeStoryMoment, getStoryMoment, hasRecognizedPianpian, isTempleRearHall } from "../domain/calendar.js";
 import { insideMainMansion } from "../domain/mansion.js";
+import { awaitingBanquetExit, banquetNight, insideBanquet, onBanquetShore } from "../domain/banquet.js";
 import { fastForwardBudget, maxPlayerActionMinutes, playerSleepAuthorization } from "../domain/fast-forward.js";
 import { narratedMinutes } from "../domain/fast-forward-boundary.js";
 import { involvesMansion, involvesPianpian } from "../retrieval/story-guidance.js";
@@ -70,6 +71,20 @@ const relationship = {
 function sceneGuidance(ctx: StoryContext): string[] {
   const { state, command, decision } = ctx;
   const guidance: string[] = [];
+  if ((banquetNight(state) || awaitingBanquetExit(state)) && command.command_type !== "ooc_question") {
+    if (onBanquetShore(state)) {
+      const opportunity = state.banquet_scene?.opportunity;
+      guidance.push(opportunity === "open" ? "岸边的一次入场机会已经出现，承接玩家刚给的答复。" :
+        opportunity === "spent" ? "岸边那一次入场机会已经过去。" :
+        "席与舞台都在岸上。到岸与入席分开，现场给出入场机会时停下听知宥决定。");
+    }
+    if (insideBanquet(state)) {
+      if (state.banquet_scene?.exit) guidance.push("撤离已经判过，从当时说好的后果继续，让知宥决定下一步。");
+      else if (awaitingBanquetExit(state)) guidance.push("席间那一次交锋已见分晓。撤离单独交给玩家决定。若本轮已选择冰面，知宥先安然上岸，才听到身后冰裂、追兵落水。街道撤离只结算一次。");
+      else guidance.push("知宥已入宴区。若主动交锋，一次判定结算掷前约定的成败。");
+    }
+    if (ctx.banquet_check && decision) guidance.push("本次判定已锁定。兑现事先说好的结果，停在下一个由知宥决定的地方。");
+  }
   if (command.command_type === "player_action") {
     guidance.push("依实际行动和玩家授权推进时间，不擅自入睡、过夜或动身。跨日时写明实际到了次日，计划和回忆不改变当下时刻。");
     if (decision) {
@@ -108,10 +123,20 @@ function sceneGuidance(ctx: StoryContext): string[] {
       guidance.push("固定开场已经交付，从玩家当前行动接续。");
     }
   }
+  if (state.banquet_wine || (command.command_type === "player_action" && /宴酒|酒车|酒坛|砒霜|生药铺/u.test(command.payload.text))) {
+    guidance.push("宴酒线按这一局的见闻写。砒霜只作剧中的物件称呼，计划用结果、人物反应和后果交代；略过现实获取、用量、配制、施用与规避查验的方法。");
+  }
   if (state.ending?.left_estate && !state.ending.departed_via) {
     guidance.push("离府、离京和同行分别按实际经过写。命运尚未裁定，停在当下。");
+    if (state.ending.health === "ill_at_risk" && !state.ending.care_received) {
+      guidance.push("若本轮实际离京，交代初次安顿时眼前的情形和可用之物，停下来等知宥行动。");
+    }
   }
+  if (state.ending?.departure_care_window === "open") guidance.push("她已离京。本轮依人实际所在和知宥实际做成的事写照护，保留她此前付出的身体代价。");
   if (state.ending?.phase === "afterword") guidance.push("结局已宣告，依原稿与本局已经发生的事实续写后日谈，不重开原结局。");
+  if (state.banquet_wine?.joint_deaths && !state.ending?.outcome) {
+    guidance.push("席间乐舞停在实际进度，急召太医、报宫，顺治听报议事；旧线送客、私召和病亡不再接演。城门照常开闭。各人只知亲历或接报的事。次日玩家去寻她时依实际行止接见；她同意同行以后，府门只问一句来由，等玩家亲答，再放行，免骰。");
+  }
   if (state.ending?.phase === "reconciliation") guidance.push(
     '按原稿和本局事实接续和解。林翩翩实际开口的台词用对白块并标记 speaker:"pianpian"，仍需知宥回答时交回行动权。',
   );
@@ -146,6 +171,7 @@ function establishedSummary(state: StoryContext["state"], includesPianpian: bool
     items.push(`香囊去向：${names[cal.sachet.held_by]}`);
   }
   if (state.ending?.left_estate) items.push("林翩翩已离府");
+  if (state.ending?.care_received || state.ending?.health === "care_secured") items.push("知宥此前已实际照料过她，或已落实他托付的照护。续写承接当时付出的身体代价。");
   if (state.ending?.departed_via) items.push(state.ending.together ? "两人已同行离京" : "林翩翩已独自离京");
   return items;
 }
@@ -218,6 +244,7 @@ export function buildWriterPrompt(ctx: StoryContext, material: WriterPromptMater
   const { minute_of_day } = getStoryMoment(state);
   const facts = {
     已成立关系: relationship[state.relationships],
+    ...(state.banquet_wine ? { 主持用宴酒记录: state.banquet_wine } : {}),
     ...(established.length || shared.length ? { 前情纪要: [...established, ...shared] } : {}),
     知宥已知事实: playerFacts,
     ...(involvesMansion(state, "text" in command.payload ? command.payload.text : "") ? { 主持用王府记录: {

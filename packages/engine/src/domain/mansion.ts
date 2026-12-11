@@ -139,7 +139,7 @@ export function reduceMansionEvent(state: WorldState, event: MansionEvent): Worl
       const chase = mansion.chase;
       requireFact(chase?.status === "active" && (event.via !== "plan" || event.success), "No unresolved pursuit obstacle or feasible plan");
       const rounds = chase.rounds + 1;
-      const status = chase.kind === "private_meeting"
+      const status = chase.kind !== "assassination"
         ? (event.success ? "escaped" : rounds === 3 ? "caught" : "active")
         : (!event.success ? "caught" : rounds === 3 ? "escaped" : "active");
       return { ...state, mansion: { ...mansion, chase: { kind: chase.kind, rounds, status } } };

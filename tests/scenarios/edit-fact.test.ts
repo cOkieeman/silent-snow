@@ -218,8 +218,9 @@ it("protects the fixed introduction and an already resolved fate record against 
   expect(await intro.runtime.listBranches(initial.campaign_id)).toHaveLength(1);
   const exit = "你们一起走出了城门。";
   const depart: NarrativeProposal = {...observed(exit),events:[{type:"pianpian_departed",via:"gate",together:true,evidence:exit}]};
-  const game = await boot([depart],{...court,ending:{...endingFor(court),left_estate:true,health:"ill_at_risk"}});
-  const pending = await act(game.runtime,game.first,"我陪她出城。");
+  const game = await boot([depart,observed("岸上亮着渔火。")],{...court,ending:{...endingFor(court),left_estate:true,health:"ill_at_risk"}});
+  const departed = await act(game.runtime,game.first,"我陪她出城。");
+  const pending = await act(game.runtime,departed,"我去看岸上的渔火。");
   const fate = pending.pending_fate!;
   const rolled = await submit(game.runtime,pending,{command_type:"submit_player_roll",payload:{decision_id:fate.decision_id,raw_roll:11}});
   const finished = await settled(game.runtime,pending.campaign_id,rolled.turn_id!);

@@ -16,6 +16,7 @@ export const LocationSchema = z.enum([
   "pox_temple_laundry", "huode_temple", "lumberyard", "city_street", "clothing_shop", "theater",
   "prince_residence", "prince_residence_doorway", "prince_residence_grooming",
   "courtyard", "courtyard_outer_wall", "outside_beijing",
+  "qianhai_shore", "qianhai_banquet",
 ]);
 
 export const CalendarMilestoneSchema = z.enum([

@@ -151,7 +151,9 @@ it("starts before the ferry die and lets the ending checkpoint actually begin re
   const boarded = await submit(runtime, ferry, { command_type: "player_action", payload: { text: "我扶她上船，一同离京。" } });
   await waitTurn(runtime, ferry.campaign_id, boarded.turn_id!, t => t.phase === "committed");
   const departure = await runtime.getPlayerState(ferry.campaign_id);
-  expect(departure.pending_fate?.status).toBe("awaiting_choice");
+  expect(departure.pending_fate).toBeUndefined();
+  expect(departure.allowed_commands).toContain("player_action");
+  expect(endingFor(await savedState(repo, ferry.campaign_id, ferry.branch_id)).departure_care_window).toBe("open");
   const epilogue = await runtime.createCheckpointCampaign("W11_RECONCILIATION");
   expect(epilogue.ending).toEqual({ outcome: "HE", phase: "reconciliation" });
   const talked = await submit(runtime, epilogue, { command_type: "player_action", payload: { text: "你说吧，我听着。" } });

@@ -286,7 +286,7 @@ export function createLocalEngineRequestHandler({
   const dbPath = path.join(dataDir, 'xueluo.sqlite');
   const secretsPath = path.join(dataDir, 'secrets.json');
   const storyOverridePath = path.join(dataDir, 'story-override.json');
-  const storyRoot = path.join(repoRoot, '哀鸿·雪落无声_v24.5');
+  const storyRoot = path.join(repoRoot, '哀鸿·雪落无声_v25.1');
   const defaultWorldbookPath = path.join(repoRoot, 'frontend', 'public', 'default-worldbook.json');
   const sqliteFileLabel = path.relative(repoRoot, dbPath).replace(/\\/g, '/');
 

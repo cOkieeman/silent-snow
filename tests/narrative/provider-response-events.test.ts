@@ -3,6 +3,7 @@ import { STORY_VERSION } from "@xueluo/contracts";
 import type { NarrativeProposal, StoryContext } from "@xueluo/contracts/internal";
 import type { HttpRequest } from "@xueluo/contracts/ports";
 import { internalFixtures } from "../../packages/contracts/src/fixtures/internal.js";
+import { calendarFor, storyMoment } from "../../packages/engine/src/domain/calendar.js";
 import { approveNarrative } from "../../packages/engine/src/domain/narrative.js";
 import { createModelNarrator } from "../../packages/engine/src/narrative/index.js";
 import { createModelService } from "../../packages/engine/src/providers/index.js";
@@ -37,6 +38,20 @@ async function runWriterAndExtractor(blocks: NarrativeProposal["blocks"], forms:
   const result = narrator.propose(current, undefined, proposal => { approveNarrative(current, proposal); });
   return { prompts, result };
 }
+
+it("passes the private banquet check from the extractor to the ordinary dice pipeline in two offline calls", async () => {
+  const current: StoryContext = { ...context, state: { ...context.state, location: "qianhai_shore", gate_queue: false,
+    scene: { ...context.state.scene, location_label: "前海岸边" },
+    calendar: { ...calendarFor(context.state), clock: storyMoment(2, 15, 19) } },
+    command: { ...context.command, command_type: "player_action", payload: { text: "我想从冰上走过去。" } } };
+  const blocks = [{ kind: "narration", text: "岸上的灯影落在冰面上。" }] satisfies NarrativeProposal["blocks"];
+  const decision = { kind: "ordinary", action_summary: "走过薄冰", difficulty_dc: 12, specialty_key: "physique",
+    success_stakes: "顺利到岸。", failure_stakes: "失足落水。", banquet_check: { kind: "ice_entry" } };
+  const { result, prompts } = await runWriterAndExtractor(blocks, [{ events: [], decision, response_point: { type: "free_action" } }], current);
+  await expect(result).resolves.toMatchObject({ blocks, decision, events: [] });
+  expect(prompts).toHaveLength(2);
+  expect(prompts[1]!.system).toContain("banquet_check");
+});
 
 describe("model response-point copies in the events array", () => {
   it.each([

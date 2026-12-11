@@ -5,6 +5,7 @@ import { calendarFor, reduceCalendarEvent, storyMoment } from "../../packages/en
 import { approveNarrative } from "../../packages/engine/src/domain/narrative.js";
 import { openingState } from "../../packages/engine/src/domain/reducer.js";
 import { buildTurnPreset } from "../../packages/engine/src/narrative/turn-preset.js";
+import { buildEventChoices } from "../../packages/engine/src/narrative/event-choices.js";
 
 const original = { verified_at: storyMoment(3, 7, 18), basis: { kind: "original" } } as const;
 const dispatched: CalendarState["milestones"] = {
@@ -34,6 +35,18 @@ function event(milestone: CalendarMilestone): CalendarEvent {
 }
 
 describe("late calendar prompt focus", () => {
+  it("offers the rite and the father's greeting as separate observed beats when the rite moves to the fourteenth", () => {
+    const ctx = context(1, 10, {});
+    ctx.state.location = "prince_residence";
+    ctx.state.calendar!.clock = storyMoment(2, 14, 10);
+    const offered = () => buildEventChoices(buildTurnPreset(ctx), {}).map(c => c.event);
+    expect(offered()).toContainEqual(event("huode_rite"));
+    expect(offered()).not.toContainEqual(event("laolintou_met_pianpian"));
+    ctx.state = reduceCalendarEvent(ctx.state, event("huode_rite"));
+    expect(offered()).toContainEqual(event("laolintou_met_pianpian"));
+    ctx.state = reduceCalendarEvent(ctx.state, event("laolintou_met_pianpian"));
+    expect(offered()).not.toContainEqual(event("laolintou_met_pianpian"));
+  });
   it("offers only feasible inspection findings, including a result missing from a legacy morning record", () => {
     const ctx = context(1, 7, {});
     const state = ctx.state;

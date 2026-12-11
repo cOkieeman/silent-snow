@@ -49,7 +49,7 @@
 
 - 新增 `choose_player_self_roll`，让玩家选择自掷后在报点前退出或恢复。也可通过 `submit_player_roll` 直接回报点数。
 - `getPlayerState` 支持可选的设备 ID 并返回该设备在当前路线的 `reading_cursor`。
-- `exportSaveArchive` 和 `importSaveArchive` 接受可选的 `ArchiveOptions`。跨设备使用同一口令，包内只有密文业务数据。新档使用 v24.5，导入时也接受指纹匹配的过往各版（含 v23.4）存档包。
+- `exportSaveArchive` 和 `importSaveArchive` 接受可选的 `ArchiveOptions`。跨设备使用同一口令，包内只有密文业务数据。新档使用 v25.1，导入时也接受指纹匹配的过往各版（含 v24.5）存档包。
 - `SaveModelConfigInput` 支持用 `extractor_model` 指定后台解析模型，默认沿用主模型的地址、协议与密钥。跨站时传 `extractor_base_url` 和 `extractor_api_key`，可用 `extractor_provider` 指定不同协议。将 `extractor_base_url` 设为 `null` 或空字符串可切回主线路。
 - 主密钥 `api_key` 与解析密钥 `extractor_api_key` 只用于输入。`PublicModelConfig` 通过 `has_api_key` 和可选的 `has_extractor_api_key` 表示相应线路是否已有可用密钥。
 - `SaveModelConfigInput` 和 `PublicModelConfig` 的 `timeout_seconds` 是可选的 15–180 秒整数。引擎缺省为 90 秒，保存时省略该字段会保留已设值。宿主可在保存与连接测试时传入该字段，显示时以引擎返回的实际生效值为准。

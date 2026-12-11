@@ -3,6 +3,8 @@ import { reduceEnding } from "./ending.js";
 
 import { reduceCalendarEvent } from "./calendar.js";
 import { reduceMansionEvent } from "./mansion.js";
+import { onBanquetShore, reduceBanquetScene } from "./banquet.js";
+import { reduceWineBeat } from "./banquet-wine.js";
 
 export function openingState(): WorldState {
   return {
@@ -24,10 +26,17 @@ function clearStage(state: WorldState): WorldState {
 
 export function reduceEvent(state: WorldState, event: WorldEvent): WorldState {
   switch (event.type) {
+    case "banquet_opening_offered": case "banquet_opening_declined": case "banquet_entered":
+    case "banquet_ice_exit": case "banquet_check_resolved": {
+      const next = reduceBanquetScene(state, event);
+      return next.scene === state.scene ? next : clearStage(next);
+    }
+    case "banquet_wine": return reduceWineBeat(state, event);
     case "mansion_front_entered": case "wall_opened": case "mansion_day_visit": case "mansion_private_talk": case "mansion_guards_returned":
     case "mansion_gate_report": case "mansion_message": case "mansion_chase_started": case "mansion_chase_step":
       return reduceMansionEvent(state, event);
-    case "pianpian_health_observed": case "pianpian_left_estate": case "pianpian_departed": case "zhiyou_died":
+    case "pianpian_cared_for": case "departure_care_window": case "pianpian_health_observed":
+    case "pianpian_left_estate": case "pianpian_departed": case "zhiyou_died":
     case "duoduo_outcome_known": case "ending_opportunity": case "reconciliation_spoken": case "fate_resolved":
     case "ending_announced": case "ending_phase_changed": {
       const next = reduceEnding(state, event);
@@ -38,8 +47,13 @@ export function reduceEvent(state: WorldState, event: WorldEvent): WorldState {
     case "inquiry_verified":
     case "story_time_advanced":
       return reduceCalendarEvent(state, event);
-    case "scene_moved":
-      return clearStage(reduceCalendarEvent(state, event));
+    case "scene_moved": {
+      const next = clearStage(reduceCalendarEvent(state, event));
+      if (state.banquet_scene?.opportunity === "open" && onBanquetShore(state) && !onBanquetShore(next)) {
+        return { ...next, banquet_scene: { ...state.banquet_scene, opportunity: "spent" } };
+      }
+      return next;
+    }
     case "scene_contact": {
       const next = reduceCalendarEvent(state, event);
       return next.visibility === "face_to_face" && next.identity_known ? next : clearStage(next);

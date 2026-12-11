@@ -188,9 +188,9 @@ const writerCheckpoints = {
     calendar: { first_entry: entry, milestones: { ...afterSleep, observation_inspected: storyMoment(2, 12, 7) }, inspection_result: "fever_only" },
   },
   W04_HUODE_OLD_LIN: {
-    title: "火德观法事 · 老林头", opening: "你到了火德观。前头正做法事，老林头在廊柱边站着。",
+    title: "火德观法事 · 老林头", opening: "你到了火德观。道人抱着法器从西厢出来，老林头穿着借来的道袍，在前廊等着一道进府。",
     clock: storyMoment(2, 13, 9), location: "huode_temple", locationLabel: "火德观",
-    identified: true, calendar: { first_entry: entry, milestones: { ...afterSleep, huode_rite: storyMoment(2, 13, 9) } },
+    identified: true, calendar: { first_entry: entry, milestones: afterSleep },
   },
   W05_CITY_SHOP_INVESTIGATION: {
     title: "京城街面 · 衣饰铺", opening: "你进了衣饰铺，柜前摞着布匹。掌柜刚送走一位客人，回身收起账簿。",

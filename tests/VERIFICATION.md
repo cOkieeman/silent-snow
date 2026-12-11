@@ -1,5 +1,17 @@
 # Local-First v0.2 验收记录
 
+## 2026-12-12　故事基线 v25.1 与 SQLite 迁移 012
+
+编剧 ZIP 中的 16 个文件逐一校验 SHA-256，3 份补丁在 v24.5 原稿副本上重放后与交付字节一致。公开契约版本为 v0.3.0。原稿指纹及文件清单见[版本台账](../docs/story-releases/v25.1/diff-from-v24.5.md)。
+
+离线测试使用磁盘 SQLite、受控叙事提案和 HTTP 替身。覆盖十三或十四日实际散场照面、前海选择与锁骰、跨午夜撤离、宴酒与府内两种追逐的分离、次日府门答话和原文五段历史尾声。出城后的照护窗口经存档、回溯、OOC 与旧版已等待的命运骰复验。v19.0 至 v24.5 的历史基线均验证 SQLite 升级和加密包导入。
+
+| 命令 | 实际结果 |
+|---|---|
+| 根目录 `npm.cmd run check:fixtures`、`npm.cmd run typecheck` | 均退出 0 |
+| 根目录 `npm.cmd test` | 46 个文件，875 项通过，退出 0 |
+| 前端 `npm.cmd run typecheck`、`npm.cmd run check:public-boundary` | 均退出 0，公开边界扫描发现 0 处泄漏 |
+
 ## 2026-12-10　MiniMax-M4 独立真链路验收：首个传输被拒，未放行
 
 基线：v0.8.9 / v24.1，HEAD `0a00b94` 加开工时已有的未提交改动。首场使用全新临时磁盘 SQLite、真实运行时与只读原稿；测试进程仅通过内置加载器取 `builtin_2`，校验协议为 anthropic、模型为 MiniMax-M4。在内存中将 `extractor_model / extractor_provider / extractor_base_url / extractor_api_key` 全设为 null，超时 120 秒；SecretStore 仅驻留内存。传输前校验模型、目标源及协议路径，禁用重定向。

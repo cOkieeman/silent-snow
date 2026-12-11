@@ -22,6 +22,21 @@ function onset(month = 3, day = 6): WorldState {
 }
 
 describe("R25 actual story dates and transitions", () => {
+  it.each([13, 14])("places Old Lin's greeting at the actual rite on February %i", day => {
+    const state = at(2, day, 10);
+    const meeting = { type: "calendar_milestone", milestone: "laolintou_met_pianpian" } as const;
+    expect(() => assertCurrentCalendarEvent(state, meeting)).toThrow();
+    const during = reduceEvent(state, happened("huode_rite", storyMoment(2, day, 9)));
+    expect(calendarDue(during).some(e => e.milestone === meeting.milestone)).toBe(true);
+    expect(() => assertCurrentCalendarEvent(during, meeting)).not.toThrow();
+    const met = reduceEvent(during, meeting);
+    expect(calendarFor(met).milestones.laolintou_met_pianpian).toEqual(storyMoment(2, day, 10));
+    expect(met.knowledge).toEqual(state.knowledge);
+    expect(met.facts).toEqual(state.facts);
+    const tomorrow = at(2, day + 1, 10, during);
+    expect(() => assertCurrentCalendarEvent(tomorrow, meeting)).toThrow();
+    expect(() => assertCurrentCalendarEvent(tomorrow, { ...meeting, occurred_at: getStoryMoment(during) })).not.toThrow();
+  });
   it.each([
     [1349, "ahead"], [1350, undefined], [1380, undefined], [1381, "overshot"],
   ] as const)("checks 将近子时 against the 23:00 boundary at minute %i", (minute_of_day, mismatch) => {

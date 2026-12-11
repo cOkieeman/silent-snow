@@ -13,7 +13,8 @@
 | `v23.3` | `v22.8` | 历史基线 | `哀鸿·雪落无声_v23.3/` | `008` | `30d5a64e1b89` | — | 历史归档 |
 | `v23.4` | `v23.3` | 2026-12-09 | `哀鸿·雪落无声_v23.4/` | `009` | `30d5a64e1b89` | — | 历史归档 |
 | `v24.1` | `v23.4` | 2026-12-10 | `哀鸿·雪落无声_v24.1/` | `010` | `3893611f5afe` | — | 历史归档 |
-| **`v24.5`** | `v24.1` | 2026-12-11 | `哀鸿·雪落无声_v24.5/` | `011` | `c04a3d95a30e` | [changelog.md](v24.5/changelog.md) | [diff-from-v24.1.md](v24.5/diff-from-v24.1.md) · [patches/](v24.5/patches/) |
+| `v24.5` | `v24.1` | 2026-12-11 | `哀鸿·雪落无声_v24.5/` | `011` | `c04a3d95a30e` | [changelog.md](v24.5/changelog.md) | [diff-from-v24.1.md](v24.5/diff-from-v24.1.md) · [patches/](v24.5/patches/) |
+| **`v25.1`** | `v24.5` | 2026-12-12 | `哀鸿·雪落无声_v25.1/` | `012` | `8f29072dba8d` | [changelog.md](v25.1/changelog.md) | [diff-from-v24.5.md](v25.1/diff-from-v24.5.md) · [patches/](v25.1/patches/) |
 
 机读总账见 [`registry.json`](registry.json)。
 

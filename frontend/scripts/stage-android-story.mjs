@@ -1,8 +1,8 @@
 /**
- * Stages read-only v24.5 story source files into Capacitor Android private APK assets
+ * Stages read-only v25.1 story source files into Capacitor Android private APK assets
  * (`frontend/android/app/src/main/assets/public/xueluo-story/`).
  *
- * STRICT RULE: NEVER modifies, renames, or writes inside `哀鸿·雪落无声_v24.5/`.
+ * STRICT RULE: NEVER modifies, renames, or writes inside `哀鸿·雪落无声_v25.1/`.
  * Run right before `npx cap sync android` when compiling the standalone Android APK.
  */
 import fs from 'node:fs';
@@ -12,7 +12,7 @@ import { fileURLToPath } from 'node:url';
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const frontendRoot = path.resolve(__dirname, '..');
 const repoRoot = path.resolve(frontendRoot, '..');
-const storySourceRoot = path.join(repoRoot, '哀鸿·雪落无声_v24.5');
+const storySourceRoot = path.join(repoRoot, '哀鸿·雪落无声_v25.1');
 const androidAssetsTarget = path.join(
   frontendRoot,
   'android',

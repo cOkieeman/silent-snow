@@ -81,7 +81,7 @@ export function validateProposal(input: unknown, ctx: StoryContext): NarrativePr
     if (block.kind === "player_action") reject("proposal blocks[" + i + "].kind is engine-owned player input", "玩家输入由引擎显示，请删除 player_action 块。");
   }
   for (const [i, event] of p.events.entries()) {
-    if (["intro_entered", "specialty_selected", "tutorial_used", "response_point_set", "stage_expression_set"].includes(event.type)) {
+    if (["intro_entered", "specialty_selected", "tutorial_used", "response_point_set", "stage_expression_set", "departure_care_window", "banquet_check_resolved"].includes(event.type)) {
       reject("proposal events[" + i + "].type is engine-owned: " + event.type, "从 events 中删除引擎专属事件 " + event.type + "，回应点通过 response_point 表达。");
     }
     if (event.type === "npc_learned" && event.publicly_known) {

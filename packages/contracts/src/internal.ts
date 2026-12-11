@@ -1,5 +1,7 @@
 import { z } from "zod";
 import { endingEvents, EndingStateSchema } from "./ending.js";
+import { BanquetWineEventSchema, BanquetWineStateSchema } from "./banquet-wine.js";
+export type { BanquetWineEvent } from "./banquet-wine.js";
 export { EndingStateSchema, EndingOutcomeSchema, EndingPhaseSchema, FateRecordSchema } from "./ending.js";
 export type { EndingState, EndingOutcome, EndingEvent, FateRecord } from "./ending.js";
 import {
@@ -9,6 +11,8 @@ import {
 
 import { CalendarEventSchemas, CalendarStateSchema, LocationSchema } from "./calendar.js";
 import { MansionStateSchema, mansionEvents } from "./mansion.js";
+import { BanquetCheckSchema, BanquetSceneSchema, banquetSceneEvents } from "./banquet.js";
+export * from "./banquet.js";
 export * from "./mansion.js";
 export * from "./calendar.js";
 
@@ -27,12 +31,16 @@ export const WorldStateSchema = z.strictObject({
   reflection: stringList, inventory: stringList,
   cg06_doorway: z.boolean(), calendar: CalendarStateSchema.optional(),
   mansion: MansionStateSchema.optional(),
+  banquet_scene: BanquetSceneSchema.optional(),
+  banquet_wine: BanquetWineStateSchema.optional(),
   ending: EndingStateSchema.optional(),
   active_stage: z.string().regex(/^char_pianpian_exp_(?:01|03|06|07|08|09|10|11|14|15)$/u).optional(),
 });
 export const WorldEventSchema = z.discriminatedUnion("type", [
   ...CalendarEventSchemas,
   ...mansionEvents,
+  ...banquetSceneEvents,
+  BanquetWineEventSchema,
   ...endingEvents,
   z.strictObject({ type: z.literal("intro_entered") }),
   z.strictObject({ type: z.literal("specialty_selected"), specialty: SpecialtySchema }),
@@ -53,6 +61,7 @@ export const WorldEventSchema = z.discriminatedUnion("type", [
   z.strictObject({ type: z.literal("response_point_set"), response_point: ResponsePointSchema }),
 ]);
 export const DecisionProposalSchema = z.strictObject({
+  banquet_check: BanquetCheckSchema.optional(),
   kind: z.enum(["ordinary", "gate_eavesdropping"]),
   action_summary: label, difficulty_dc: z.number().int().min(2).max(22), specialty_key: SpecialtySchema.nullable(),
   success_stakes: label, failure_stakes: label,
@@ -91,6 +100,7 @@ export const FactEditSchema = z.strictObject({
   original: z.string().min(1).max(16_000), replacement: label, speaker: StoryBlockSchema.shape.speaker,
 });
 export const StoryContextSchema = z.strictObject({
+  banquet_check: BanquetCheckSchema.optional(),
   fact_edit: FactEditSchema.optional(),
   story_version: z.literal(STORY_VERSION), campaign_id: identifier, branch_id: identifier, turn_id: identifier,
   generation_attempt_id: identifier, state_version: branchVersion, session_revision: branchVersion,

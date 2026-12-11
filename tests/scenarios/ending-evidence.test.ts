@@ -186,10 +186,11 @@ it.each([
       async request(req) {
         const { messages } = JSON.parse(req.body!) as { messages: { content: string }[] };
         prompts.push(messages[0]!.content + "\n" + messages[1]!.content);
+        const leaving = prompts.length <= 2;
         const content = JSON.stringify(prompts.at(-1)!.startsWith("【正文生成】") ? {
-          blocks: [{ kind: "narration", text: evidence }],
+          blocks: [{ kind: "narration", text: leaving ? evidence : "路旁的灯只余一盏。" }],
         } : {
-          events: [{ type: "pianpian_departed", via: "gate", together: true, evidence_from_block: 1 }],
+          events: leaving ? [{ type: "pianpian_departed", via: "gate", together: true, evidence_from_block: 1 }] : [],
           response_point: { type: "free_action" },
         });
         return { status: 200, headers: {}, text: JSON.stringify({ choices: [{ message: { content } }] }) };
@@ -205,17 +206,21 @@ it.each([
     expect(turn).toMatchObject({ phase: "committed", error: null });
     const departed = await runtime.getPlayerState(initial.campaign_id);
     expect(departed.scene_meta.location_label).toBe("北京城外");
-    expect(departed.pending_fate?.status).toBe("awaiting_choice");
+    expect(departed.pending_fate).toBeUndefined();
     expect(JSON.stringify({ departed, turn })).not.toMatch(/evidence_from_block|departure_focus/u);
     expect(prompts[0]).not.toContain("evidence_from_block");
     expect(prompts[1]).toContain('"evidence_from_block":1');
     expect(prompts[1]).toContain("同行离京只提交一次 pianpian_departed");
 
-    const { decision_id, turn_id } = departed.pending_fate!;
-    const self = await submit(runtime, departed, { command_type: "choose_player_self_roll", payload: { decision_id } });
+    const skipped = await submit(runtime, departed, {command_type:"player_action", payload:{text:"我抬头数一数路旁的灯。"}});
+    await waitTurn(runtime, initial.campaign_id, skipped.turn_id!, t => t.phase === "committed");
+    const pending = await runtime.getPlayerState(initial.campaign_id);
+    const { decision_id, turn_id } = pending.pending_fate!;
+    const self = await submit(runtime, pending, { command_type: "choose_player_self_roll", payload: { decision_id } });
     await submit(runtime, self.snapshot, { command_type: "submit_player_roll", payload: { decision_id, raw_roll: 11 } });
     await waitTurn(runtime, initial.campaign_id, turn_id, t => t.phase === "committed");
-    expect(prompts).toHaveLength(2);
+    expect(prompts).toHaveLength(4);
+    expect(prompts[3]).toContain("pianpian_cared_for");
     const repo = new SqliteRepository(sqlite);
     expect(await repo.transaction(tx => tx.lockedFate(initial.campaign_id))).toMatchObject({ raw_roll: 11, source: "player" });
     const settled = await runtime.getPlayerState(initial.campaign_id);
@@ -245,7 +250,7 @@ it.each(["prose", "health event"])("stops a premature verdict before the fate dr
 it.each([
   ["未到双方商定阶段便放行", { type: "permission_obtained" }],
   ["未离府便离京", { type: "pianpian_departed", via: "gate", together: true, evidence: "一起走出了城门" }],
-  ["未有重病状态便记有效照护", { type: "pianpian_health_observed", health: "care_secured", evidence: "医者已到床前照护" }],
+  ["未有病情或照护便说病险已解", { type: "pianpian_health_observed", health: "risk_resolved", evidence: "医者说她已无险" }],
   ["未有日历病故便记已获死讯", { type: "duoduo_outcome_known", outcome: "illness", evidence: "已收到王爷的病故消息" }],
 ] satisfies [string, WorldEvent][])("rejects an ending event without its state prerequisites: %s", async (_label, event) => {
   const db = await createSqliteSandbox();

@@ -9,13 +9,18 @@ export function endingFor(state: WorldState): EndingState {
   };
 }
 
-export function shouldRollFate(state: WorldState): boolean {
+export function unresolvedDepartureRisk(state: WorldState): boolean {
   const e = endingFor(state);
   return fateRollEligible({
     symptomsEstablished:e.health === "ill_at_risk", actuallyDeparted:e.left_estate && e.departed_via !== null,
-    unresolvedMortalRisk:e.health === "ill_at_risk" && e.fate_due_at_departure !== false, sufficientCare:e.health === "care_secured",
+    unresolvedMortalRisk:e.fate_due_at_departure !== false, sufficientCare:e.care_received === true || e.health === "care_secured",
     previouslyRolled:e.health === "risk_resolved" || e.health === "dead",
   });
+}
+
+export function shouldRollFate(state: WorldState): boolean {
+  // Older departures already offered the die. Its saved choice/lock remains valid.
+  return unresolvedDepartureRisk(state) && state.ending?.departure_care_window !== "open";
 }
 
 export function classifyEnding(state: WorldState): EndingOutcome | null {
@@ -24,6 +29,7 @@ export function classifyEnding(state: WorldState): EndingOutcome | null {
   if (e.health === "dead") return "BE";
   if (e.health === "ill_at_risk") return null;
   if (!e.left_estate || !e.departed_via) return e.closure_ready ? "NE" : null;
+  if (state.banquet_wine?.joint_deaths && e.together) return "PE";
   if (!e.duoduo_news_known) return null;
   switch (e.duoduo) {
     case "illness": return "HE";
@@ -41,7 +47,14 @@ export function canReconcile(e: EndingState): boolean {
 export function reduceEnding(state: WorldState, event: EndingEvent): WorldState {
   const e = { ...endingFor(state) };
   switch (event.type) {
-    case "pianpian_health_observed": e.health = event.health; break;
+    case "pianpian_cared_for":
+      e.care_received = true;
+      if (e.health === "ill_at_risk") e.health = "care_secured";
+      break;
+    case "departure_care_window": e.departure_care_window = event.status; break;
+    case "pianpian_health_observed":
+      e.health = event.health === "ill_at_risk" && e.care_received ? "care_secured" : event.health;
+      break;
     case "pianpian_left_estate":
       e.left_estate = true;
       // Saved events from before the together field retain their original replay behavior.

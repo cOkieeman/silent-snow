@@ -1,10 +1,13 @@
 import { afterEach, beforeEach, expect, it } from "vitest";
 import type { GameRuntimePort, PlayerSnapshot } from "@xueluo/contracts";
-import type { EndingState, NarrativeProposal, WorldEvent } from "@xueluo/contracts/internal";
+import type { EndingState, NarrativeProposal, WorldEvent, WorldState } from "@xueluo/contracts/internal";
 import { internalFixtures } from "../../packages/contracts/src/fixtures/internal.js";
 import { endingFor } from "../../packages/engine/src/domain/ending.js";
 import { calendarFor } from "../../packages/engine/src/domain/calendar.js";
 import { createFixtureRuntime } from "../../packages/engine/src/runtime/testing.js";
+import { ensureFateChoice } from "../../packages/engine/src/runtime/fate.js";
+import { loadBranch, loadCampaign } from "../../packages/engine/src/runtime/projection.js";
+import { commitDirect } from "../../packages/engine/src/runtime/transitions.js";
 import { SqliteRepository } from "../../packages/engine/src/storage/index.js";
 import { command, memorySecrets, offlineHttp, storySource, submit, waitTurn } from "../support/game.js";
 import { createSqliteSandbox } from "../support/sqlite-sandbox.js";
@@ -22,9 +25,11 @@ const leave: NarrativeProposal = {
   ...proposal(gate, { type: "pianpian_departed", via: "gate", together: true, evidence: gate }),
   suggested_actions: ["问她要不要到路旁歇息", "替她遮住路上的风"],
 };
-async function boot(script: NarrativeProposal[], facts: Partial<EndingState> = {}) {
+const passCare = proposal("你望向远处的路口。");
+const lookAway = "我看看前面的路。";
+async function boot(script: NarrativeProposal[], facts: Partial<EndingState> = {}, branch: Pick<WorldState,"banquet_wine"> = {}) {
   const sqlite = db.open();
-  const initial = { ...court, relationships: "permitted" as const,
+  const initial = { ...court, ...branch, relationships: "permitted" as const,
     ending: { ...endingFor(court), left_estate: true, ...facts } };
   const options = { sqlite, http: offlineHttp, secrets: memorySecrets(), storySource,
     narrator: { propose: async () => { const next = script.shift(); if (!next) throw new Error("No further scripted turn"); return next; } } };
@@ -45,9 +50,12 @@ async function advance(runtime: GameRuntimePort, state: PlayerSnapshot) {
 }
 
 it.each([10, 11])("locks the actual departure die %i before narration and preserves the result after restart, export and a fork", async raw => {
-  const { runtime, sqlite, initial, options, first } = await boot([leave], { health:"ill_at_risk", duoduo:"by_zhiyou", duoduo_news_known:true });
+  const { runtime, sqlite, initial, options, first } = await boot([leave, passCare], { health:"ill_at_risk", duoduo:"by_zhiyou", duoduo_news_known:true });
   const cid = first.campaign_id;
-  const departure = await action(runtime, first, "我陪她出城。");
+  const window = await action(runtime, first, "我陪她出城。");
+  expect(window.pending_fate).toBeUndefined();
+  expect(window.allowed_commands).toContain("player_action");
+  const departure = await action(runtime, window, lookAway);
   const fate = departure.pending_fate!;
   expect(departure.pending_decision).toBeNull();
   expect(departure.suggested_actions ?? []).toEqual([]);
@@ -113,8 +121,9 @@ it.each([10, 11])("locks the actual departure die %i before narration and preser
 });
 
 it("uses a real unmodified d20 for a GM roll and shares its lock with a sibling already waiting", async () => {
-  const { runtime, sqlite, first } = await boot([leave], {health:"ill_at_risk"});
-  const original = await action(runtime,first,"我陪她出城。");
+  const { runtime, sqlite, first } = await boot([leave, passCare], {health:"ill_at_risk"});
+  const window = await action(runtime,first,"我陪她出城。");
+  const original = await action(runtime,window,lookAway);
   const alternate = await submit(runtime,original,{command_type:"backtrack_to_turn",payload:{turn_id:original.latest_blocks[0]!.turn_id}});
   const rolled = await submit(runtime,alternate.snapshot,{command_type:"confirm_decision_gm_roll",payload:{decision_id:original.pending_fate!.decision_id}});
   await waitTurn(runtime,first.campaign_id,rolled.turn_id!,t => t.phase === "committed");
@@ -131,10 +140,12 @@ it("uses a real unmodified d20 for a GM roll and shares its lock with a sibling 
 it("tests risk when the boat actually casts off and never applies it retroactively to a later illness", async () => {
   const sailing = "你们一起登船，船已离岸。";
   const boat = proposal(sailing,{type:"pianpian_departed",via:"boat",together:true,evidence:sailing});
-  const ill = await boot([proposal("你们站在码头等船。"),boat],{health:"ill_at_risk"});
+  const ill = await boot([proposal("你们站在码头等船。"),boat,passCare],{health:"ill_at_risk"});
   const dock = await action(ill.runtime,ill.first,"我陪她等船。");
   expect(dock.pending_fate).toBeUndefined();
-  expect((await action(ill.runtime,dock,"我陪她一起登船。")).pending_fate?.status).toBe("awaiting_choice");
+  const sailingAway = await action(ill.runtime,dock,"我陪她一起登船。");
+  expect(sailingAway.pending_fate).toBeUndefined();
+  expect((await action(ill.runtime,sailingAway,lookAway)).pending_fate?.status).toBe("awaiting_choice");
   const illness = "大夫在床前诊明她的病势凶险。";
   const late = await boot([leave,proposal(illness,{type:"pianpian_health_observed",health:"ill_at_risk",evidence:illness})]);
   const well = await action(late.runtime,late.first,"我陪她出城。");
@@ -153,6 +164,140 @@ it.each(["no_symptoms","care_secured","risk_resolved"] as const)("finishes an as
   const last = await action(runtime,departed,"就此收束。");
   expect(last.ending).toEqual({outcome:"UNNAMED",phase:"afterword"});
   expect(last.latest_blocks.some(b => /感染|病死|几率/.test(b.text))).toBe(false);
+});
+
+it.each(["你喂她喝了一口水。", "你替她找到一张可以躺下的铺。"])("settles actual care after departure (%s), preserving the window across OOC, save transfer and rollback", async care => {
+  const note: NarrativeProposal = {
+    ...proposal(""), blocks:[{kind:"ooc_answer",text:"你们已经出了北京。"}],
+  };
+  const { runtime, first } = await boot([leave,note,proposal(care,{type:"pianpian_cared_for",evidence:care}),passCare],
+    {health:"ill_at_risk",duoduo:"illness",duoduo_news_known:true});
+  const departure = await action(runtime,first,"我陪她出城。");
+  expect(departure.response_point.type).toBe("free_action");
+  expect(departure.suggested_actions).toEqual(leave.suggested_actions);
+  const ooc = await submit(runtime,departure,{command_type:"ooc_question",payload:{text:"我们在哪里？"}});
+  await waitTurn(runtime,first.campaign_id,ooc.turn_id!,t => t.phase === "committed");
+  const restored = await runtime.importSaveArchive(await runtime.exportSaveArchive(first.campaign_id));
+  if (!restored.ok) throw new Error(restored.error.code);
+  const window = await runtime.getPlayerState(restored.campaign_id);
+  expect(window.pending_fate).toBeUndefined();
+  const cared = await action(runtime,window,care.replace("你","我"));
+  expect(cared.ending?.outcome).toBe("HE");
+  expect(cared.pending_fate).toBeUndefined();
+  const fork = await submit(runtime,cared,{command_type:"backtrack_to_turn",payload:{turn_id:departure.turn_id!}});
+  expect(fork.snapshot.pending_fate).toBeUndefined();
+  const skipped = await action(runtime,fork.snapshot,lookAway);
+  expect(skipped.pending_fate?.status).toBe("awaiting_choice");
+  expect(skipped.ending).toBeUndefined();
+});
+
+it("remembers delegated care completed before symptoms appeared and does not count a promise", async () => {
+  const done = "你托付的店家已经替她备好床褥，扶她歇下了。";
+  const care = proposal(done,{type:"pianpian_cared_for",evidence:done});
+  const fever = "她终于说起病势，身子还有些烫。";
+  const illness = proposal(fever,{type:"pianpian_health_observed",health:"ill_at_risk",evidence:fever});
+  for (const delivered of [true,false]) {
+    const { runtime, first } = await boot([delivered ? care : proposal("店家答应晚些再去。"),illness,leave],
+      {duoduo:"illness",duoduo_news_known:true});
+    let state = await action(runtime,first,"我请店家帮忙照顾她。");
+    state = await action(runtime,state,"我问她哪里不舒服。");
+    state = await action(runtime,state,"我陪她出城。");
+    expect(state.pending_fate).toBeUndefined();
+    expect(state.ending?.outcome).toBe(delivered ? "HE" : undefined);
+  }
+});
+
+it("keeps a failed attempt to fetch water from securing care or consuming the window before its valid result", async () => {
+  const check: NarrativeProposal = {
+    ...proposal("石坡太滑，溪边的水够不着。"),
+    decision:{kind:"ordinary",action_summary:"下到结冰的溪边取水",difficulty_dc:13,specialty_key:"physique",
+      success_stakes:"给她取到一碗水。",failure_stakes:"碗落进了溪里，取不到水。"},
+  };
+  const failure = "碗掉进了溪里，你空着手回来。";
+  const {runtime,sqlite,first} = await boot([leave,check,
+    proposal(failure,{type:"pianpian_cared_for",evidence:"已经取到水给她喝"}),proposal(failure)],{health:"ill_at_risk"});
+  const cid = first.campaign_id;
+  const outside = await action(runtime,first,"我陪她出城。");
+  const trying = await submit(runtime,outside,{command_type:"player_action",payload:{text:"我下溪边替她取碗水。"}});
+  await waitTurn(runtime,cid,trying.turn_id!,t => t.phase === "needs_character_setup");
+  await submit(runtime,await runtime.getPlayerState(cid),{command_type:"select_specialty",payload:{specialty_key:"physique"}});
+  await waitTurn(runtime,cid,trying.turn_id!,t => t.phase === "awaiting_decision_confirmation");
+  const pending = await runtime.getPlayerState(cid);
+  await submit(runtime,pending,{command_type:"submit_player_roll",payload:{decision_id:pending.pending_decision!.decision_id,raw_roll:1}});
+  const result = await waitTurn(runtime,cid,trying.turn_id!,t => t.phase === "failed" || t.phase === "committed");
+  expect(result.error?.code).toBe("INVALID_PROPOSAL");
+  const repo = new SqliteRepository(sqlite);
+  expect((await repo.transaction(tx => loadBranch(tx,cid,outside.branch_id))).state.ending)
+    .toMatchObject({health:"ill_at_risk",departure_care_window:"open"});
+  await submit(runtime,await runtime.getPlayerState(cid),{command_type:"regenerate_latest",payload:{turn_id:trying.turn_id!}});
+  await waitTurn(runtime,cid,trying.turn_id!,t => t.phase === "committed");
+  expect((await runtime.getPlayerState(cid)).pending_fate?.status).toBe("awaiting_choice");
+});
+
+it("imports a pre-window departure with its original pending fate and resolves the saved choice", async () => {
+  const {runtime,sqlite,first} = await boot([],{health:"ill_at_risk"});
+  const cid = first.campaign_id;
+  const repo = new SqliteRepository(sqlite);
+  await repo.transaction(async tx => {
+    const campaign = await loadCampaign(tx,cid);
+    const branch = await loadBranch(tx,cid,first.branch_id);
+    // Up to v24.5 a departure committed only the departure event, followed immediately by the pending die.
+    await commitDirect(tx,campaign,branch,command(first,{command_type:"player_action",payload:{text:"我陪她出城。"}}),
+      "narration",gate,[{type:"pianpian_departed",via:"gate",together:true,evidence:gate}]);
+    await ensureFateChoice(tx,campaign,branch);
+  });
+  const legacy = await runtime.getPlayerState(cid);
+  expect(legacy.pending_fate?.status).toBe("awaiting_choice");
+  const imported = await runtime.importSaveArchive(await runtime.exportSaveArchive(cid));
+  if (!imported.ok) throw new Error(imported.error.code);
+  const restored = await runtime.getPlayerState(imported.campaign_id);
+  expect(restored.pending_fate).toEqual(legacy.pending_fate);
+  const resolved = await submit(runtime,restored,{command_type:"submit_player_roll",payload:{decision_id:legacy.pending_fate!.decision_id,raw_roll:10}});
+  await waitTurn(runtime,restored.campaign_id,resolved.turn_id!,t => t.phase === "committed");
+  expect((await runtime.getPlayerState(restored.campaign_id)).ending?.outcome).toBe("BE");
+});
+
+it("protects a cared-for character from this illness while retaining an independently established death", async () => {
+  const {runtime,first} = await boot([
+    proposal("大夫带来了她病故的消息。",{type:"pianpian_health_observed",health:"dead",death_cause:"illness",evidence:"病故"}),
+    proposal("府中传出了她已被处死的确讯。",{type:"pianpian_health_observed",health:"dead",death_cause:"other",evidence:"已经处死"}),
+  ],{left_estate:false,health:"care_secured",care_received:true});
+  const proposed = await submit(runtime,first,{command_type:"player_action",payload:{text:"我求见大夫。"}});
+  expect((await waitTurn(runtime,first.campaign_id,proposed.turn_id!,t => t.phase === "failed")).error?.code).toBe("INVALID_PROPOSAL");
+  const settled = await action(runtime,await runtime.getPlayerState(first.campaign_id),"我去府门问确实的消息。");
+  expect(settled.ending?.outcome).toBe("BE");
+});
+
+it.each(["legacy care","care outside",10,11] as const)("settles the banquet route outside the city without giving the characters offstage news (%s)", async route => {
+  const water = "你端水给她，她就着碗沿喝下两口。";
+  const care = proposal(water,{type:"pianpian_cared_for",evidence:water});
+  const renewedSymptoms = proposal("她仍有些低热。",{type:"pianpian_health_observed",health:"ill_at_risk",evidence:"低热未退"});
+  const script = route === "legacy care" ? [renewedSymptoms,leave] : [leave,route === "care outside" ? care : passCare];
+  const {runtime,first,sqlite} = await boot(script,{
+    health: route === "legacy care" ? "care_secured" : "ill_at_risk", duoduo:"other_death", duoduo_news_known:false,
+  }, {banquet_wine:{plan_completed:true,joint_deaths:true}});
+  const before = route === "legacy care" ? await action(runtime,first,"我问她今日的病情。") : first;
+  let state = await action(runtime,before,"我陪她出城。");
+  expect(state.pending_fate).toBeUndefined();
+  if (route !== "legacy care") {
+    expect(state.ending).toBeUndefined();
+    expect(state.latest_blocks.map(b => b.text).join("")).not.toContain("两王");
+    state = await action(runtime,state,route === "care outside" ? "我给她喂水。" : lookAway);
+    if (typeof route === "number") {
+      const fate = state.pending_fate!;
+      await submit(runtime,state,{command_type:"submit_player_roll",payload:{decision_id:fate.decision_id,raw_roll:route}});
+      await waitTurn(runtime,state.campaign_id,fate.turn_id,t => t.phase === "committed");
+      state = await runtime.getPlayerState(state.campaign_id);
+    }
+  }
+  expect(state.ending?.outcome).toBe(route === 10 ? "BE" : "PE");
+  expect(state.pending_fate).toBeUndefined();
+  const repo = new SqliteRepository(sqlite);
+  const saved = await repo.transaction(tx => loadBranch(tx,state.campaign_id,state.branch_id));
+  expect(saved.state.ending?.duoduo_news_known).toBe(false);
+  expect(state.latest_blocks.filter(b => b.kind === "ending")).toHaveLength(1);
+  const rolls = await sqlite.query<{ n:number }>("SELECT COUNT(*) AS n FROM xl_turns WHERE campaign_id=? AND json_extract(payload,'$.fate.raw_roll') IS NOT NULL",[state.campaign_id]);
+  expect(rolls[0]?.n).toBe(typeof route === "number" ? 1 : 0);
 });
 
 it("announces HE with the actual death news, waits for the reconciliation answer and shows CG07 only in the afterword", async () => {

@@ -6,7 +6,7 @@ import { STORY_VERSION } from "@xueluo/contracts";
 // These six official files are checked at release time. The hot-loaded writer
 // rules and the author's private working maps are not dependencies of save import.
 const additionalFiles = [
-  ["03_编剧补充规则.md", 9453, "7bc35edb2dee92d66bc904fed12491e848617826d98118182192d8d8d7e8448e"],
+  ["03_编剧补充规则.md", 10311, "fd08b7e34f44b92f622bc6b79102ffd3239339ba6f4556964da43a187e42b323"],
   ["04_原文世界书.json", 24833, "cd92ca1d2dc0b7fc4f28d17cf30534f9cae317d9f15a2b9c330912981c4cba4d"],
   ["王府图/主持用/豫王府平面图_主持全图.png", 480731, "3c86ea536b9eb369ba2ad4292764a1ab80ce31e96db8e9d0cd7c46dbdfd44608"],
   ["王府图/主持用/豫王府平面图_按需显图.html", 297538, "085e510f07e25b6a6ce4d1b45fbd0300a599df4f5a571079351d3cb24d508cf0"],
