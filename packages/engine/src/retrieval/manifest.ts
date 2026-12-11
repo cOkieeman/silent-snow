@@ -12,11 +12,12 @@ export const legacyStoryReleases = {
   "v22.8": "075dd581536f7d669858d469f2818b00253127bd72401a817510ee92800180ba",
   "v23.3": "30d5a64e1b89dbc5bab88bd7f1d98417af8b86955a508e9f91fa121a1060f28b",
   "v23.4": "30d5a64e1b89dbc5bab88bd7f1d98417af8b86955a508e9f91fa121a1060f28b",
+  "v24.1": "3893611f5afe058b70b772e7ee2bcee0c675478c70e246ea09cff0d7c356346f",
 } as const;
 
 export const sourceInventory = [
-  { path: manualPath, size: 214586, sha256: "989c65828bd9e23589261c3d2ab9171b3279bb72135baa6ea7fc23518f0d3a85" },
-  { path: charactersPath, size: 112785, sha256: "228ce25989354c12863a97500967b166366aec37a6840a1c437fa35a9a6ed685" },
+  { path: manualPath, size: 219201, sha256: "37605b0f127ad2cca1435ee3c9d02dbec561bfc0be8d77587b1fb5cc99edc6fa" },
+  { path: charactersPath, size: 115112, sha256: "4fda844f7010044bea99d4a1b140ca852caa7f40eb27258bfca47ff195168340" },
   { path: originalPath, size: 7146449, sha256: "e14915d0e263ce80f50800ffbe81dd2e97daac95ba79760be9bcef5cb20b58e2" },
   { path: "CG/01.png", size: 2843206, sha256: "e482b8b2ced8ae3b9e44e53aac860ca62d2fd893b38d127d88f8b8b62c935c7d" },
   { path: "CG/02.png", size: 2824588, sha256: "b28c1b2616ffa667afd0d068b2082f90c5648eb51d5f170104f842d0eb66cfd3" },
@@ -34,7 +35,7 @@ export const ruleSources = {
   ordinaryRoll: { path: manualPath, title: "2.2 一颗骰子，两种结果", kind: "author_rule" },
   templeInspection: { path: manualPath, anchor: "temple-night", kind: "author_rule" },
   wakingOnDay11: { path: manualPath, title: "5.3a 二月十一 那一眼", kind: "author_rule" },
-  gufuHelp: { path: manualPath, title: "顾福愿意帮到哪儿", kind: "author_rule" },
+  gufuHelp: { path: manualPath, title: "十二日下午遇见顾福", kind: "author_rule" },
   oldWaterGate: { path: manualPath, title: "水关与城门人情", kind: "author_rule" },
   mansionGateVisits: { path: manualPath, anchor: "gate-visits", kind: "author_rule" },
   mansionCourts: { path: manualPath, anchor: "palace-house", kind: "author_rule" },

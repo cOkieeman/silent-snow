@@ -23,14 +23,14 @@ function context(fixture: keyof typeof internalFixtures): StoryContext {
     state_version: 0, session_revision: 0, state: f.initial_state, command: f.commands[0]!, history: [] };
 }
 
-describe("v24.1 author materials", () => {
+describe("v24.5 author materials", () => {
   it("verifies the ten runtime source files byte-for-byte", async () => {
     const index = createStoryIndex({ readText, readBytes: p => readFile(resolve(root, p)) });
     expect(await index.verifySourceFiles()).toEqual(sourceInventory.map(s => ({ path: s.path, matches: true })));
     expect(createHash("sha256").update(JSON.stringify(sourceInventory.map(s => [s.path, s.size, s.sha256]))).digest("hex"))
-      .toBe("3893611f5afe058b70b772e7ee2bcee0c675478c70e246ea09cff0d7c356346f");
+      .toBe("c04a3d95a30e25e52a49767f8df18790375856dfcc00704615f04c9781cdec7a");
   });
-  it.each(["v19.0", "v20.0", "v22.0", "v22.8", "v23.3", "v23.4"] as const)("matches the legacy %s fingerprint", async version => {
+  it.each(["v19.0", "v20.0", "v22.0", "v22.8", "v23.3", "v23.4", "v24.1"] as const)("matches the legacy %s fingerprint", async version => {
     const release = resolve(`哀鸿·雪落无声_${version}`);
     const inventory = await Promise.all(sourceInventory.map(async source => {
       const path = version === "v19.0" && source.path === charactersPath ? "01_人物与CG.md" : source.path;
@@ -57,7 +57,7 @@ describe("v24.1 author materials", () => {
     for (const [anchor, text] of [
       ["palace-house", "跨进前院才给前院的图"], ["palace-visit", "同档第二次普通白日来访，给他另一景"],
       ["palace-prince", "海成站在多铎所在的房门口"], ["palace-chase", "三关全部过才脱身"],
-      ["5.3a 二月十一 那一眼", "梦醒只到他睁眼"], ["顾福愿意帮到哪儿", "照前文主动请知宥跟他进城"], ["水关与城门人情", "知宥只得了一条可追问的线索"],
+      ["5.3a 二月十一 那一眼", "梦醒只到他睁眼"], ["十二日下午遇见顾福", "主动提议捎他回城"], ["水关与城门人情", "旧水关，以前有人从那边进过城"],
       ["palace-prince", "回府后才又在房门前当差"], ["gate-visits", "知宥听到才算送达"],
     ] as const) expect((await index.section(manualPath, anchor)).text).toContain(text);
     expect((await index.section(charactersPath, "lin")).text).toContain("当年他替清兵带过路");

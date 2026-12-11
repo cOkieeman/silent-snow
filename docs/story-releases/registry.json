@@ -1,0 +1,29 @@
+{
+  "schema": 1,
+  "workflow": "local-delivery-self-maintained",
+  "releases": [
+    {
+      "version": "v24.5",
+      "base_version": "v24.1",
+      "archived_at": "2026-12-11",
+      "directory": "哀鸿·雪落无声_v24.5",
+      "migration": "011",
+      "manifest_sha256": "c04a3d95a30e25e52a49767f8df18790375856dfcc00704615f04c9781cdec7a",
+      "file_count": 16,
+      "changed_files": [
+        "00_开团与主持手册.md",
+        "01_人物.md",
+        "03_编剧补充规则.md",
+        "04_原文世界书.json"
+      ],
+      "changelog": "docs/story-releases/v24.5/changelog.md",
+      "diff_report": "docs/story-releases/v24.5/diff-from-v24.1.md",
+      "patches": [
+        "docs/story-releases/v24.5/patches/00_开团与主持手册.md.patch",
+        "docs/story-releases/v24.5/patches/01_人物.md.patch",
+        "docs/story-releases/v24.5/patches/03_编剧补充规则.md.patch",
+        "docs/story-releases/v24.5/patches/04_原文世界书.json.patch"
+      ]
+    }
+  ]
+}

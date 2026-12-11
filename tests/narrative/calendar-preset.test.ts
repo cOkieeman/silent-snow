@@ -39,13 +39,13 @@ describe("late calendar prompt focus", () => {
     const state = ctx.state;
     state.location = "observation_ward";
     state.scene.location_label = "痘神庙后殿";
-    state.calendar!.clock = storyMoment(2, 12, 7);
+    state.calendar!.clock = storyMoment(2, 11, 7);
     const options = () => (buildTurnPreset(ctx).calendar_events ?? [])
       .filter(event => event.milestone === "observation_inspected").map(event => event.inspection_result);
     expect(options()).toEqual(["fever_only"]);
-    state.calendar!.clock = storyMoment(2, 13, 14);
+    state.calendar!.clock = storyMoment(2, 12, 14);
     expect(options()).toEqual([]);
-    state.calendar!.milestones.observation_inspected = storyMoment(2, 13, 7);
+    state.calendar!.milestones.observation_inspected = storyMoment(2, 12, 7);
     expect(options()).toEqual(["fever_only", "rash", "recovered"]);
     state.calendar!.inspection_result = "rash";
     expect(options()).toEqual([]);

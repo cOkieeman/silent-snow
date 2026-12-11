@@ -135,12 +135,16 @@ function printHelp() {
   console.log(`Usage:
   node ./scripts/sync-from-script.mjs patrol [options]
   node ./scripts/sync-from-script.mjs validate [options]
-  node ./scripts/sync-from-script.mjs apply --next-version v23.4 [options]
+  node ./scripts/sync-from-script.mjs apply --source zip:<path> --next-version v24.5 [--changelog <path>] [options]
+  node ./scripts/sync-from-script.mjs diff --from v24.1 --to v24.5 [--report-out <path>]
 
 Options:
-  --source <spec>              origin/script (default), pr:<number>, zip:<path>, or dir:<path>
-  --next-version <vXX.X>       Explicit next story version (default: auto-increment minor, e.g. v23.3 -> v23.4)
-  --date <YYYYMMDD>            Date stamp for branch name (default: today's Asia/Shanghai YYYYMMDD)
+  --source <spec>              zip:<path>, dir:<path>, origin/script, or pr:<number>
+  --next-version <vXX.X>       Explicit next story version (default: auto-increment minor, e.g. v24.1 -> v24.2)
+  --changelog <path>           Optional writer changelog (.md) to archive under docs/story-releases/<nextVersion>/
+  --from <vXX.X>               Base archived version for diff subcommand
+  --to <vXX.X>                 Target archived version for diff subcommand
+  --date <YYYYMMDD>            Date stamp for branch name & ledger (default: today's Asia/Shanghai YYYYMMDD)
   --create-branch              Create & checkout branch story-sync/<YYYYMMDD>-<nextVersion> before apply
   --allow-protected-branch     Allow apply on main / feat/mac-ios / script (not recommended)
   --allow-shrink               Allow 02_原作文本.md size shrink > 15% vs baseline
@@ -158,6 +162,9 @@ function parseArgs(argv) {
   const opts = {
     source: "origin/script",
     nextVersion: null,
+    changelog: null,
+    fromVersion: null,
+    toVersion: null,
     date: null,
     createBranch: false,
     allowProtectedBranch: false,
@@ -178,6 +185,12 @@ function parseArgs(argv) {
       opts.source = argv[++i];
     } else if (arg === "--next-version" && argv[i + 1]) {
       opts.nextVersion = argv[++i];
+    } else if (arg === "--changelog" && argv[i + 1]) {
+      opts.changelog = argv[++i];
+    } else if (arg === "--from" && argv[i + 1]) {
+      opts.fromVersion = argv[++i];
+    } else if (arg === "--to" && argv[i + 1]) {
+      opts.toVersion = argv[++i];
     } else if (arg === "--date" && argv[i + 1]) {
       opts.date = argv[++i];
     } else if (arg === "--create-branch") {
@@ -205,8 +218,8 @@ function parseArgs(argv) {
     }
   }
   const command = positional[0] || "patrol";
-  if (!["patrol", "validate", "apply"].includes(command)) {
-    throw new Error(`Unknown subcommand "${command}". Expected patrol, validate, or apply.`);
+  if (!["patrol", "validate", "apply", "diff"].includes(command)) {
+    throw new Error(`Unknown subcommand "${command}". Expected patrol, validate, apply, or diff.`);
   }
   return { command, opts };
 }
@@ -980,9 +993,101 @@ function buildMarkdownReport(data) {
   return lines.join("\n") + "\n";
 }
 
+function listAllRelativeFiles(rootDir, prefix = "") {
+  const out = [];
+  for (const entry of fs.readdirSync(rootDir, { withFileTypes: true })) {
+    if (entry.name.startsWith(".") || entry.name === "__MACOSX") continue;
+    const rel = prefix ? `${prefix}/${entry.name}` : entry.name;
+    const full = path.join(rootDir, entry.name);
+    if (entry.isDirectory()) out.push(...listAllRelativeFiles(full, rel));
+    else if (entry.isFile()) out.push(rel);
+  }
+  return out.sort();
+}
+
+function writeReleaseTraceability(repoRoot, { vOld, vNew, dateStamp, baselineDir, targetDir, diff, migInfo, changelogPath, report }) {
+  const releasesRoot = path.join(repoRoot, "docs/story-releases");
+  const versionDir = path.join(releasesRoot, vNew);
+  const patchesDir = path.join(versionDir, "patches");
+  fs.mkdirSync(patchesDir, { recursive: true });
+
+  let savedChangelog = null;
+  if (changelogPath) {
+    const srcLog = path.resolve(changelogPath);
+    if (!fs.existsSync(srcLog)) throw new Error(`Changelog file not found: ${srcLog}`);
+    const dstLog = path.join(versionDir, "changelog.md");
+    fs.copyFileSync(srcLog, dstLog);
+    savedChangelog = `docs/story-releases/${vNew}/changelog.md`;
+  }
+
+  const diffReportRel = `docs/story-releases/${vNew}/diff-from-${vOld}.md`;
+  fs.writeFileSync(path.join(repoRoot, diffReportRel), report, "utf8");
+
+  const patchFiles = [];
+  for (const f of diff.fileDiffs) {
+    if (f.status !== "changed" || !isTextFile(f.path)) continue;
+    const oldFile = path.join(baselineDir, f.path);
+    const newFile = path.join(targetDir, f.path);
+    if (!fs.existsSync(oldFile) || !fs.existsSync(newFile)) continue;
+    const res = runCommand("git", ["diff", "--no-index", "--no-color", "-U3", oldFile, newFile], repoRoot, true);
+    const patchName = `${f.path.replace(/[\\/]/g, "_")}.patch`;
+    fs.writeFileSync(path.join(patchesDir, patchName), res.stdout || "", "utf8");
+    patchFiles.push(`docs/story-releases/${vNew}/patches/${patchName}`);
+  }
+
+  const registryPath = path.join(releasesRoot, "registry.json");
+  let registry = { schema: 1, workflow: "local-delivery-self-maintained", releases: [] };
+  if (fs.existsSync(registryPath)) {
+    registry = JSON.parse(fs.readFileSync(registryPath, "utf8"));
+  }
+  const allFiles = listAllRelativeFiles(targetDir);
+  const entry = {
+    version: vNew,
+    base_version: vOld,
+    archived_at: `${dateStamp.slice(0, 4)}-${dateStamp.slice(4, 6)}-${dateStamp.slice(6, 8)}`,
+    directory: `哀鸿·雪落无声_${vNew}`,
+    migration: migInfo ? migInfo.migrationStr : null,
+    manifest_sha256: migInfo ? migInfo.newManifestHash : null,
+    file_count: allFiles.length,
+    changed_files: diff.fileDiffs.filter((f) => f.status !== "unchanged" && f.status !== "line_ending_only").map((f) => f.path),
+    changelog: savedChangelog,
+    diff_report: diffReportRel,
+    patches: patchFiles,
+  };
+  registry.releases = [...registry.releases.filter((r) => r.version !== vNew), entry];
+  fs.writeFileSync(registryPath, JSON.stringify(registry, null, 2) + "\n", "utf8");
+
+  return { versionDir, savedChangelog, diffReportRel, patchFiles, registryPath };
+}
+
 function main() {
   const { command, opts } = parseArgs(process.argv.slice(2));
   const repoRoot = opts.repoRoot;
+  if (command === "diff") {
+    if (!opts.fromVersion || !opts.toVersion) {
+      throw new Error("`diff` requires both --from <vA> and --to <vB> (e.g. --from v24.1 --to v24.5)");
+    }
+    const baseDir = path.join(repoRoot, `哀鸿·雪落无声_${opts.fromVersion}`);
+    const targetDir = path.join(repoRoot, `哀鸿·雪落无声_${opts.toVersion}`);
+    if (!fs.existsSync(baseDir)) throw new Error(`Base version directory not found: ${baseDir}`);
+    if (!fs.existsSync(targetDir)) throw new Error(`Target version directory not found: ${targetDir}`);
+    const diff = inspectScriptDiff(targetDir, baseDir);
+    const currentState = detectCurrentState(repoRoot);
+    const report = buildMarkdownReport({
+      currentState: { ...currentState, currentVersion: opts.fromVersion },
+      nextVersion: opts.toVersion,
+      branchName: `diff/${opts.fromVersion}-to-${opts.toVersion}`,
+      sourceMeta: { kind: "dir", path: targetDir },
+      validation: { ok: true, errors: [], warnings: [] },
+      diff,
+      patrolPrs: null,
+      applied: null,
+    });
+    if (opts.reportOut) fs.writeFileSync(path.resolve(repoRoot, opts.reportOut), report, "utf8");
+    console.log(opts.json ? JSON.stringify(diff, null, 2) : report);
+    return;
+  }
+
   const currentState = detectCurrentState(repoRoot);
   const nextVersion = opts.nextVersion || suggestNextVersion(currentState.currentVersion);
   const dateStamp = getDateStamp(opts.date);
@@ -1030,7 +1135,8 @@ function main() {
         fs.rmSync(targetDir, { recursive: true, force: true });
       }
       const statusByPath = new Map(diff.fileDiffs.map((f) => [f.path, f.status]));
-      for (const rel of REQUIRED_SCRIPT_FILES) {
+      const allIncomingFiles = listAllRelativeFiles(source.dir);
+      for (const rel of allIncomingFiles) {
         const dst = path.join(targetDir, rel);
         fs.mkdirSync(path.dirname(dst), { recursive: true });
         // Preserve baseline bytes when only LF/CRLF differs so unchanged 02_原作文本.md keeps legacy sha256 parity.
@@ -1061,6 +1167,18 @@ function main() {
       );
       const frontendTouched = updateFrontendReferences(repoRoot, currentState.currentVersion, nextVersion, opts.skipWorldbook);
       applied = { ...migInfo, frontendTouched };
+      const interimReport = buildMarkdownReport({ currentState, nextVersion, branchName, sourceMeta: source.meta, validation, diff, patrolPrs, applied });
+      applied.traceability = writeReleaseTraceability(repoRoot, {
+        vOld: currentState.currentVersion,
+        vNew: nextVersion,
+        dateStamp,
+        baselineDir: currentState.baselineDir,
+        targetDir,
+        diff,
+        migInfo,
+        changelogPath: opts.changelog,
+        report: interimReport,
+      });
     }
 
     const report = buildMarkdownReport({ currentState, nextVersion, branchName, sourceMeta: source.meta, validation, diff, patrolPrs, applied });

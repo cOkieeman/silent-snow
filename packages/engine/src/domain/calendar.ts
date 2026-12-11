@@ -53,7 +53,7 @@ const feb = (day: number, hour: number) => storyMoment(2, day, hour);
 const firstDoduoOnset = feb(16, 0);
 const defaultDoduoOnset = feb(25, 8);
 const firstWardMorning = feb(11, 6);
-const firstTransferMorning = feb(13, 6);
+const firstTransferMorning = feb(12, 6);
 
 export function isTempleRearHall(location: StoryLocation, label?: string): boolean {
   return location === "observation_ward" || location === "pox_temple_laundry" ||
@@ -99,7 +99,7 @@ export function assertCurrentCalendarEvent(state: WorldState, event: CalendarEve
       throw new InvalidCalendarEvent("Ward inspection must take place in the morning");
     }
     if (compareStoryMoments(occurred, firstTransferMorning) < 0 && event.inspection_result && event.inspection_result !== "fever_only") {
-      throw new InvalidCalendarEvent("The first two morning inspections find fever without a rash");
+      throw new InvalidCalendarEvent("The day-eleven morning inspection finds fever without a rash");
     }
     if (compareStoryMoments(occurred, firstTransferMorning) >= 0 && !event.inspection_result) {
       throw new InvalidCalendarEvent("Record the ward inspection result actually observed this morning");
@@ -120,7 +120,7 @@ export function shelterTransferWindowOpen(state: WorldState): boolean {
 const schedule: Partial<Record<CalendarMilestone, Schedule>> = {
   player_first_sleep: { fixed: feb(10, 20) },
   observation_inspected: { fixed: firstWardMorning },
-  gu_fu_arranged: { fixed: feb(11, 7) },
+  gu_fu_arranged: { fixed: feb(12, 14) },
   pianpian_old_clothes_obtained: { fixed: feb(11, 8) },
   laolintou_gate_dispute: { fixed: feb(11, 9) },
   laolintou_huode_stay: { fixed: feb(11, 12) },

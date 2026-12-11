@@ -193,7 +193,14 @@ export function createStoryIndex(loader: StorySourceLoader) {
 
 export type StoryIndex = ReturnType<typeof createStoryIndex>;
 
-const gateOpeningLead = [
+const gateOpeningLeadV245 = [
+  "顺治六年二月初十，傍晚。你叫方知宥，今年二十五岁，头一回来北京。永定门外落着小雪，队伍才往前挪了一步，路旁木栏上又积了一层白。",
+  "这几年，你在南边替人抄书、写信，得空就写自己的《狮驼国》。上半部已经写完，听说京城书坊多，你想打听打听，有没有哪家肯先印这半部。",
+  "扬州城破那年，你和林翩翩分别，算来已经四年。她如今在哪儿，你没有消息。偶尔想起扬州，也只是些零零碎碎的影子。",
+  "从山东地界过来，你身上就有些发热。风钻进领口，后颈倒是凉的。你本打算进城先找家客店，好生睡一晚。",
+];
+
+const gateOpeningLeadLegacy = [
   "顺治六年二月初十，傍晚。你叫方知宥，今年二十五岁，头一回来北京。永定门外落着小雪，队伍才往前挪了一步，路旁木栏上又积了一层白。",
   "这几年，你在南边替人抄书、写信，得空就写自己的《狮驼国》。上半部已经写完，听说京城书坊多，你想带稿子去问问，有没有哪家肯先印这半部。",
   "扬州城破那年，你和林翩翩分别，算来已经四年。她如今在哪儿，你没有消息。偶尔想起扬州，也只是些零零碎碎的影子。",
@@ -201,21 +208,30 @@ const gateOpeningLead = [
   "从山东地界过来，你身上就有些发热。风钻进领口，后颈倒是凉的。你本打算进城先找家客店，好生睡一晚。",
 ];
 
-// The v22.8 opening is the verbatim player-facing quote in 00 §5.1.
-export const gateOpening = [
-  ...gateOpeningLead,
+const gateOpeningTail = [
   "门洞里支着一张桌子。当差的问过姓名、来处，伸手探了探那人的额头，挥手让他过去。轮到下一人，那只手才贴上额头，就把人叫到桌旁等着。前头的高个子踮脚看了看：「近来进城怎么查得这样严？」矮个子凑到他跟前，回话时声音压得很低，隔着风，你听不清。",
   "你要不要凑近一点偷听？",
+];
+
+// The v24.5 opening is the verbatim player-facing quote in 00 §5.1.
+export const gateOpening = [
+  ...gateOpeningLeadV245,
+  ...gateOpeningTail,
+].join("\n\n");
+
+const gateOpeningV24 = [
+  ...gateOpeningLeadLegacy,
+  ...gateOpeningTail,
 ].join("\n\n");
 
 const gateOpeningV22 = [
-  ...gateOpeningLead,
+  ...gateOpeningLeadLegacy,
   "门洞里支着一张桌子。当差的问了姓名、来处，挥手放过一人。下一人脸上烧得通红，被叫到桌旁等着。前头的高个子踮脚看了看：「近来进城怎么查得这样严？」矮个子凑到他跟前，回话时声音压得很低，隔着风，你听不清。",
   "你就在他俩身后，你要不要偷听？",
 ].join("\n\n");
 
 export function isGateOpening(text: string): boolean {
-  if (text === gateOpening || text === gateOpeningV22) return true;
+  if (text === gateOpening || text === gateOpeningV24 || text === gateOpeningV22) return true;
   // v19.0 and v20.0 saved the engine's rendition of the six opening beats.
   return text.startsWith("顺治六年二月初十，傍晚。你叫方知宥，今年二十五岁，头一回来北京。城南永定门外，你随着队伍往前挪了一步。\n\n") &&
     text.endsWith("你前头还有几个人，尚未轮到你。你想怎么做？");

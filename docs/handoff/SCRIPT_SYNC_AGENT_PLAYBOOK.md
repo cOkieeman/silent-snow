@@ -1,6 +1,6 @@
-# 《哀鸿 · 雪落无声》常驻 Agent 剧本巡检与自动适配规范
+# 《哀鸿 · 雪落无声》剧本归档、对比与引擎适配规范
 
-> 本文件供定期巡检 Agent / Codex 子 Agent 执行「编剧 `script` 分支 / PR → 审核合入 `script` → 日期+版本分支适配 → 向 `main` 提交 PR」全流程使用。
+> **维护模式变更（自 v24.5 起）**：不再要求编剧维护 `script` 分支或使用交稿台。编剧只负责交付本地 `.zip` 与改动清单 `.md`，由开发侧统一通过 `scripts/sync-from-script.mjs`（`validate` / `apply --source zip:... --changelog ...` / `diff --from ... --to ...`）完成只读归档、补丁保存、版本对比与引擎迁移。版本总账与历史补丁见 `docs/story-releases/INDEX.md`。下文保留的 `script` 分支说明仅作历史参考。
 
 ---
 

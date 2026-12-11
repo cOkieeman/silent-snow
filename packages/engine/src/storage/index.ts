@@ -10,6 +10,7 @@ import { migration007 } from "../../migrations/007-story-v22-8";
 import { migration008 } from "../../migrations/008-story-v23-3";
 import { migration009 } from "../../migrations/009-story-v23-4";
 import { migration010 } from "../../migrations/010-story-v24-1";
+import { migration011 } from "../../migrations/011-story-v24-5";
 import { legacyStoryReleases, sourceInventory, storyVersion } from "../retrieval/manifest";
 import { parseArchive, type ArchiveData } from "./archive";
 import { identifier, object, remapCampaign, type RecordValue } from "./records";
@@ -19,7 +20,7 @@ import { updateOperationDisplays } from "./legacy-display.js";
 export { StoryTransaction } from "./transaction";
 export type { ArchiveData, StorageTable };
 
-const latestMigration = 10;
+const latestMigration = 11;
 const pendingMigrations = new WeakMap<SqliteDriver, Promise<void>>();
 
 async function verifyLegacyRelease(db: SqliteTx, version: keyof typeof legacyStoryReleases): Promise<void> {
@@ -120,8 +121,15 @@ export class SqliteRepository {
         if (versions.length < 10) {
           await verifyLegacyRelease(db, "v23.4");
           for (const sql of migration010) await db.exec(sql);
-          await db.run("INSERT INTO xl_story_releases(story_version,content_hash) VALUES (?,?)", [storyVersion, contentHash]);
+          await db.run("INSERT INTO xl_story_releases(story_version,content_hash) VALUES (?,?)",
+            ["v24.1", legacyStoryReleases["v24.1"]]);
           await db.run("INSERT INTO xl_migrations(version) VALUES (10)");
+        }
+        if (versions.length < 11) {
+          await verifyLegacyRelease(db, "v24.1");
+          for (const sql of migration011) await db.exec(sql);
+          await db.run("INSERT INTO xl_story_releases(story_version,content_hash) VALUES (?,?)", [storyVersion, contentHash]);
+          await db.run("INSERT INTO xl_migrations(version) VALUES (11)");
           if ((await db.query("PRAGMA foreign_key_check")).length) throw new Error("Foreign key check failed after migration");
         }
         if (await new StoryTransaction(db).contentHash() !== contentHash) throw new Error("Story content version mismatch");

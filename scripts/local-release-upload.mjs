@@ -291,6 +291,7 @@ function main() {
       `- 故事基线：\`${storyVersion}\``,
       `- 打包模式：${modeNote}`,
       `- 包含文件：${artifacts.map((a) => `\`${path.basename(a.path)}\``).join("、")}`,
+      `- 图文使用教程：[docs/使用教程.md](https://github.com/${repoInfo.slug}/blob/main/docs/%E4%BD%BF%E7%94%A8%E6%95%99%E7%A8%8B.md) · [剧本版本档案](https://github.com/${repoInfo.slug}/blob/main/docs/story-releases/INDEX.md)`,
     ].join("\n");
     uploadRelease(
       opts.repoRoot,

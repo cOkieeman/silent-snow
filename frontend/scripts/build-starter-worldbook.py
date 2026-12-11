@@ -1,11 +1,11 @@
 """
-Pre-splits high-value original novel scenes from read-only `哀鸿·雪落无声_v24.1/02_原作文本.md`
-(and merges clean hand-curated entries from `哀鸿·雪落无声_v24.1/04_原文世界书.json`)
+Pre-splits high-value original novel scenes from read-only `哀鸿·雪落无声_v24.5/02_原作文本.md`
+(and merges clean hand-curated entries from `哀鸿·雪落无声_v24.5/04_原文世界书.json`)
 into a starter Writer Worldbook (`frontend/public/default-worldbook.json`) with clean
 keywords & curated excerpts (~400-650 chars per entry) so writers don't have to manually
 dig through 4,023,395 characters.
 
-READ-ONLY on `哀鸿·雪落无声_v24.1/`. Never modifies original manuscripts.
+READ-ONLY on `哀鸿·雪落无声_v24.5/`. Never modifies original manuscripts.
 """
 from __future__ import annotations
 
@@ -16,8 +16,8 @@ from pathlib import Path
 
 FRONTEND_ROOT = Path(__file__).resolve().parent.parent
 REPO_ROOT = FRONTEND_ROOT.parent
-ORIGINAL_PATH = REPO_ROOT / "哀鸿·雪落无声_v24.1" / "02_原作文本.md"
-OFFICIAL_WORLDBOOK_PATH = REPO_ROOT / "哀鸿·雪落无声_v24.1" / "04_原文世界书.json"
+ORIGINAL_PATH = REPO_ROOT / "哀鸿·雪落无声_v24.5" / "02_原作文本.md"
+OFFICIAL_WORLDBOOK_PATH = REPO_ROOT / "哀鸿·雪落无声_v24.5" / "04_原文世界书.json"
 HAND_CURATED_IDS = ("wb_1645_final_farewell", "r2_07_exact_example")
 OUT_PATH = FRONTEND_ROOT / "public" / "default-worldbook.json"
 

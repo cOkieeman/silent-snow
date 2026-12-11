@@ -139,35 +139,33 @@ describe("R25 actual story dates and transitions", () => {
   });
 
   it("offers inspection only with the player actually in the ward and allows an actual return", () => {
-    const away = { ...at(2, 12, 6), location: "city_street" as const };
+    const away = { ...at(2, 11, 6), location: "city_street" as const };
     const inspection = { type: "calendar_milestone", milestone: "observation_inspected" } as const;
     expect(calendarDue(away).some(({ milestone }) => milestone === inspection.milestone)).toBe(false);
     expect(() => assertCurrentCalendarEvent(away, inspection)).toThrow("player to be present");
     const returned = reduceEvent(away, { type: "scene_moved", method: "travel", location: "observation_ward" });
-    expect(calendarDue(returned)).toContainEqual({ milestone: inspection.milestone, due: storyMoment(2, 12, 6) });
+    expect(calendarDue(returned)).toContainEqual({ milestone: inspection.milestone, due: storyMoment(2, 11, 6) });
     expect(() => assertCurrentCalendarEvent(returned, inspection)).not.toThrow();
   });
 
-  it("keeps both fever-only mornings, records the next day's actual finding, and closes the disposition on departure", () => {
+  it("keeps day-eleven fever-only morning, records day-twelve actual finding, and closes the disposition on departure", () => {
     const check = { type: "calendar_milestone", milestone: "observation_inspected", inspection_result: "fever_only" } as const;
     const fever = { ...at(2, 11, 7), location: "pox_temple_laundry" as const };
     let state: WorldState = fever;
-    for (const day of [11, 12]) {
-      if (day === 12) state = at(2, 12, 7, state);
-      expect(calendarDue(state)).toContainEqual({ milestone: check.milestone, due: storyMoment(2, day, 6) });
-      expect(() => assertCurrentCalendarEvent(state, { ...check, inspection_result: "rash" })).toThrow("without a rash");
-      assertCurrentCalendarEvent(state, check);
-      state = reduceEvent(state, check);
-      expect(calendarFor(state).inspection_result).toBe("fever_only");
-      expect(() => reduceEvent(state, check)).toThrow();
-      expect(shelterTransferWindowOpen(state)).toBe(false);
-      expect(calendarDue(state).some(({ milestone }) => milestone === check.milestone)).toBe(false);
-    }
-    const night = at(2, 12, 21, state);
+    expect(calendarDue(state)).toContainEqual({ milestone: check.milestone, due: storyMoment(2, 11, 6) });
+    expect(() => assertCurrentCalendarEvent(state, { ...check, inspection_result: "rash" })).toThrow("without a rash");
+    assertCurrentCalendarEvent(state, check);
+    state = reduceEvent(state, check);
+    expect(calendarFor(state).inspection_result).toBe("fever_only");
+    expect(() => reduceEvent(state, check)).toThrow();
+    expect(shelterTransferWindowOpen(state)).toBe(false);
+    expect(calendarDue(state).some(({ milestone }) => milestone === check.milestone)).toBe(false);
+    const night = at(2, 11, 21, state);
     expect(() => assertCurrentCalendarEvent(night, check)).toThrow("morning");
-    expect(nextCalendarDeadline(night)).toEqual({ milestone: check.milestone, due: storyMoment(2, 13, 6) });
-    const next = at(2, 13, 7, night);
+    expect(nextCalendarDeadline(night)).toEqual({ milestone: check.milestone, due: storyMoment(2, 12, 6) });
+    const next = at(2, 12, 7, night);
     expect(shelterTransferWindowOpen(next)).toBe(false);
+    expect(() => assertCurrentCalendarEvent(next, { type: "calendar_milestone", milestone: "observation_inspected" })).toThrow("actual");
     assertCurrentCalendarEvent(next, { ...check, inspection_result: "rash" });
     const found = reduceEvent(next, { ...check, inspection_result: "rash" });
     expect(shelterTransferWindowOpen(found)).toBe(true);

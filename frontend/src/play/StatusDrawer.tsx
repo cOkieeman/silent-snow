@@ -2,7 +2,7 @@ import * as Dialog from '@radix-ui/react-dialog';
 import { AnimatePresence, motion } from 'motion/react';
 import type { PlayerSnapshot, SpecialtyKey } from '../contracts/public';
 import { IconArchive, IconClose, IconSeal } from '../design/icons';
-import { backdropVariants, drawerRightVariants, useRestoreFocus } from '../design/motion';
+import { backdropVariants, dialogVariants, useRestoreFocus } from '../design/motion';
 import './play.css';
 
 interface StatusDrawerProps {
@@ -59,14 +59,7 @@ export function StatusDrawer({ open, snapshot, onClose, onOpenArchive }: StatusD
             >
               <motion.aside
                 className="status-drawer-panel"
-                style={{
-                  position: 'fixed',
-                  top: 0,
-                  right: 0,
-                  bottom: 0,
-                  zIndex: 'calc(var(--z-drawer, 60) + 1)'
-                }}
-                variants={drawerRightVariants}
+                variants={dialogVariants}
                 initial="hidden"
                 animate="visible"
                 exit="exit"
@@ -134,15 +127,6 @@ export function StatusDrawer({ open, snapshot, onClose, onOpenArchive }: StatusD
                         />
                       </div>
                     </div>
-                  </div>
-
-                  <div className="status-info-card">
-                    <span className="status-info-label">入京随身行囊</span>
-                    <ul className="status-items-list">
-                      <li>《狮驼国》上半部手稿（贴身棉袍夹层）</li>
-                      <li>手抄禁书《扬州十日记》（分开收妥）</li>
-                      <li>旧毡帽、秃笔、半块墨与暂住盘缠</li>
-                    </ul>
                   </div>
                 </div>
 

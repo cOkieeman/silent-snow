@@ -10,7 +10,7 @@ export function openingState(): WorldState {
     location: "yongding_gate", visibility: "offstage", identity_known: false, player_specialty: null,
     intro_pending: true, gate_queue: true, gate_tutorial_used: false,
     elapsed_minutes: 0, response_point: { type: "free_action" }, relationships: "none", facts: [],
-    knowledge: {}, reflection: [], inventory: ["《狮驼国》上半部手稿", "手抄禁书"], cg06_doorway: false,
+    knowledge: {}, reflection: [], inventory: [], cg06_doorway: false,
   };
 }
 
