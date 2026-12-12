@@ -37,8 +37,8 @@ it("marks only the end of a retained exchange on a new day or changed contact", 
   const { writer, extractor } = await buildStoryContext(index, ctx);
   const data = JSON.parse(writer.user);
   expect(data.近期经过.map((b: {轮末?: string}) => b.轮末)).toEqual([
-    "前日二月十二 10:00·当面", undefined, "前日二月十二 11:00·不同场",
-    "昨日二月十三 10:00·不同场", undefined, "今日二月十四 10:00·当面",
+    "前日二月十二 巳正(10:00)·当面", undefined, "前日二月十二 午初(11:00)·不同场",
+    "昨日二月十三 巳正(10:00)·不同场", undefined, "今日二月十四 巳正(10:00)·当面",
   ]);
   expect(writer.user).not.toMatch(/旧文3|history_moments|candidate_id/);
   expect(data.这一幕的注意处.join("")).toContain("同去仍当面");
@@ -85,6 +85,27 @@ it("computes nearby double-hour boundaries from the story clock, including midni
   expect(nearbyTimes({ ...storyMoment(2, 14), minute_of_day: 575 })).toContain("午初11:00再过85分");
   expect(nearbyTimes(storyMoment(2, 14, 12))).toContain("午正12:00此刻");
   expect(nearbyTimes(storyMoment(2, 14, 23.5))).toContain("次日子正0:00再过30分");
+  expect(nearbyTimes({ ...storyMoment(2, 14), minute_of_day: 505 })).toContain("午初11:00再过155分(一个时辰两刻余)");
+});
+
+it("supplies an exact authorized waiting endpoint without making the wait happen", async () => {
+  const ctx = context();
+  ctx.state.intro_pending = false;
+  ctx.state.response_point = { type: "free_action" };
+  ctx.state.calendar!.clock = { ...storyMoment(3, 29), minute_of_day: 23 * 60 + 57 };
+  ctx.command = { ...ctx.command, command_type: "fast_forward", payload: { minutes: 363, until: "次日卯正" } };
+  const before = structuredClone(ctx);
+  const data = JSON.parse((await buildStoryContext(index, ctx)).writer.user);
+  expect(data.当前场景).toMatchObject({ 时日: "顺治六年三月廿九", 时辰: "子初三刻", 时刻: "23:57" });
+  expect(data.最晚等到).toBe("顺治六年四月初一 卯正");
+  expect(data.获准等候上限分钟).toBe(363);
+  expect(ctx).toEqual(before);
+  ctx.command = { ...ctx.command, command_type: "ooc_question", payload: { text: "这会儿什么时辰？" } };
+  const ooc = JSON.parse((await buildStoryContext(index, ctx)).writer.user);
+  expect(ooc.当前场景.时辰).toBe("子初三刻");
+  expect(ooc.最晚等到).toBeUndefined();
+  expect(ooc.主持记录).toBeUndefined();
+  expect(ctx.state).toEqual(before.state);
 });
 
 it("surfaces verbatim short dialogue only with confirmed speaker and shared evidence, including a re-read", async () => {
@@ -154,17 +175,18 @@ it("retrieves earlier shared evidence alongside a later handoff without retellin
   const { writer, extractor } = await buildStoryContext(index, ctx);
   const data = JSON.parse(writer.user);
   expect(data.主持记录摘记.经过).toEqual([
-    "二月十四 10:00 两人共有见闻 " + seen, "二月十四 10:30 两人共有见闻 " + received,
-    "二月十四 10:30 知宥收付 交出或耗用「纸船」",
+    "二月十四 巳正(10:00) 两人共有见闻 " + seen, "二月十四 巳正二刻(10:30) 两人共有见闻 " + received,
+    "二月十四 巳正二刻(10:30) 知宥收付 交出或耗用「纸船」",
   ]);
   expect(data.主持记录.notes).toEqual([mistaken]);
   expect(JSON.stringify(extractor)).not.toMatch(/主持记录摘记|鹭鸶|进展记法/u);
   expect(ctx).toEqual(before);
   const off = JSON.parse((await buildStoryContext(index, ctx, new Set(), false)).writer.user);
-  const { 主持记录摘记, 进展记法, ...base } = data;
+  const { 主持记录摘记, ...base } = data;
   expect(base).toEqual(off);
-  expect(off.当前场景.时刻换算).toContain("半个时辰60分钟");
-  expect(off.见闻核对).toContain("故意装忘");
+  expect(off.当前场景.时刻换算).toContain("午正12:00再过120分(一个时辰)");
+  expect(off.当前场景.时辰).toBe("巳正");
+  expect(writer.user).not.toMatch(/故意装忘|旧债|进展记法|玩笑不立约|照人物原意演/);
 });
 
 it("does not assign another witness, an unshared thought, or an abandoned turn to the pair", async () => {
@@ -178,7 +200,7 @@ it("does not assign another witness, an unshared thought, or an abandoned turn t
   ctx.state.knowledge = { pianpian: [shared] };
   expect(progressExcerpts(ctx)).toEqual([]);
   ctx.state.shared_knowledge = [shared];
-  expect(progressExcerpts(ctx)).toEqual(["二月十四 10:00 两人共有见闻 " + shared]);
+  expect(progressExcerpts(ctx)).toEqual(["二月十四 巳正(10:00) 两人共有见闻 " + shared]);
   ctx.state.identity_known = false;
   expect(progressExcerpts(ctx)).toEqual([]);
   ctx.state.identity_known = true;
@@ -201,11 +223,23 @@ it("never interprets a player's hypothetical, resurfacing only whole, attributab
   record(ctx, { notes: ["早先另有隐情"] });
   record(ctx, { notes: [note, long] });
   ctx.command = { ...ctx.command, command_type: "player_action", payload: { text: "我笑说要是早先另有隐情，明天便送你天上的月亮。" } };
-  expect(progressExcerpts(ctx)).toEqual(["二月十四 10:30 主持私记 " + note]);
+  expect(progressExcerpts(ctx)).toEqual(["二月十四 巳正二刻(10:30) 主持私记 " + note]);
   record(ctx, {});
   expect(progressExcerpts(ctx)).toEqual([]);
   const unknown = await buildStoryContext(index, { ...ctx, history_moments: undefined });
   expect(JSON.parse(unknown.writer.user).主持记录摘记).toBeUndefined();
+});
+
+it("keeps even older lines ahead of an optional recap under pressure", async () => {
+  const ctx = context();
+  for (let i = 0; i < 22; i++) record(ctx, {});
+  ctx.state.host = { notes: ["掌柜还在保管纸鸢"], maps: [] };
+  record(ctx, { notes: ctx.state.host.notes });
+  const { writer, writerPrompt } = await buildStoryContext(index, ctx);
+  expect(JSON.parse(writer.user).主持记录摘记).toBeDefined();
+  const retry = writerPrompt(["甲".repeat(180000 - writer.system.length - writer.user.length)]);
+  expect(JSON.parse(retry.writer.user).主持记录摘记).toBeUndefined();
+  expect(JSON.parse(retry.writer.user).近期经过).toHaveLength(23);
 });
 
 it("drops the entire progress reminder before displacing a recent exchange on retry", async () => {

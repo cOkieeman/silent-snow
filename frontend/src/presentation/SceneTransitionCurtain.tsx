@@ -1,6 +1,7 @@
 import { AnimatePresence, motion } from 'motion/react';
 import { useEffect, useRef, useState } from 'react';
 import type { SceneMeta } from '../contracts/public';
+import { sceneTimeLabel } from '../play/storyTime';
 import { audioEngine } from './audioEngine';
 import './presentation.css';
 
@@ -82,11 +83,11 @@ export function SceneTransitionCurtain({
 
     const era = dateChanged
       ? '顺治六年 · 早春北京'
-      : [curDate, scene.time_of_day].filter(Boolean).join(' · ') || '顺治六年 · 早春';
+      : [curDate, sceneTimeLabel(scene)].filter(Boolean).join(' · ') || '顺治六年 · 早春';
     const dayHeading = curDate || '次日';
     const place = curLoc || '京师';
     const mood = dateChanged
-      ? [place, scene.time_of_day].filter(Boolean).join(' · ')
+      ? [place, sceneTimeLabel(scene)].filter(Boolean).join(' · ')
       : deriveSceneMoodLine(place, scene.time_of_day);
 
     audioEngine.playUiSfx('scene');

@@ -2,7 +2,8 @@ import type { HostRuling, NarrativeProposal, StoryContext } from "@xueluo/contra
 import { HostRulingSchema, PublicNpcRoleSchema } from "@xueluo/contracts/internal";
 import type { PromptSegment, PromptSegmentKind } from "../runtime/development-checkpoints.js";
 import { z } from "zod";
-import { getStoryMoment, hasRecognizedPianpian } from "../domain/calendar.js";
+import { hasRecognizedPianpian } from "../domain/calendar.js";
+import { addStoryMinutes, describeStoryMoment, describeTraditionalMoment, getStoryMoment, traditionalTime } from "../domain/story-clock.js";
 import { fastForwardBudget, maxPlayerActionMinutes } from "../domain/fast-forward.js";
 import { narratedMinutes } from "../domain/fast-forward-boundary.js";
 import { isGateOpening } from "../retrieval/index.js";
@@ -70,24 +71,20 @@ const relationship = {
   completed: "已经按本局事实实施",
 };
 
-function sceneGuidance(ctx: StoryContext, omitHints = false, useRefs = false): string[] {
+function sceneGuidance(ctx: StoryContext, omitHints = false): string[] {
   const { command, state } = ctx;
   const guidance: string[] = [];
   if (!omitHints && state.visibility === "face_to_face") {
-    guidance.push("换地点或只换地名时也请填轮末 visibility。同去仍当面填 face_to_face，话别后独行填 offstage。");
+    guidance.push("换场时记轮末 visibility，同去仍当面填 face_to_face，已分别填 offstage。");
   }
   if (!omitHints && state.inventory.length) {
-    guidance.push(useRefs
-      ? "逐件对照交接前后谁拿着。只展示不交出，交给对方收起则离手。用料后 items_received 分列成品和余下部分。"
-      : "实际用料时，哪怕只用了一件中的一部分，items_given 写消耗前整条原名，items_received 分列成品和余下部分。只发生意向则不动。");
+    guidance.push("用料时 items_given 记原来整份，items_received 分列成品和余下部分。");
   }
   if (command.command_type === "player_action") {
     if (!omitHints && state.location === "yongding_gate" && state.gate_queue && !state.gate_tutorial_used && !ctx.decision && !ctx.fate) {
       guidance.push("若按原稿进入偷听教学，此轮须交付 ruling.decision（kind 为 gate_eavesdropping，difficulty_dc 为 10，specialty_key 为 cunning）。正文只写到将要听清的那一刻。选本事、讲解规则和选择掷骰方式由界面展示，不在正文中列选项、问玩家掷骰或提前揭晓结果。只看守卫、不想偷听或离队等其他行动照常裁定。");
     }
-    guidance.push("依实际行动及其后果记录时间与地点，勿替玩家决定下一步。时间从当前时刻起算，别擅自跳过一段等候或睡眠。");
-    guidance.push("按本轮原话区分可直接做、条件成立才做与明确不做。原计划受阻，未获授权的替代动作交还玩家，即便只挪几步也一样。");
-    if (!omitHints) guidance.push("若只获授权赶路，沿途际遇照常演，抵达后把下一步留给玩家，不顺手替他消费。");
+    guidance.push("按玩家本轮授权记录实际经过，条件未满足的行动不结算，勿替玩家决定下一步。");
     if (state.response_point.type === "npc_question_pending") {
       guidance.push("玩家可选择先不回答上一轮的问题。依此刻实际行动接续，不替他作答。");
     }
@@ -154,7 +151,11 @@ export function buildWriterPrompt(ctx: StoryContext, material: WriterPromptMater
     for (const { ref, text, truncated } of lore) segment(ref, "lore_excerpt", ref, "user", text, truncated);
   };
   const loreFields = lore.length ? { 原著考据摘录: lore.map(({ ref, text }) => ({ 篇目: ref, 摘录: text })) } : {};
-  const scene = { 时日: state.scene.lunar_date, 时段: state.scene.time_of_day, 地点: state.scene.location_label, 视野: visibility[state.visibility] };
+  const now = getStoryMoment(state);
+  const { minute_of_day } = now;
+  const { lunar_date, time_of_day } = describeStoryMoment(now);
+  const scene = { 时日: lunar_date, 时段: time_of_day, 时辰: traditionalTime(minute_of_day),
+    地点: state.scene.location_label, 视野: visibility[state.visibility] };
   const playerFacts = recentNotes(state.facts, 4800);
   if (command.command_type === "ooc_question") {
     const asksHiddenIllustrations = /(?:插图|配图|CG).{0,12}(?:触发|条件)|(?:触发|解锁).{0,12}(?:插图|配图|CG)/iu.test(command.payload.text);
@@ -196,8 +197,7 @@ export function buildWriterPrompt(ctx: StoryContext, material: WriterPromptMater
       .filter(([npc]) => npc !== "pianpian" && npc !== "guard")
       .flatMap(([npc, entries]) => entries.map(entry => npc + "：" + entry)), 2400),
   };
-  const now = getStoryMoment(state);
-  const { minute_of_day } = now;
+  const waitBudget = command.command_type === "fast_forward" ? fastForwardBudget(state, command.payload.minutes) : 0;
   const { clock: _clock, ...calendar } = state.calendar ?? {};
   const facts = {
     已成立关系: relationship[state.relationships],
@@ -217,18 +217,15 @@ export function buildWriterPrompt(ctx: StoryContext, material: WriterPromptMater
   // the mixed narration. A later remark need not be an accurate recollection.
   const current = {
     当前场景: { ...scene, 地点锚点: state.location, 当前已辨身份: state.identity_known, 时刻: `${Math.floor(minute_of_day / 60)}:${String(minute_of_day % 60).padStart(2, "0")}`,
-      ...(!material.omitContinuityHints && { 时刻换算: nearbyTimes(now) + "。均从本轮起点算。抵达时刻先加上路程耗时，再从约定时刻减去抵达时刻。一个时辰120分钟，半个时辰60分钟。拿不准可只写早晚。" }) },
+      ...(!material.omitContinuityHints && { 时刻换算: nearbyTimes(now) }) },
     幕后人物记忆: {
       用途: "按人分开。前情纪要仅与当事人共享。不可照念或泄露知宥未知的事。",
       ...memory,
     },
-    ...(!material.omitContinuityHints && {
-      见闻核对: "轮末只标当时的时日与接触。知宥独处时的事，旁人未获知前可以猜，不能照引。已当面展示、读过或归还的可以重提、打趣或故意装忘。人物的误会和说辞不抹去亲历。",
-    }),
     ...(material.illustrations ? { 插图候选: material.illustrations.map(({ kind, view }) => ({ kind, view })) } : {}),
     ...(state.response_point.type === "npc_question_pending" ? { 尚待答复的问题: state.response_point.question } : {}),
-    ...(command.command_type === "fast_forward" ? { 获准等候上限分钟: fastForwardBudget(state, command.payload.minutes),
-      快进出稿格式: '结构示例 {"blocks":[{"kind":"narration","text":"一盏茶工夫，门环响了。"}],"ruling":{"minutes":10}}。示例不属于本局，时长按实际填写。',
+    ...(command.command_type === "fast_forward" ? { 获准等候上限分钟: waitBudget,
+      最晚等到: describeTraditionalMoment(addStoryMinutes(now, waitBudget)),
       ...(command.payload.until ? { 玩家等候目标: command.payload.until } : {}) } : {}),
     ...(command.command_type === "player_action" ? { 行动耗时数值上限分钟: maxPlayerActionMinutes } : {}),
     ...(command.command_type === "continue_narration" ? { 时间约束: "只接已有话头，不替知宥等候、行动或者作答。" } : {}),
@@ -239,18 +236,17 @@ export function buildWriterPrompt(ctx: StoryContext, material: WriterPromptMater
         ...(ctx.banquet_check ? { 旧档检定标记: ctx.banquet_check } : {}) },
     } : {}),
     ...(ctx.fate ? { 已定命运骰: ctx.fate.survived ? "生还" : "未能生还" } : {}),
-    这一幕的注意处: sceneGuidance(ctx, material.omitContinuityHints, !!itemRefs),
+    这一幕的注意处: sceneGuidance(ctx, material.omitContinuityHints),
     本轮存档核对: continuityInstructions(!!itemRefs),
     ...(itemRefs ? { 本轮交出对照: Object.fromEntries(itemRefs) }
       : !material.omitContinuityHints && items.length && JSON.stringify(items).length <= 200
       ? { 本轮收付前的物件原名: items } : {}),
     ...(quotes.length ? { 她此前亲口说过的原话: quotes } : {}),
-    ...(material.progress && !material.omitContinuityHints ? {
-      ...(material.progress.length ? { 主持记录摘记: {
-        用途: "从旧到新，时间为轮末。只核对有关的事，不照念、不催办。私记不算人物已知。后来的说法不能抹去已经发生的动作。亲眼看过、亲口读过或已经归还，后来索要再看、再听是新的心愿，不能凭空算作旧债。误会、装忘、说反话照人物原意演。",
+    ...(material.progress?.length && !material.omitContinuityHints ? {
+      主持记录摘记: {
+        用途: "按轮末时间先后排列。私记不算人物已知。",
         经过: material.progress,
-      } } : {}),
-      进展记法: "重要事项有变化时才在 notes 里用原称简记目前进展。分开记提议与应允、改口与履行、看过与代管。玩笑不立约，旧约不替玩家决定去留。若知宥实际收起物件，逐件与随身清单核对，缺的用 items_received 记回，代管也算。",
+      },
     } : {}),
     出稿前核对: turnFormat(ctx) + storyFormat,
     ...corrections,

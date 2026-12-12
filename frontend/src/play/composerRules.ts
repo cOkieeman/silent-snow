@@ -2,15 +2,9 @@ import type { KeyboardEvent } from 'react';
 import type { PlayerSnapshot, StoryBlock } from '../contracts/public';
 
 /**
- * Shared composer permission, gate-hint, fast-forward presets, and IME-safe submit guard
+ * Shared composer permission, gate-hint, and IME-safe submit guard
  * consumed identically by Desktop `PlayComposer` and Mobile `MobilePlayBar`.
  */
-
-export const FAST_FORWARD_OPTIONS = [
-  { minutes: 60, label: '半个时辰' },
-  { minutes: 240, label: '两个时辰' },
-  { minutes: 720, label: '至次日' }
-] as const;
 
 export interface ComposerGateState {
   isIntroBlocked: boolean;

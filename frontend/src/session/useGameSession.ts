@@ -981,7 +981,7 @@ export function useGameSession() {
       if (cleanUntil) {
         setPendingUserInput({
           mode: 'action',
-          text: `快进至：${cleanUntil}`,
+          text: `等到${cleanUntil}`,
           startedAt: Date.now()
         });
       }
@@ -991,13 +991,8 @@ export function useGameSession() {
         ...(cleanUntil ? { until: cleanUntil } : {})
       });
       if (ok) {
-        showToast(
-          cleanUntil
-            ? `正在快进至「${cleanUntil}」`
-            : minutes >= 720
-              ? '已快进至次日'
-              : `已推进 ${minutes >= 60 ? `${minutes / 60} 小时` : `${minutes} 分钟`}`
-        );
+        // Acceptance is not a settled time change. A scene can interrupt the wait.
+        showToast('正在等候…');
       } else if (cleanUntil) {
         setPendingUserInput(null);
       }

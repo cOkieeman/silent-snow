@@ -173,6 +173,15 @@ export class SqliteRepository {
       const outbox = await tx.eventsAfter(cid, 0);
       const exposures = await tx.exposures(cid);
       tables.operations = updateOperationDisplays(tables.operations, tables, exposures, outbox);
+      // The 0.3.0 archive stores strict scene objects. Leave derived clock fields
+      // out of exported receipts. Live snapshots reconstruct them from the saved clock.
+      for (const { value } of tables.operations) {
+        const result = object(object(value).result);
+        if (result.ok !== true) continue;
+        const scene = object(object(result.snapshot).scene_meta);
+        delete scene.traditional_time;
+        delete scene.minute_of_day;
+      }
       return {
         schema_version: 1, content_hash: await tx.contentHash(), campaign, tables, outbox, exposures,
       };

@@ -1,5 +1,5 @@
 // Run this file alone with SNOW_LONG_RUN=snow-memory-1212-a,
-// SNOW_BETA_REPLAY=31,40,42,48,49,54,57,58,60 and RUN_LIVE_LLM=offline (or 1).
+// SNOW_BETA_REPLAY=7,23,31,40,41,42,48,49,52,54,57,58,60 and RUN_LIVE_LLM=offline (or 1).
 // Only in offline mode: SNOW_BETA_REPLAY=all checks the 59 story actions.
 import { join } from "node:path";
 import { DatabaseSync, type SQLInputValue } from "node:sqlite";
@@ -152,7 +152,7 @@ it.runIf(!!run && !!picks && !continuation && (live || mode === "offline"))("rep
     const all = !live && picks === "all";
     const indices = all ? Array.from({ length: 60 }, (_, i) => i + 1).filter(i => i !== 25)
       : [...new Set(picks.split(",").map(Number))];
-    if (!all && indices.some(i => ![31, 40, 42, 48, 49, 54, 57, 58, 60].includes(i))) throw new Error("Invalid replay index");
+    if (!all && indices.some(i => ![7, 23, 31, 40, 41, 42, 48, 49, 52, 54, 57, 58, 60].includes(i))) throw new Error("Invalid replay index");
     const index = createStoryIndex(storySource);
     const db = new DatabaseSync(join(".local-data", run, "story.sqlite"), { readOnly: true });
     const deny = async (): Promise<never> => { throw new Error("Read-only replay"); };
@@ -180,7 +180,8 @@ it.runIf(!!run && !!picks && !continuation && (live || mode === "offline"))("rep
           if (!key) {
             const user = JSON.parse(writer.user);
             const phaseOne = await buildStoryContext(index, ctx, new Set(), false);
-            if (stats.betaChars > 180000 || user.本轮输入 !== ("text" in ctx.command.payload && ctx.command.payload.text) ||
+            if (stats.betaChars > 180000 || stats.betaOmitted > phaseOne.trace.history_omitted ||
+                user.本轮输入 !== ("text" in ctx.command.payload && ctx.command.payload.text) ||
                 writer.user.includes("白鹤桥") || JSON.parse(phaseOne.writer.user).主持记录摘记 ||
                 JSON.stringify(user.主持记录摘记 ?? {}).length > 700) throw new Error("Budget, action or OOC boundary mismatch");
             console.log(JSON.stringify({ ...stats, firstOmitted: phaseOne.trace.history_omitted,

@@ -6,19 +6,16 @@ import { maxPlayerActionMinutes } from "../domain/fast-forward.js";
 const ledger = '{"items_given":[],"items_received":[],"facts":[],"memories":[],"notes":[]}';
 export const continuityInstructions = (useRefs = false) => [
   '写完 blocks 后先填 ruling 的五个数组 ' + ledger + '，无变化的填 []，再加 minutes、response_point 等字段。停下等掷骰时例外，只填 decision。',
-  '核对知宥实际保管的物件。' + (useRefs
-    ? '已交出、归还或耗用的在册物件，items_given 只抄「本轮交出对照」的左侧短名，含编号和物名。右侧原名用来辨别同名物件。短名只填在这一栏。'
-    : '离手、耗用的原名放 items_given，') +
-    '到手放 items_received。暂替人收起也算到手，已在随身清单的不重收。看过、打算交付不算交接。不同用途分条记。用掉组合中的一部分，交出整条' +
-    (useRefs ? '短名' : '原名') + '，再收回余物和成品。寄取、归还、前史持物也算，凭物单列。只有这两栏增减物品，日常用具不必逐件登记。',
-  'facts 记知宥得知的事实。memories 只记各人实际获悉的事（知宥也知道用 shared:true）。notes 用字符串数组简记物件和凭物由谁保管、是否已结清等后续所需进展，不照抄正文或 facts。',
-  '约定和改约要有对方明确应允或按提议回应的依据。仅凭沉默、反问或没有回敲，不能认定应允。逐栏核对 facts、memories 和 notes，提议未定时连私记也只记谁提出、对方实际反应和未确认之处，追问时仍按此接续。确已说定才记双方约定的时间、地点、记号和保留条件，实际听到的人各记一条，履行或取消另记。',
+  'items_given 记知宥交出、归还或耗用的物件，' + (useRefs
+    ? '只在这一栏使用「本轮交出对照」的左侧短名（编号和物名），按右侧原名辨别同名物件。'
+    : '沿用随身清单的完整原名。') +
+    'items_received 记新到手的物件，含代管。仅展示不转手。只有这两栏增减物品。',
+  'facts 记知宥得知的事实。memories 分人记实际见闻（知宥也知道用 shared:true）。notes 简记保管、履行等进展。未定的提议与已达成的约定分开记，约定只记实际说定的时地、记号和条件。',
 ].join("\n");
 
 // This is a wire contract, not a second copy of the manuscript's story rules.
 export const hostProtocol = [
   '你是本轮唯一主持。依原稿、本局已成立的事实与玩家授权，自行裁定行动、难度、后果、人物反应、日程、演出和结局。正文和裁定同时给出，二者一致。未经证实的玩家自述不是事实。涉及危险行为只写虚构结果，不提供现实操作细节。',
-  '玩家只在原地观察时，写从原处能察觉的变化。旁人可以走近，不能代知宥走去搭话或归队，即使场景名称未变。玩家所设的条件未满足，就不执行相应动作，也不记成已做过。',
   '正戏返回 {"blocks":[{"kind":"narration","text":"眼前所见"}],"ruling":' + ledger + '}。ruling 是私有增量，按本轮存档核对逐栏填写，另加本轮需要的其他字段，不复述存档。字段名、主持资料和推理不进入正文。',
   '时间推进填 minutes（实际经过的整数分钟，0 至 ' + maxPlayerActionMinutes + '，勿超本轮授权）。地点改变填 location_label（公开地名，自由命名），无合适背景可只填它。location 只能选：' + LocationSchema.options.join("、") + '。gate_queue 是是否仍在原队列。',
   'visibility 记结尾与翩翩的接触（face_to_face 当面、behind_wall 隔墙已辨、unknown_voice 未辨声源、offstage 不同场）。identified 只在当面或隔墙已辨时填写，首次认出写 true。离场只写 offstage，历史相认自动保留。同轮新接触又分别时，另用 earlier_contact 记分别前的 visibility 和 identified，其余情况省略 earlier_contact。relationship 用 none/offered/considering/agreed/permitted/completed，仅记录实际援助关系。',
@@ -45,6 +42,7 @@ export const extractionInstructions = [
   '用 {"ruling":' + ledger + '} 记录变化。minutes 为实际经过的分钟数；有 waited_minutes 时与其一致。location_label 为实际抵达的公开地名，location 可选背景锚点：' + LocationSchema.options.join("、") + '。',
   'visibility 只指与翩翩的接触，用 face_to_face、behind_wall、unknown_voice 或 offstage；identified 表示已辨认。facts 只记知宥知道的事实字符串数组。回应点 response_point.type 用 free_action、continue_allowed 或 npc_question_pending（另填 question）。',
   continuityInstructions(),
+  '拆用整份物料时，items_given 记原来整份，items_received 分列成品和余下部分。',
   '正文停在明确提出的判定前时可转录 decision 的 kind、action_summary、difficulty_dc、specialty_key、success_stakes、failure_stakes。已有结果不再提议。演出 presentation 仅选与眼前所见吻合的 illustration_options，或当面已辨人物的表情。上述字段均置于 ruling 内。',
   suggestions,
 ].join("\n");

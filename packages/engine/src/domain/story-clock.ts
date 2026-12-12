@@ -2,6 +2,24 @@ import { STORY_MONTH_LENGTHS, StoryDateSchema, StoryMomentSchema } from "@xueluo
 import type { StoryDate, StoryMoment, WorldState } from "@xueluo/contracts/internal";
 
 const minutesPerDay = 1440;
+const hourBranches = "子丑寅卯辰巳午未申酉戌亥";
+const quarters = ["", "一刻", "二刻", "三刻"] as const;
+
+// Display the quarter already reached. 子初 (23:00) and 子正 (00:00)
+// straddle midnight, but only addStoryMinutes can advance the calendar.
+export function traditionalTime(minuteOfDay: number): string {
+  if (!Number.isInteger(minuteOfDay) || minuteOfDay < 0 || minuteOfDay >= minutesPerDay) {
+    throw new RangeError("Invalid story minute");
+  }
+  const hour = Math.floor(minuteOfDay / 60);
+  const branch = hourBranches[Math.floor((hour + 1) / 2) % 12]!;
+  return branch + (hour % 2 ? "初" : "正") + quarters[Math.floor(minuteOfDay % 60 / 15)]!;
+}
+
+export function describeTraditionalMoment(moment: StoryMoment): string {
+  return describeStoryMoment(moment).lunar_date + " " + traditionalTime(moment.minute_of_day);
+}
+
 const months = ["正", "二", "三", "四", "五", "六", "七", "八", "九", "十", "十一", "十二"];
 const digits = ["", "一", "二", "三", "四", "五", "六", "七", "八", "九", "十"];
 const days = Array.from({ length: 30 }, (_, index) => {
@@ -18,10 +36,15 @@ const startMinutes: Record<string, number> = {
   黄昏: 1080, 傍晚: 1080, 日落: 1080, 晚上: 1200, 夜: 1200, 夜里: 1200, 夜间: 1200, 深夜: 1320,
 };
 
+// The workbench accepts only unambiguous quarter marks, using the same labels as play.
+const traditionalMinutes = new Map(Array.from({ length: 96 }, (_, index) =>
+  [traditionalTime(index * 15), index * 15] as const));
+
 export function storyMinuteForLabel(label: string): number | undefined {
   if (Object.hasOwn(startMinutes, label)) return startMinutes[label];
   const time = /^([01]?\d|2[0-3]):([0-5]\d)$/u.exec(label);
   if (time) return Number(time[1]) * 60 + Number(time[2]);
+  return traditionalMinutes.get(label);
 }
 
 export const storyDate = (month: number, day: number): StoryDate => StoryDateSchema.parse({ year: 1649, month, day });

@@ -156,7 +156,12 @@ export const PlayerMapAssetIdSchema = z.enum(["map_mansion_courtyard", "map_mans
 export type PlayerMapAssetId = z.infer<typeof PlayerMapAssetIdSchema>;
 export const PlayerSnapshotSchema = z.strictObject({
   ...CampaignSummarySchema.omit({ updated_at: true }).shape, branch_id: id, state_version: revision, turn_id: id.nullable(),
-  turn_phase: TurnPhaseSchema.nullable(), response_point: ResponsePointSchema, scene_meta: SceneMetaSchema,
+  turn_phase: TurnPhaseSchema.nullable(), response_point: ResponsePointSchema,
+  // Only the current snapshot exposes the clock. Keep stored scenes and story blocks unchanged.
+  scene_meta: SceneMetaSchema.extend({
+    traditional_time: shortText.optional(),
+    minute_of_day: z.number().int().min(0).max(1439).optional(),
+  }),
   intro_pending: z.boolean(), specialty: SpecialtySchema.nullable(), pending_decision: PendingDecisionSchema.nullable(),
   pending_fate: PendingFateSchema.optional(),
   suggested_actions: SuggestedActionsSchema.optional(),

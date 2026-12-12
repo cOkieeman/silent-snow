@@ -8,6 +8,7 @@ import {
 import { createFixedNarrator } from "../../packages/engine/src/narrative/index.js";
 import { openingState, reduceEvent } from "../../packages/engine/src/domain/reducer.js";
 import { createFixtureRuntime } from "../../packages/engine/src/runtime/testing.js";
+import { SqliteRepository } from "../../packages/engine/src/storage/index.js";
 import { memorySecrets, offlineHttp, storySource, submit, waitTurn } from "../support/game.js";
 import { createSqliteSandbox } from "../support/sqlite-sandbox.js";
 
@@ -55,6 +56,29 @@ it.each([
 });
 
 describe("R25 persisted calendar and reachable locations", () => {
+  it("projects a legacy midnight once and keeps derived clock fields out of the archive", async () => {
+    const db = await createSqliteSandbox();
+    try {
+      const sqlite = db.open();
+      const original = { ...openingState(), intro_pending: false, elapsed_minutes: 361 };
+      const game = await createFixtureRuntime({ sqlite, storySource, http: offlineHttp, secrets: memorySecrets(),
+        narrator: createFixedNarrator(() => proposal("檐外静了下来。", [{ type: "story_time_advanced", minutes: 14 }])) }, original);
+      const initial = await game.createCampaign({});
+      expect(initial.scene_meta).toMatchObject({ lunar_date: "顺治六年二月十一", traditional_time: "子正", minute_of_day: 1 });
+      const cmd = await submit(game, initial, { command_type: "player_action", payload: { text: "再听片刻。" } });
+      const id = initial.campaign_id;
+      await waitTurn(game, id, cmd.turn_id!, t => t.phase === "committed" || t.phase === "failed");
+      const after = await game.getPlayerState(id);
+      expect(after.scene_meta).toMatchObject({ lunar_date: "顺治六年二月十一", traditional_time: "子正一刻", minute_of_day: 15 });
+      const data = await new SqliteRepository(sqlite).exportData(id);
+      expect(data.tables.operations.length).toBeGreaterThan(0);
+      expect(JSON.stringify(data.tables.operations)).not.toMatch(/traditional_time|minute_of_day/);
+      const copy = await game.importSaveArchive(await game.exportSaveArchive(id));
+      if (!copy.ok) throw new Error(copy.error.code);
+      expect((await game.getPlayerState(copy.campaign_id)).scene_meta).toEqual(after.scene_meta);
+    } finally { await db.dispose(); }
+  });
+
   it("keeps both fever-only morning checks and the first visible rash after the second check in the same hall", async () => {
     const database = await createSqliteSandbox();
     try {
@@ -82,7 +106,8 @@ describe("R25 persisted calendar and reachable locations", () => {
         expect(turn).toMatchObject({ phase: "committed", error: null });
         current = await runtime.getPlayerState(current.campaign_id);
       }
-      expect(current.scene_meta).toEqual({ lunar_date: "顺治六年二月十二", time_of_day: "正午", location_label: "痘神庙后殿" });
+      expect(current.scene_meta).toEqual({ lunar_date: "顺治六年二月十二", time_of_day: "正午", location_label: "痘神庙后殿",
+        traditional_time: "午正", minute_of_day: 720 });
       const rows = await sqlite.query<{ payload: string }>("SELECT payload FROM xl_events WHERE campaign_id=? ORDER BY rowid", [current.campaign_id]);
       expect(rows.map(row => JSON.parse(row.payload).event.change).filter(change => change?.milestones?.includes(inspection.milestone)))
         .toEqual(Array(2).fill({ milestones: [inspection.milestone], inspection_result: "fever_only" }));
@@ -145,6 +170,7 @@ describe("R25 persisted calendar and reachable locations", () => {
       const inTown = await runtime.getPlayerState(cid);
       expect(inTown.scene_meta).toEqual({
         lunar_date: "顺治六年二月十一", time_of_day: "清晨", location_label: "城内街面",
+        traditional_time: "卯正", minute_of_day: 360,
       });
       expect(inTown.stage.background_asset_id).toBeNull();
 

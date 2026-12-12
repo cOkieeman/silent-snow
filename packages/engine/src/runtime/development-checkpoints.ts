@@ -282,7 +282,7 @@ function invalidSandbox(message: string): never {
 const sandboxMessages: Readonly<Record<string, string>> = {
   month: "农历月份须在二月至四月之间。",
   day: "这个农历日期不存在。顺治六年三月只有二十九日。",
-  time_of_day: "时段无法识别。请填写清晨、上午、午后、傍晚、夜，或 14:30 这样的时刻。",
+  time_of_day: "时段无法识别。可填写清晨、上午、午后等时段，或巳正二刻、14:30 这样的时刻。",
   location: "请选择工作台列表中的地点。",
   location_label: "请填写有效的地点名称。",
   title: "请填写有效的存档标题。",

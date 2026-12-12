@@ -67,6 +67,19 @@ async function session(inventory: string[] = []) {
   };
 }
 
+it("keeps the host's colloquial 昨儿 and 今儿 intact when the actual clock advances only four minutes", async () => {
+  const play = await session();
+  await play("就叫檐雨吧。", [says("好，就叫檐雨。")], { minutes: 4,
+    memories: [{ npc: "pianpian", fact: "商量好用檐雨作记号", shared: true }] });
+  const line = "昨儿才定的『檐雨』，今儿就改『苇灯』——方知宥，你这船怕是不好起名。";
+  const reply = await play("船底那两个字，也换成『苇灯』吧。", [says(line)], {});
+  expect(reply.prompt.当前场景).toMatchObject({ 时日: "顺治六年二月十四", 时辰: "午正一刻", 时刻: "12:28" });
+  expect(reply.prompt.主持记录摘记.经过).toEqual(["二月十四 午正一刻(12:28) 两人共有见闻 商量好用檐雨作记号"]);
+  expect(reply.snapshot.latest_blocks.at(-1)?.text).toBe(line);
+  expect(reply.snapshot.scene_meta).toMatchObject({ minute_of_day: 748, traditional_time: "午正一刻" });
+  expect(reply.state.elapsed_minutes).toBe(4);
+});
+
 it("keeps companions together across a new place label under the same backdrop", async () => {
   const play = await session();
   const { state, snapshot } = await play("我和翩翩一道去戏园东廊。", [
@@ -77,7 +90,7 @@ it("keeps companions together across a new place label under the same backdrop",
     visibility: "face_to_face", identity_known: true, elapsed_minutes: 3 });
   expect(snapshot.stage).toMatchObject({ visibility_mode: "face_to_face", character_asset_id: "char_pianpian_exp_07" });
   const continued = await play("我在廊下听戏。", [narrates("你靠着栏杆听了一会儿。")], { minutes: 1 });
-  expect(continued.prompt.近期经过.at(-1)).toMatchObject({ 内容: "这里倒听得真切。", 轮末: "今日二月十四 12:27·当面" });
+  expect(continued.prompt.近期经过.at(-1)).toMatchObject({ 内容: "这里倒听得真切。", 轮末: "今日二月十四 午正一刻(12:27)·当面" });
   expect(continued.prompt.这一幕的注意处.join("")).toContain("同去仍当面");
   expect(JSON.stringify(continued.snapshot)).not.toMatch(/轮末|见闻核对|history_moments/);
 });
@@ -93,7 +106,7 @@ it("keeps a farewell attributed to the speaker after the player leaves alone", a
   expect(snapshot.stage).toMatchObject({ visibility_mode: "offstage", character_asset_id: null });
   const continued = await play("我站在巷口。", [narrates("巷口有一口井。")], {});
   expect(continued.prompt.这一幕的注意处.join("")).not.toContain("同去仍当面");
-  expect(continued.prompt.近期经过.at(-1).轮末).toBe("今日二月十四 12:29·不同场");
+  expect(continued.prompt.近期经过.at(-1).轮末).toBe("今日二月十四 午正一刻(12:29)·不同场");
 });
 
 it("accepts a move without a final contact field without retrying or inferring company from dialogue", async () => {

@@ -96,6 +96,9 @@ export interface PublicSpeaker {
 export interface SceneMeta {
   lunar_date: string;
   time_of_day: string;
+  /** Live scene only. Older engines and historical blocks may have only the broad period. */
+  traditional_time?: string;
+  minute_of_day?: number;
   location_label: string;
 }
 

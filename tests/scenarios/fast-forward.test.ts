@@ -15,6 +15,28 @@ const narration = (text: string, events: WorldEvent[]): NarrativeProposal => ({
 });
 
 describe("R24 bounded fast forward", () => {
+  it.each([
+    { elapsed: 1320, end: "顺治六年二月十二", time: "卯正", minute: 360 },
+    { elapsed: 15, end: "顺治六年二月十一", time: "辰正一刻", minute: 495 },
+  ])("waits from 辰正 to the next dawn or an earlier interruption ($elapsed minutes)", async ({ elapsed, end, time, minute }) => {
+    const database = await createSqliteSandbox();
+    try {
+      const seed = advanceStoryClock(openingState(), 14 * 60);
+      const runtime = await createFixtureRuntime({ sqlite: database.open(), storySource,
+        http: offlineHttp, secrets: memorySecrets(), narrator: { async propose() {
+          return { ...narration(elapsed === 15 ? "有人在窗下轻轻唤你。" : "翌日天光照进窗来。", []),
+            ruling: { minutes: elapsed } };
+        } } }, { ...seed, gate_queue: false, intro_pending: false, response_point: { type: "free_action" } });
+      const start = await runtime.createCampaign({});
+      expect(start.scene_meta).toMatchObject({ traditional_time: "辰正", minute_of_day: 480 });
+      const reply = await submit(runtime, start, { command_type: "fast_forward", payload: { minutes: 1320, until: "次日卯正" } });
+      const turn = await waitTurn(runtime, start.campaign_id, reply.turn_id!, t => t.phase === "committed" || t.phase === "failed");
+      expect(turn.phase).toBe("committed");
+      const after = await runtime.getPlayerState(start.campaign_id);
+      expect(after.scene_meta).toMatchObject({ lunar_date: end, traditional_time: time, minute_of_day: minute });
+    } finally { await database.dispose(); }
+  });
+
   it.each(["bystanders", "indexed", "legacy"])("uses the production narrator with the full player-authorized limit (%s)", async mode => {
     const database = await createSqliteSandbox();
     try {

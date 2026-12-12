@@ -1,5 +1,5 @@
 import type { StoryContext, StoryMoment } from "@xueluo/contracts/internal";
-import { compareStoryDates, describeStoryMoment } from "../domain/story-clock.js";
+import { compareStoryDates, describeStoryMoment, traditionalTime } from "../domain/story-clock.js";
 
 const contact = {
   offstage: "不同场", face_to_face: "当面", behind_wall: "隔墙", unknown_voice: "未辨声源",
@@ -9,15 +9,29 @@ function clock(minute: number) {
   return Math.floor(minute / 60) + ":" + String(minute % 60).padStart(2, "0");
 }
 
+// Keep the exact minute alongside the quarter: two exchanges can be just minutes apart.
+export function recordedTime(minute: number) {
+  return traditionalTime(minute) + "(" + clock(minute) + ")";
+}
+
+// Only used for the four upcoming hour marks (at most 239 minutes away).
+function interval(minutes: number) {
+  if (!minutes) return "此刻";
+  const hours = ["", "半个时辰", "一个时辰", "一个半时辰"][Math.floor(minutes / 60)]!;
+  const quarters = ["", "一刻", "两刻", "三刻"][Math.floor(minutes % 60 / 15)]!;
+  const elapsed = hours + quarters;
+  return "再过" + minutes + "分" + (elapsed ? "(" + elapsed + (minutes % 15 ? "余" : "") + ")" : "");
+}
+
 // A ruler for the narrator, not a schedule. Do not infer that a date in a
 // conversation was agreed to, that someone will turn up, or that time passed.
 export function nearbyTimes(now: StoryMoment) {
   const hour = Math.ceil(now.minute_of_day / 60);
   return [hour, hour + 1, hour + 2, hour + 3].map(h => {
-    const branch = "子丑寅卯辰巳午未申酉戌亥"[Math.floor((h + 1) / 2) % 12];
     const day = h >= 24 ? "次日" : "";
     const delta = h * 60 - now.minute_of_day;
-    return day + branch + (h % 2 ? "初" : "正") + clock(h % 24 * 60) + (delta ? "再过" + delta + "分" : "此刻");
+    const minute = h % 24 * 60;
+    return day + traditionalTime(minute) + clock(minute) + interval(delta);
   }).join("，");
 }
 
@@ -37,7 +51,7 @@ export function historyMarkers(ctx: StoryContext) {
       const days = now && compareStoryDates(now.date, end.clock.date);
       const date = describeStoryMoment(end.clock).lunar_date.replace(/^顺治六年/u, "");
       const label = days === 0 ? "今日" : days === 1 ? "昨日" : days === 2 ? "前日" : "";
-      labels.set(end.candidate_id, label + date + " " + clock(end.clock.minute_of_day) + "·" + contact[end.visibility]);
+      labels.set(end.candidate_id, label + date + " " + recordedTime(end.clock.minute_of_day) + "·" + contact[end.visibility]);
     }
     previous = end;
   }

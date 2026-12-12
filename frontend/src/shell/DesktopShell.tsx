@@ -1,5 +1,6 @@
 import { AnimatePresence, motion } from 'motion/react';
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { sceneTimeLabel } from '../play/storyTime';
 import {
   IconChevronLeft,
   IconClose,
@@ -383,13 +384,13 @@ export function DesktopShell({ session }: DesktopShellProps) {
         {isPlayImmersive && snapshot ? (
           <div
             className="desktop-center-title tabular"
-            title={`${snapshot.scene.lunar_date} · ${snapshot.scene.location_label}`}
+            title={`${snapshot.scene.lunar_date} ${sceneTimeLabel(snapshot.scene)} · ${snapshot.scene.location_label}`}
           >
             <strong>雪落无声</strong>
             {(!prefs.stageVisibleDesktop || desktopGaze || isPromptDocked) && (
               <>
                 <span className="desktop-center-diamond" aria-hidden="true" />
-                <span>{snapshot.scene.lunar_date} · {snapshot.scene.location_label}</span>
+                <span>{snapshot.scene.lunar_date} {sceneTimeLabel(snapshot.scene)} · {snapshot.scene.location_label}</span>
               </>
             )}
           </div>
@@ -542,7 +543,7 @@ export function DesktopShell({ session }: DesktopShellProps) {
                 {!desktopGaze && !isPromptDocked && prefs.stageVisibleDesktop && (
                   <div className="reading-scene-caption">
                     <strong>{snapshot.scene.location_label}</strong>
-                    <span>{snapshot.scene.lunar_date}　{snapshot.scene.time_of_day}</span>
+                    <span>{snapshot.scene.lunar_date}　{sceneTimeLabel(snapshot.scene)}</span>
                   </div>
                 )}
               </div>
@@ -811,7 +812,7 @@ export function DesktopShell({ session }: DesktopShellProps) {
                                     {isCurrent && <span className="save-now-tag">当前</span>}
                                   </div>
                                   <div className="save-scroll-meta tabular">
-                                    {camp.scene.lunar_date} · {camp.scene.time_of_day} ·{' '}
+                                    {camp.scene.lunar_date} · {sceneTimeLabel(camp.scene)} ·{' '}
                                     {camp.scene.location_label}
                                   </div>
                                 </div>

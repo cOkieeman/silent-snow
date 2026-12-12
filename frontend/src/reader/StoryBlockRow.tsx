@@ -2,6 +2,7 @@ import { memo, useCallback, useEffect, useRef, useState } from 'react';
 import type { PendingDecision, StoryBlock } from '../contracts/public';
 import { IconCheck, IconCopy, IconHistoryBack, IconRefresh } from '../design/icons';
 import { CheckSlip } from './CheckSlip';
+import { sceneTimeLabel } from '../play/storyTime';
 
 function hydrateDecisionFromResultBlock(block: StoryBlock): PendingDecision | null {
   if (block.decision_snapshot) return block.decision_snapshot;
@@ -211,7 +212,7 @@ export const StoryBlockRow = memo(function StoryBlockRow({
             <span className="story-scene-break-title">{block.text}</span>
             {block.scene_meta && (
               <span className="story-scene-break-meta tabular">
-                {block.scene_meta.lunar_date} · {block.scene_meta.time_of_day} ·{' '}
+                {block.scene_meta.lunar_date} · {sceneTimeLabel(block.scene_meta)} ·{' '}
                 {block.scene_meta.location_label}
               </span>
             )}

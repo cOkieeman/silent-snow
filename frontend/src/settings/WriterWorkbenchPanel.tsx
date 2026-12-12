@@ -28,6 +28,7 @@ import {
   WRITER_VISIBILITIES
 } from '../platform/writerWorkbench';
 import { exportTextFile } from '../platform/fileExport';
+import { HOURS, QUARTERS } from '../play/storyTime';
 import {
   PermanentDocEditor,
   TailReminderEditor,
@@ -64,6 +65,7 @@ export function WriterWorkbenchPanel({ session }: WriterWorkbenchPanelProps) {
   const [sbMonth, setSbMonth] = useState(2);
   const [sbDay, setSbDay] = useState(12);
   const [sbTime, setSbTime] = useState('午后');
+  const [sbQuarter, setSbQuarter] = useState('');
   const [sbLocation, setSbLocation] = useState('pox_temple');
   const [sbVisibility, setSbVisibility] = useState<VisibilityMode>('face_to_face');
   const [sbIdentityKnown, setSbIdentityKnown] = useState(true);
@@ -163,7 +165,7 @@ export function WriterWorkbenchPanel({ session }: WriterWorkbenchPanelProps) {
       title: `测试 · ${sbMonth}月${sbDay}日 ${locObj.label}`,
       month: sbMonth,
       day: sbDay,
-      time_of_day: sbTime,
+      time_of_day: HOURS.includes(sbTime) ? sbTime + sbQuarter : sbTime,
       location: locObj.id,
       location_label: locObj.label,
       visibility: sbVisibility,
@@ -334,13 +336,27 @@ export function WriterWorkbenchPanel({ session }: WriterWorkbenchPanelProps) {
                   />
                 </label>
                 <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 12 }}>
-                  <span>时段</span>
-                  <select className="w-inline-select" value={sbTime} onChange={(e) => setSbTime(e.target.value)}>
-                    {WRITER_TIME_OPTIONS.map((t) => (
-                      <option key={t} value={t}>{t}</option>
-                    ))}
+                  <span>时段或时辰</span>
+                  <select className="w-inline-select" value={sbTime} onChange={(e) => {
+                    setSbTime(e.target.value);
+                    if (!HOURS.includes(e.target.value)) setSbQuarter('');
+                  }}>
+                    <optgroup label="时段">
+                      {WRITER_TIME_OPTIONS.map(t => <option key={t}>{t}</option>)}
+                    </optgroup>
+                    <optgroup label="时辰">
+                      {HOURS.map(t => <option key={t}>{t}</option>)}
+                    </optgroup>
                   </select>
                 </label>
+                {HOURS.includes(sbTime) && (
+                  <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 12 }}>
+                    <span>刻数</span>
+                    <select className="w-inline-select" value={sbQuarter} onChange={e => setSbQuarter(e.target.value)}>
+                      {QUARTERS.map(q => <option key={q} value={q}>{q || '整'}</option>)}
+                    </select>
+                  </label>
+                )}
                 <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 12 }}>
                   <span>地点</span>
                   <select className="w-inline-select" value={sbLocation} onChange={(e) => setSbLocation(e.target.value)}>

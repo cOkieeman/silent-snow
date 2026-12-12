@@ -1,6 +1,7 @@
 import * as Dialog from '@radix-ui/react-dialog';
 import { AnimatePresence, motion } from 'motion/react';
 import { useEffect, useRef, useState } from 'react';
+import { sceneTimeLabel } from '../play/storyTime';
 import {
   IconArchive,
   IconBookOpen,
@@ -200,7 +201,7 @@ export function MobileShell({ session }: MobileShellProps) {
               </span>
               <span className="mobile-scene-sub tabular">
                 {isPlay && snapshot
-                  ? `${snapshot.scene.lunar_date} · ${snapshot.scene.time_of_day}`
+                  ? `${snapshot.scene.lunar_date} · ${sceneTimeLabel(snapshot.scene)}`
                   : '哀鸿 · 雪落无声'}
               </span>
             </div>
@@ -339,7 +340,7 @@ export function MobileShell({ session }: MobileShellProps) {
               <div className="mobile-veil-head">
                 <div className="reading-scene-caption">
                   <strong>{snapshot.scene.location_label}</strong>
-                  <span>{snapshot.scene.lunar_date}　{snapshot.scene.time_of_day}</span>
+                  <span>{snapshot.scene.lunar_date}　{sceneTimeLabel(snapshot.scene)}</span>
                 </div>
                 <button
                   type="button"

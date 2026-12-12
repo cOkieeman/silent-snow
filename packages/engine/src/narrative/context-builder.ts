@@ -1,5 +1,5 @@
 import { StoryContextSchema, type StoryContext } from "@xueluo/contracts/internal";
-import { currentScene, getStoryMoment, isTempleRearHall } from "../domain/calendar.js";
+import { currentScene, describeStoryMoment, getStoryMoment, isTempleRearHall } from "../domain/calendar.js";
 import { fastForwardBudget, maxPlayerActionMinutes } from "../domain/fast-forward.js";
 import { illustrations } from "../domain/scene-illustrations.js";
 import { charactersPath, manualPath, supplementRulesPath, type StoryIndex } from "../retrieval/index.js";
@@ -125,10 +125,9 @@ export async function buildStoryContext(index: StoryIndex, input: StoryContext,
     const size = (writer: ReturnType<typeof buildWriterPrompt>) => writer.system.length + writer.user.length;
     let first = 0;
     let writer = build(first);
-    // Drop the entire second stage before it can crowd out the last exchange
-    // or an original source. Recheck on each retry with its own corrections.
-    if (reminders && size(writer) > maxNarrativePromptCharacters &&
-        size(build(Math.max(0, history.length - 16))) > maxNarrativePromptCharacters) {
+    // Preserve the original dialogue over an extra recap, even in very long games.
+    // Recheck on each retry with its own corrections.
+    if (reminders?.length && size(writer) > maxNarrativePromptCharacters) {
       reminders = undefined;
       writer = build(first);
     }
@@ -176,12 +175,14 @@ export async function buildStoryContext(index: StoryIndex, input: StoryContext,
   const initial = writerPrompt();
   const { writer, trace } = initial;
   const state = ctx.state;
+  const clock = getStoryMoment(state);
   // Only legacy drafts consisting of blocks alone need a second-stage transcript.
   // Send no private memory, future calendar or conditional candidate menu.
   const extractContext = {
     location: state.location, visibility: state.visibility, identity_known: state.identity_known,
     illustration_options: cgOptions, source_refs: trace.sources.map(source => source.ref),
-    scene: state.scene, response_point: state.response_point, calendar: { clock: getStoryMoment(state) },
+    scene: !state.calendar && state.elapsed_minutes > 0 ? { ...state.scene, ...describeStoryMoment(clock) } : state.scene,
+    response_point: state.response_point, calendar: { clock },
     ...(ctx.command.command_type === "fast_forward" ? { fast_forward_limit_minutes: fastForwardBudget(state, ctx.command.payload.minutes) } : {}),
     ...(ctx.command.command_type === "player_action" ? { action_time_limit_minutes: maxPlayerActionMinutes } : {}),
     decision: ctx.decision,

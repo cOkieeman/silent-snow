@@ -2,10 +2,10 @@ import { useEffect, useRef, useState } from 'react';
 import type { PlayerSnapshot, RuntimeErrorPayload, StoryBlock } from '../contracts/public';
 import { IconChevronRight, IconClock, IconSend, IconStop } from '../design/icons';
 import { ComposerModes } from './ComposerModes';
+import { FastForwardPanel } from './FastForwardPanel';
 import { ConflictBanner } from './ConflictBanner';
 import {
   deriveComposerGateState,
-  FAST_FORWARD_OPTIONS,
   getSuggestedActions,
   isSafeComposerEnterSubmit
 } from './composerRules';
@@ -61,8 +61,6 @@ export function PlayComposer({
   const [composing, setComposing] = useState(false);
   const [moreOpen, setMoreOpen] = useState(false);
   const [ffOpen, setFfOpen] = useState(false);
-  const [ffUntil, setFfUntil] = useState('');
-  const [ffComposing, setFfComposing] = useState(false);
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
   const moreWrapRef = useRef<HTMLDivElement | null>(null);
 
@@ -118,14 +116,6 @@ export function PlayComposer({
     softRecoveryHint,
     isInputBlocked
   } = deriveComposerGateState(snapshot, composerMode, draft, false);
-
-  const submitCustomFastForward = () => {
-    const clean = ffUntil.trim();
-    if (!clean || !onFastForward || busy) return;
-    setFfOpen(false);
-    setFfUntil('');
-    onFastForward(720, clean);
-  };
 
   const handleKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
     if (isSafeComposerEnterSubmit(e, composing)) {
@@ -258,57 +248,17 @@ export function PlayComposer({
                     </div>
                   )}
 
-                  {ffOpen && onFastForward && (
-                    <div className="ff-popover" role="menu" aria-label="选择推进时长或目标时点">
-                      <div className="ff-preset-row">
-                        {FAST_FORWARD_OPTIONS.map((opt) => (
-                          <button
-                            key={opt.minutes}
-                            type="button"
-                            role="menuitem"
-                            className="ff-popover-item"
-                            onClick={() => {
-                              setFfOpen(false);
-                              onFastForward(opt.minutes);
-                            }}
-                          >
-                            {opt.label}
-                          </button>
-                        ))}
-                      </div>
-                      <div className="ff-custom-section">
-                        <label htmlFor="desktop-ff-until" className="ff-custom-label">
-                          快进到指定时点（可选）
-                        </label>
-                        <div className="ff-custom-row">
-                          <input
-                            id="desktop-ff-until"
-                            type="text"
-                            className="ff-custom-input"
-                            value={ffUntil}
-                            maxLength={80}
-                            onChange={(e) => setFfUntil(e.target.value)}
-                            onCompositionStart={() => setFfComposing(true)}
-                            onCompositionEnd={() => setFfComposing(false)}
-                            onKeyDown={(e) => {
-                              if (ffComposing || e.nativeEvent.isComposing || e.keyCode === 229) return;
-                              if (e.key === 'Enter') {
-                                e.preventDefault();
-                                submitCustomFastForward();
-                              }
-                            }}
-                            placeholder="如：城门打开 / 天亮 / 听见她说话"
-                          />
-                          <button
-                            type="button"
-                            className="ff-custom-go"
-                            disabled={busy || ffUntil.trim().length === 0}
-                            onClick={submitCustomFastForward}
-                          >
-                            前往
-                          </button>
-                        </div>
-                      </div>
+                  {ffOpen && canFastForward && onFastForward && (
+                    <div className="ff-popover">
+                      <FastForwardPanel
+                        key={snapshot.current_turn_id}
+                        scene={snapshot.scene}
+                        busy={busy}
+                        onWait={(minutes, until) => {
+                          setFfOpen(false);
+                          onFastForward(minutes, until);
+                        }}
+                      />
                     </div>
                   )}
                 </div>

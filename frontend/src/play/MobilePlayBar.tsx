@@ -10,10 +10,10 @@ import {
   IconUserNote
 } from '../design/icons';
 import { ComposerModes } from './ComposerModes';
+import { FastForwardPanel } from './FastForwardPanel';
 import { ConflictBanner } from './ConflictBanner';
 import {
   deriveComposerGateState,
-  FAST_FORWARD_OPTIONS,
   getSuggestedActions,
   isSafeComposerEnterSubmit
 } from './composerRules';
@@ -70,8 +70,6 @@ export function MobilePlayBar({
   const [composing, setComposing] = useState(false);
   const [toolsOpen, setToolsOpen] = useState(false);
   const [ffExpanded, setFfExpanded] = useState(false);
-  const [ffUntil, setFfUntil] = useState('');
-  const [ffComposing, setFfComposing] = useState(false);
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
 
   useEffect(() => {
@@ -114,16 +112,6 @@ export function MobilePlayBar({
     isInputBlocked
   } = deriveComposerGateState(snapshot, composerMode, draft, true);
   const quickPrompts = getSuggestedActions(snapshot, showQuickPrompts, latestBlock);
-
-  const submitCustomFastForward = () => {
-    const clean = ffUntil.trim();
-    if (!clean || busy) return;
-    setToolsOpen(false);
-    setFfExpanded(false);
-    setFfUntil('');
-    dismissKeyboard();
-    onFastForward(720, clean);
-  };
 
   const handleKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
     if (isSafeComposerEnterSubmit(e, composing)) {
@@ -209,53 +197,17 @@ export function MobilePlayBar({
           </div>
 
           {ffExpanded && canFastForward && (
-            <div className="mobile-ff-wrap">
-              <div className="mobile-ff-row">
-                {FAST_FORWARD_OPTIONS.map((opt) => (
-                  <button
-                    key={opt.minutes}
-                    type="button"
-                    className="mobile-ff-chip"
-                    disabled={busy}
-                    onClick={() => {
-                      setToolsOpen(false);
-                      setFfExpanded(false);
-                      onFastForward(opt.minutes);
-                    }}
-                  >
-                    {opt.label}
-                  </button>
-                ))}
-              </div>
-              <div className="mobile-ff-custom">
-                <input
-                  type="text"
-                  className="mobile-ff-custom-input"
-                  value={ffUntil}
-                  maxLength={80}
-                  onChange={(e) => setFfUntil(e.target.value)}
-                  onCompositionStart={() => setFfComposing(true)}
-                  onCompositionEnd={() => setFfComposing(false)}
-                  onKeyDown={(e) => {
-                    if (ffComposing || e.nativeEvent.isComposing || e.keyCode === 229) return;
-                    if (e.key === 'Enter') {
-                      e.preventDefault();
-                      submitCustomFastForward();
-                    }
-                  }}
-                  placeholder="快进到… 如：城门打开 / 天亮"
-                  aria-label="自定义快进目标时点"
-                />
-                <button
-                  type="button"
-                  className="mobile-ff-custom-go"
-                  disabled={busy || ffUntil.trim().length === 0}
-                  onClick={submitCustomFastForward}
-                >
-                  前往
-                </button>
-              </div>
-            </div>
+            <FastForwardPanel
+              key={snapshot.current_turn_id}
+              scene={snapshot.scene}
+              busy={busy}
+              onWait={(minutes, until) => {
+                setToolsOpen(false);
+                setFfExpanded(false);
+                dismissKeyboard();
+                onFastForward(minutes, until);
+              }}
+            />
           )}
         </div>
       )}

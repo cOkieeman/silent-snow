@@ -1,6 +1,7 @@
 import * as Dialog from '@radix-ui/react-dialog';
 import { AnimatePresence, motion } from 'motion/react';
 import type { PlayerSnapshot, SpecialtyKey } from '../contracts/public';
+import { sceneTimeLabel } from './storyTime';
 import { IconArchive, IconClose, IconSeal } from '../design/icons';
 import { backdropVariants, dialogVariants, useRestoreFocus } from '../design/motion';
 import './play.css';
@@ -77,7 +78,7 @@ export function StatusDrawer({ open, snapshot, onClose, onOpenArchive }: StatusD
                       <div>
                         <Dialog.Title className="status-drawer-title">方知宥</Dialog.Title>
                         <span className="status-drawer-sub tabular">
-                          {snapshot.scene.lunar_date} · {snapshot.scene.time_of_day}
+                          {snapshot.scene.lunar_date} · {sceneTimeLabel(snapshot.scene)}
                         </span>
                       </div>
                     </div>

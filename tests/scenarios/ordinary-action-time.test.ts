@@ -63,7 +63,8 @@ describe("ordinary action time authorization", () => {
       expect(settled).toMatchObject({ phase: "committed", error: null });
       expect(recorded).toContainEqual({ type: "host_recorded", change: { minutes: 3 } });
       expect(recorded.some((event) => event.type === "time_elapsed")).toBe(false);
-      expect(after.scene_meta).toEqual(before.scene_meta);
+      expect(before.scene_meta).toMatchObject({ traditional_time: "酉正", minute_of_day: 1080 });
+      expect(after.scene_meta).toEqual({ ...before.scene_meta, minute_of_day: 1083 });
       expect(after.response_point).toEqual({ type: "npc_question_pending", question, asker_display_name: "守卫" });
       expect(after.latest_blocks.at(-1)?.text).toBe(question);
     },

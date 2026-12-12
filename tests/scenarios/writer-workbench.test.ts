@@ -234,7 +234,8 @@ it("creates independent custom saves with the selected clock and milestones, and
   const other = await runtime.createCustomCheckpointCampaign(spec);
   expect(other.campaign_id).not.toBe(custom.campaign_id);
   const clock = { date: { year: 1649, month: 2, day: 12 }, minute_of_day: 860 };
-  expect(custom.scene_meta).toEqual({ lunar_date: "顺治六年二月十二", time_of_day: "14:20", location_label: "偏院门边" });
+  expect(custom.scene_meta).toEqual({ lunar_date: "顺治六年二月十二", time_of_day: "14:20", location_label: "偏院门边",
+    traditional_time: "未正一刻", minute_of_day: 860 });
   const state = await savedState(repo, custom.campaign_id, custom.branch_id);
   expect(state).toMatchObject({
     relationships: "considering", ending: { left_estate: true },

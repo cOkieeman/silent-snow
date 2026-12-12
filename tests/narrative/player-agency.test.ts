@@ -70,8 +70,9 @@ it("S01 / R03, R24 keeps an observer outside the queue after rejecting a host-sp
     draft([{ kind: "narration", text: "你走到草棚前。" }, { kind: "dialogue", speaker: "player", text: "借我一根线。" }],
       { location_label: "草棚", items_received: ["青线"], notes: ["欠线一根"] }),
     draft([{ kind: "narration", text: seen }], { minutes: 1 }));
-  expect(rules).toContain("玩家只在原地观察时");
-  expect(prompt.这一幕的注意处.join("")).toContain("未获授权的替代动作交还玩家");
+  expect(rules).not.toContain("玩家只在原地观察时");
+  expect(prompt.这一幕的注意处.join("")).toContain("按玩家本轮授权记录实际经过");
+  expect(prompt.这一幕的注意处.join("")).not.toMatch(/即便只挪几步|顺手替他消费/u);
   expect(prompt.本轮输入).toBe(text);
   expect(prompt.上一份回复未通过校验).toBeDefined();
   expect(snapshot.latest_blocks.map(b => b.text)).toEqual([text, seen]);
@@ -94,8 +95,8 @@ it("S03 / R12, R15 keeps an unconfirmed signal distinct from later assent, inclu
     draft([{ kind: "dialogue", speaker: "unknown", text: "谁在外头？" },
       { kind: "narration", text: "门里没有回敲。" }], { facts: [pending], notes: [note],
       memories: [{ npc: "pianpian", fact: pending, shared: true }] }));
-  expect(first.prompt.本轮存档核对).toContain("仅凭沉默、反问或没有回敲，不能认定应允");
-  expect(first.prompt.本轮存档核对).toContain("提议未定时连私记也只记谁提出、对方实际反应和未确认之处");
+  expect(first.prompt.本轮存档核对).toContain("未定的提议与已达成的约定分开记");
+  expect(first.prompt.本轮存档核对).not.toMatch(/回敲|反问|沉默/);
   expect(first.restored).toMatchObject({ identity_known: false, visibility: "unknown_voice", host: { notes: [note] },
     knowledge: { pianpian: [pending] }, shared_knowledge: [pending] });
   expect(first.restored.facts).toContain(pending);

@@ -1,5 +1,6 @@
 import { canShowSuggestedAction } from "../domain/narrative.js";
 import { currentScene } from "../domain/calendar.js";
+import { describeStoryMoment, getStoryMoment, traditionalTime } from "../domain/story-clock.js";
 import { unlockedPlayerMaps } from "../domain/player-maps.js";
 import { PendingDecisionSchema, PlayerSnapshotSchema, TurnDetailSchema, RuntimeErrorSchema } from "@xueluo/contracts";
 import type { CommandType, PendingDecision, RuntimeErrorDto, PlayerSnapshot, TurnDetail } from "@xueluo/contracts";
@@ -125,6 +126,20 @@ function allowed(branch: BranchRow, turn: TurnRow | null, decision: DecisionRow 
   return actions;
 }
 
+function playerScene(state: WorldState): PlayerSnapshot["scene_meta"] {
+  const scene = currentScene(state);
+  try {
+    const now = getStoryMoment(state);
+    // A legacy scene is the starting anchor, even if elapsed time crossed midnight.
+    const elapsed = !state.calendar && state.elapsed_minutes > 0 ? describeStoryMoment(now) : {};
+    return { ...scene, ...elapsed, minute_of_day: now.minute_of_day, traditional_time: traditionalTime(now.minute_of_day) };
+  } catch (error) {
+    // Legacy custom scenes may only have a free-form time label.
+    if (!state.calendar && error instanceof RangeError) return scene;
+    throw error;
+  }
+}
+
 export async function snapshot(tx: StoryTransaction, campaign: CampaignRow, branch: BranchRow): Promise<PlayerSnapshot> {
   const campaignId = campaign.campaign_id;
   const turnId = branch.pending_turn_id ?? branch.head_turn_id;
@@ -149,7 +164,7 @@ export async function snapshot(tx: StoryTransaction, campaign: CampaignRow, bran
   const { updated_at, ...publicCampaign } = campaign;
   return PlayerSnapshotSchema.parse({
     ...publicCampaign, branch_id: branch.branch_id, state_version: branch.state_version, turn_id: turnId,
-    turn_phase: turn?.phase ?? null, response_point: await readingResponse(tx, branch, branch.history, latest, response), scene_meta: currentScene(branch.state),
+    turn_phase: turn?.phase ?? null, response_point: await readingResponse(tx, branch, branch.history, latest, response), scene_meta: playerScene(branch.state),
     intro_pending: branch.state.intro_pending, specialty: branch.state.player_specialty,
     pending_decision: decision && turn?.phase !== "needs_character_setup" ? decisionView(decision) : null,
     ...(fate ? { pending_fate: fate } : {}),

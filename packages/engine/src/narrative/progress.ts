@@ -1,5 +1,6 @@
 import type { StoryContext, WorldEvent } from "@xueluo/contracts/internal";
 import { describeStoryMoment } from "../domain/story-clock.js";
+import { recordedTime } from "./continuity.js";
 
 type Moment = NonNullable<StoryContext["history_moments"]>[number];
 
@@ -55,7 +56,7 @@ export function progressExcerpts(ctx: StoryContext) {
     if (!turn.progress?.length) continue;
     const { minute_of_day: m } = turn.clock;
     const at = describeStoryMoment(turn.clock).lunar_date.replace(/^顺治六年/u, "") +
-      " " + Math.floor(m / 60) + ":" + String(m % 60).padStart(2, "0");
+      " " + recordedTime(m);
     const add = (source: Source, text: string) => {
       if (text.length <= 160 && !/[\r\n]/u.test(text)) rows.push({ source, text, at, turn });
     };
