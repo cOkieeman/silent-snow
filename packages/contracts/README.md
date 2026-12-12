@@ -1,5 +1,7 @@
 # 本地契约 0.3.0
 
+Beta 试验只给内部 `StoryContext` 增加可选的 `history_moments`。运行时从当前分支已经采用的回合结果获取候选标识、轮末时刻和接触状态，供主持请求组装时定位跨日和换场。它不进入存档、事件、公开快照或模型返回协议。缺少记录时沿用现有历史。
+
 `@xueluo/contracts` 与 `@xueluo/contracts/public` 提供公开类型及其 Zod 校验。界面使用 `@xueluo/contracts/fixtures` 回放公开的 S01–S04。`@xueluo/contracts/ports` 是宿主四个驱动的类型。主持提案、领域事件和私有剧情状态由引擎使用 `@xueluo/contracts/internal`。
 
 主持的 `HostRulingSchema`、记录单次变化的 `HostChangeSchema`、`host_recorded` 事件与可选的 `WorldState.host` 仅在内部使用。旧档可以没有这些字段。骰值、专长、版本号、分支和事件编号由运行时管理。公开契约仍为 `0.3.0`，客户端按快照、待答点、待确认骰和演出指令读取结果。

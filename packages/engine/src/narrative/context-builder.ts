@@ -8,6 +8,7 @@ import type { TurnRepairAttempt } from "../runtime/development-checkpoints.js";
 import { extractionInstructions } from "./prompt-instructions.js";
 import { scopedSupplement } from "./supplement-scope.js";
 import { buildWriterPrompt, storyHistoryCharacters } from "./writer.js";
+import { historyMarkers } from "./continuity.js";
 
 export interface NarrativeTrace {
   generation_attempt_id: string;
@@ -100,22 +101,32 @@ export async function buildStoryContext(index: StoryIndex, input: StoryContext, 
   }
   // Keep canonical facts in the engine. Older lines can be read back from SQLite on subsequent turns.
   let remaining = ooc ? 4500 : storyHistoryCharacters;
-  const history: { kind: string; text: string; speaker?: string }[] = [];
+  const marks = historyMarkers(ctx);
+  const history: { kind: string; text: string; speaker?: string; end?: string }[] = [];
   for (let i = ctx.history.length - 1; i >= 0 && remaining > 0; i--) {
     const item = ctx.history[i]!;
     if (item.kind === "ooc_answer" || item.kind === "ooc_question") continue;
     if (item.text.length > remaining) break;
-    history.unshift({ kind: item.kind, text: item.text, speaker: item.speaker?.display_name });
+    const end = marks.get(item.candidate_id);
+    marks.delete(item.candidate_id);
+    history.unshift({ kind: item.kind, text: item.text, speaker: item.speaker?.display_name, end });
     remaining -= item.text.length;
   }
   const writerPrompt = (corrections: readonly string[] = []) => {
     const lore = [...turnExcerpts];
     const oocSources = [...excerpts];
-    const build = (first: number) => buildWriterPrompt(ctx, { history: history.slice(first), standing,
+    let omitContinuityHints = false;
+    const build = (first: number) => buildWriterPrompt(ctx, { history: history.slice(first), standing, omitContinuityHints,
       excerpts: oocSources, turnExcerpts: lore, illustrations: cgOptions, supplement, corrections });
     const size = (writer: ReturnType<typeof buildWriterPrompt>) => writer.system.length + writer.user.length;
     let first = 0;
     let writer = build(first);
+    // Prefer the last exchange and the selected source over optional reminders.
+    if (!ooc && size(writer) > maxNarrativePromptCharacters &&
+        size(build(Math.max(0, history.length - 1))) > maxNarrativePromptCharacters) {
+      omitContinuityHints = true;
+      writer = build(first);
+    }
     if (size(writer) > maxNarrativePromptCharacters) {
       // Find the largest recent suffix that fits before reducing optional sources.
       let lo = 1;

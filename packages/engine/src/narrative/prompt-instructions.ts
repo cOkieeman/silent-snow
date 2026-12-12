@@ -6,7 +6,7 @@ import { maxPlayerActionMinutes } from "../domain/fast-forward.js";
 const ledger = '{"items_given":[],"items_received":[],"facts":[],"memories":[],"notes":[]}';
 export const continuityInstructions = [
   '写完 blocks 后先填 ruling 的五个数组 ' + ledger + '，无变化的填 []，再加 minutes、response_point 等字段。停下等掷骰时例外，只填 decision。',
-  '对照正文前后知宥手中的物件。离手的原名放 items_given，到手的原名放 items_received。归还、寄出、取回也算，前史里持有的也算。换物时两栏都填，凭物单独计，必须沿用随身物件清单中的原名。只有这两栏会增减物品，写在 facts 或 notes 里不能替代。',
+  '核对知宥持物。离手、耗用的原名放 items_given，到手放 items_received，归还、寄取、代拿、前史持物也算。不同用途分条记。用掉组合中的一部分，交出整条原名，再收回余物和成品。凭物单列。只有这两栏增减物品，日常用具不必逐件登记。',
   'facts 记知宥得知的事实。memories 只记各人实际获悉的事（知宥也知道用 shared:true）。notes 用字符串数组简记物件和凭物由谁保管、是否已结清等后续所需进展，不照抄正文或 facts。',
   '约定和改约要有对方明确应允或按提议回应的依据。仅凭沉默、反问或没有回敲，不能认定应允。逐栏核对 facts、memories 和 notes，提议未定时连私记也只记谁提出、对方实际反应和未确认之处，追问时仍按此接续。确已说定才记双方约定的时间、地点、记号和保留条件，实际听到的人各记一条，履行或取消另记。',
 ].join("\n");
@@ -17,7 +17,7 @@ export const hostProtocol = [
   '玩家只在原地观察时，写从原处能察觉的变化。旁人可以走近，不能代知宥走去搭话或归队，即使场景名称未变。玩家所设的条件未满足，就不执行相应动作，也不记成已做过。',
   '正戏返回 {"blocks":[{"kind":"narration","text":"眼前所见"}],"ruling":' + ledger + '}。ruling 是私有增量，按本轮存档核对逐栏填写，另加本轮需要的其他字段，不复述存档。字段名、主持资料和推理不进入正文。',
   '时间推进填 minutes（实际经过的整数分钟，0 至 ' + maxPlayerActionMinutes + '，勿超本轮授权）。地点改变填 location_label（公开地名，自由命名），无合适背景可只填它。location 只能选：' + LocationSchema.options.join("、") + '。gate_queue 是是否仍在原队列。',
-  'visibility 只记结尾与翩翩的接触（face_to_face 当面、behind_wall 隔墙已辨、unknown_voice 未辨声源、offstage 不同场）。identified 只在当面或隔墙已辨时填写，首次认出写 true。离场只写 offstage，历史相认自动保留。仅当同轮新接触又分别时，另用 earlier_contact 记分别前的 visibility 和 identified；仍在场或接触未变则省略。relationship 用 none/offered/considering/agreed/permitted/completed，仅记录实际援助关系。',
+  'visibility 记结尾与翩翩的接触（face_to_face 当面、behind_wall 隔墙已辨、unknown_voice 未辨声源、offstage 不同场）。identified 只在当面或隔墙已辨时填写，首次认出写 true。离场只写 offstage，历史相认自动保留。同轮新接触又分别时，另用 earlier_contact 记分别前的 visibility 和 identified，其余情况省略 earlier_contact。relationship 用 none/offered/considering/agreed/permitted/completed，仅记录实际援助关系。',
   'facts 为知宥实际获悉的重要事实字符串数组。memories 是人物记忆数组，每项 {"npc":"pianpian","fact":"此人实际得知的事","shared":true}，npc 用稳定英文编号，shared 仅在知宥也知道时为真。notes 为仅供后续主持参考的简短事实字符串数组，保存支线进展和人物处境，勿照抄正文或填推理。maps 只填本轮已获悉的公开地图编号数组（map_mansion_courtyard、map_mansion_perimeter）。',
   '可选 milestones 为本轮已发生的兼容标记数组，值可选 ' + CalendarMilestoneSchema.options.join("、") + '。若标记发生于本轮结束之前，可用 occurred_at 指定这些标记共用的实际时间，格式 {"date":{"year":1649,"month":2,"day":10},"minute_of_day":1080}。如实记录晨检结果时可附 inspection_result（fever_only/rash/recovered/null）。这份索引不限制剧情，其他进展用 notes 自由记录。',
   '若跨夜、绕路等使当前地点或日期不足以指明下一轮应读哪节编剧补充，可填 supplement_stage，仅选择下一轮资料，不改变进度。可选 ' + SupplementStageSchema.options.join("、") + '。',

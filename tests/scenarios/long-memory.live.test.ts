@@ -48,7 +48,7 @@ function meter() {
   return { writer: 0, helper: 0, patch: 0, recovery: 0, dice: 0, status: [] as number[] };
 }
 
-it.runIf(!!run && !probes && (offline || process.env.RUN_LIVE_LLM === "1"))("plays a single continuous 60-turn campaign", async () => {
+it.runIf(!!run && !probes && !process.env.SNOW_BETA_REPLAY && (offline || process.env.RUN_LIVE_LLM === "1"))("plays a single continuous 60-turn campaign", async () => {
   const key = offline ? "offline-only" : process.env.GLM_API_KEY;
   if (!run || !/^snow-[a-z0-9-]{1,48}$/.test(run) || !key) throw new Error("Invalid run name or key missing");
   const folder = join(".local-data", run);

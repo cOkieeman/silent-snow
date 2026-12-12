@@ -17,7 +17,7 @@ import type { DevelopmentGameRuntime } from "@xueluo/engine";
 import { command, memorySecrets, storySource, submit } from "../support/game.js";
 import { createSqliteSandbox } from "../support/sqlite-sandbox.js";
 
-const baseline = "823d1fbb49b387ddfb66780d18dc9eff961c8d02";
+const baselines = ["823d1fbb49b387ddfb66780d18dc9eff961c8d02", "8cfd7e1154d8c95589ab34096b6ceb01c60a0907"];
 const endpoint = "https://open.bigmodel.cn/api/coding/paas/v4";
 const model = "glm-5.3";
 const { RUN_LIVE_LLM, SNOW_ROUNDS, SNOW_ROUTES, SNOW_REVIEW, SNOW_CONCURRENCY, SNOW_BASELINE } = process.env;
@@ -124,9 +124,10 @@ it.runIf((offline || RUN_LIVE_LLM === "1") && !!(SNOW_ROUNDS || SNOW_ROUTES))("c
   let limit = Number(SNOW_CONCURRENCY ?? 1);
   const selected = Array.from(SNOW_ROUTES ?? "ABCD") as Route[];
   const paired = !!SNOW_BASELINE;
+  const baseline = baselines.find(id => id === SNOW_BASELINE || id.slice(0, 7) === SNOW_BASELINE);
   if (!apiKey || !Number.isInteger(rounds) || rounds < 1 || rounds > 5 || !Number.isInteger(limit) || limit < 1 || limit > 4 ||
       !selected.length || selected.some(id => !Object.hasOwn(routes, id)) || new Set(selected).size !== selected.length ||
-      (paired && SNOW_BASELINE !== baseline && SNOW_BASELINE !== baseline.slice(0, 7))) throw new Error("Check GLM_API_KEY and SNOW_* options");
+      (paired && !baseline)) throw new Error("Check GLM_API_KEY and SNOW_* options");
 
   const file = join(tmpdir(), "snow-benchmark-" + randomUUID() + ".jsonl");
   const log = (entry: object) => appendFileSync(file, JSON.stringify(entry) + "\n", { encoding: "utf8", mode: 0o600 });
@@ -140,7 +141,7 @@ it.runIf((offline || RUN_LIVE_LLM === "1") && !!(SNOW_ROUNDS || SNOW_ROUTES))("c
   let halted = false;
   try {
     const engines = new Map([["candidate", await loadEngine("../../packages/engine")]]);
-    if (temp) {
+    if (temp && baseline) {
       const tar = execFileSync("git", ["archive", "--format=tar", baseline, "packages/engine"], { maxBuffer: 32 << 20 });
       execFileSync("tar", ["-xf", "-", "-C", temp], { input: tar });
       engines.set("baseline", await loadEngine("../../outputs/" + basename(temp) + "/packages/engine"));

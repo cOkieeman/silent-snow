@@ -149,6 +149,10 @@ export const StoryContextSchema = z.strictObject({
   story_version: z.literal(STORY_VERSION), campaign_id: identifier, branch_id: identifier, turn_id: identifier,
   generation_attempt_id: identifier, state_version: branchVersion, session_revision: branchVersion,
   command: PlayerCommandSchema, state: WorldStateSchema, history: z.array(StoryBlockSchema), decision: PendingDecisionSchema.optional(),
+  // Request-local metadata from adopted candidates, never a model or archive field.
+  history_moments: z.array(z.strictObject({
+    candidate_id: identifier, clock: StoryMomentSchema, visibility: VisibilitySchema,
+  })).optional(),
   previously_disclosed: stringList.optional(),
   fate: z.strictObject({survived:z.boolean()}).optional(),
 });

@@ -7,17 +7,19 @@ import { fastForwardBudget, maxPlayerActionMinutes } from "../domain/fast-forwar
 import { narratedMinutes } from "../domain/fast-forward-boundary.js";
 import { isGateOpening } from "../retrieval/index.js";
 import { continuityInstructions, hostProtocol } from "./prompt-instructions.js";
+import { nearbyTimes, recalledLines } from "./continuity.js";
 import { summarizeZodIssues } from "./diagnostics.js";
 import { decodeModelOutput, ModelOutputSyntaxError, type ModelOutputRepair } from "./model-output.js";
 
 export interface WriterPromptMaterial {
-  history: readonly { kind: string; text: string; speaker?: string }[];
+  history: readonly { kind: string; text: string; speaker?: string; end?: string }[];
   standing?: readonly { ref: string; text: string }[];
   excerpts: readonly { ref: string; text: string }[];
   turnExcerpts?: readonly { ref: string; text: string; truncated?: boolean }[];
   supplement?: { text: string; label: string } | null;
   illustrations?: readonly { kind: string; view: string }[];
   corrections?: readonly string[];
+  omitContinuityHints?: boolean;
 }
 
 const writerJsonFormat = "只输出一个闭合的 JSON 对象。正文里的引语用「……」或『……』。若须原样保留句内的半角双引号，用 JSON 转义。省去代码围栏、前后说明和尾逗号。";
@@ -66,9 +68,15 @@ const relationship = {
   completed: "已经按本局事实实施",
 };
 
-function sceneGuidance(ctx: StoryContext): string[] {
+function sceneGuidance(ctx: StoryContext, omitHints = false): string[] {
   const { command, state } = ctx;
   const guidance: string[] = [];
+  if (!omitHints && state.visibility === "face_to_face") {
+    guidance.push("换地点或只换地名时也请填轮末 visibility。同去仍当面填 face_to_face，话别后独行填 offstage。");
+  }
+  if (!omitHints && state.inventory.length) {
+    guidance.push("实际用料时，哪怕只用了一件中的一部分，items_given 写消耗前整条原名，items_received 分列成品和余下部分。只发生意向则不动。");
+  }
   if (command.command_type === "player_action") {
     guidance.push("依实际行动及其后果记录时间与地点，勿替玩家决定下一步。时间从当前时刻起算，别擅自跳过一段等候或睡眠。");
     guidance.push("按本轮原话区分可直接做、条件成立才做与明确不做。原计划受阻，未获授权的替代动作交还玩家，即便只挪几步也一样。");
@@ -129,8 +137,9 @@ export function buildWriterPrompt(ctx: StoryContext, material: WriterPromptMater
   const { state, command, decision } = ctx;
   const excerpts = material.excerpts.filter(({ ref }) => !/#cg0[1-7]$/iu.test(ref));
   const sources = excerpts.map(({ ref, text }) => ({ 篇目: ref, 摘录: text }));
-  const history = material.history.filter(({ kind }) => kind !== "ooc_answer" && kind !== "ooc_question").map(({ kind, text, speaker }) => ({
+  const history = material.history.filter(({ kind }) => kind !== "ooc_answer" && kind !== "ooc_question").map(({ kind, text, speaker, end }) => ({
     内容: text, ...(kind === "player_action" ? { 来源: "玩家原输入" } : {}), ...(speaker ? { 说话者: speaker } : {}),
+    ...(end && command.command_type !== "ooc_question" ? { 轮末: end } : {}),
   }));
   const lore = material.turnExcerpts ?? [];
   const addLoreSegments = () => {
@@ -161,24 +170,30 @@ export function buildWriterPrompt(ctx: StoryContext, material: WriterPromptMater
   });
   addLoreSegments();
   const shared = recentNotes([...(ctx.previously_disclosed ?? []), ...(state.shared_knowledge ?? [])], 3200);
+  const witnessed = recentNotes(state.knowledge.pianpian ?? [], 3500);
+  // Long conversations can contain two verbatim copies of the same list.
+  // Never imply the rest is shared when the two windows only partly overlap.
+  const sameAccount = shared.length === witnessed.length && shared.every((s, i) => s === witnessed[i]) &&
+    shared.join("").length >= 320;
+  const quotes = material.omitContinuityHints ? [] : recalledLines(ctx, shared, witnessed);
+  // Repeat only a small, complete inventory near the actual turn request.
+  // Never offer a partial list as if it were the entire inventory.
+  const items = state.inventory;
   const memory = {
-    她已听到或见到: recentNotes(state.knowledge.pianpian ?? [], 3500),
+    她已听到或见到: witnessed,
     她的心境: recentNotes(state.reflection, 2200),
     当值守卫所知: recentNotes(state.knowledge.guard ?? [], 1400),
     其他人物所知: recentNotes(Object.entries(state.knowledge)
       .filter(([npc]) => npc !== "pianpian" && npc !== "guard")
       .flatMap(([npc, entries]) => entries.map(entry => npc + "：" + entry)), 2400),
   };
-  const { minute_of_day } = getStoryMoment(state);
+  const now = getStoryMoment(state);
+  const { minute_of_day } = now;
   const { clock: _clock, ...calendar } = state.calendar ?? {};
   const facts = {
     已成立关系: relationship[state.relationships],
-    前情纪要: shared,
+    前情纪要: sameAccount ? "见「她已听到或见到」，其中各条均为知宥与她共有的见闻。" : shared,
     知宥已知事实: playerFacts,
-    幕后人物记忆: {
-      用途: "只作人物记忆与当下心境参考。不可照念或泄露知宥未知的事。约定照实际说定的内容延续，她未听到的知宥行程与内心不自动变成她的记忆。",
-      ...memory,
-    },
     主持记录: {
       用途: "仅据已发生的事接续。旧档记录只代表当时经过，若有后续发展以本分支较新记录为准。私下行止与未送达的消息不向玩家透露。",
       在队: state.gate_queue, 已用教学骰: state.gate_tutorial_used, 专长: state.player_specialty,
@@ -189,8 +204,18 @@ export function buildWriterPrompt(ctx: StoryContext, material: WriterPromptMater
       ...(state.host ? { ...state.host, notes: recentNotes(state.host.notes, 9000) } : {}),
     },
   };
+  // Put each character's actual knowledge next to the current scene, after
+  // the mixed narration. A later remark need not be an accurate recollection.
   const current = {
-    当前场景: { ...scene, 地点锚点: state.location, 当前已辨身份: state.identity_known, 时刻: `${Math.floor(minute_of_day / 60)}:${String(minute_of_day % 60).padStart(2, "0")}` },
+    当前场景: { ...scene, 地点锚点: state.location, 当前已辨身份: state.identity_known, 时刻: `${Math.floor(minute_of_day / 60)}:${String(minute_of_day % 60).padStart(2, "0")}`,
+      ...(!material.omitContinuityHints && { 时刻换算: nearbyTimes(now) + "。均从本轮起点算，抵达后扣去路程。半个时辰为一小时。" }) },
+    幕后人物记忆: {
+      用途: "按人分开。前情纪要仅与当事人共享。不可照念或泄露知宥未知的事。",
+      ...memory,
+    },
+    ...(!material.omitContinuityHints && {
+      见闻核对: "轮末只标当时的时日与接触。知宥独处时的事，旁人未获知前可以猜，不能照引。若刚才的说法与亲历冲突，按实际经过接续。已当面展示、读过或归还的可以重提和打趣，别又当成从未见过或仍欠着。",
+    }),
     ...(material.illustrations ? { 插图候选: material.illustrations.map(({ kind, view }) => ({ kind, view })) } : {}),
     ...(state.response_point.type === "npc_question_pending" ? { 尚待答复的问题: state.response_point.question } : {}),
     ...(command.command_type === "fast_forward" ? { 获准等候上限分钟: fastForwardBudget(state, command.payload.minutes),
@@ -205,15 +230,18 @@ export function buildWriterPrompt(ctx: StoryContext, material: WriterPromptMater
         ...(ctx.banquet_check ? { 旧档检定标记: ctx.banquet_check } : {}) },
     } : {}),
     ...(ctx.fate ? { 已定命运骰: ctx.fate.survived ? "生还" : "未能生还" } : {}),
-    这一幕的注意处: sceneGuidance(ctx),
+    这一幕的注意处: sceneGuidance(ctx, material.omitContinuityHints),
     本轮存档核对: continuityInstructions,
+    ...(!material.omitContinuityHints && items.length && JSON.stringify(items).length <= 200
+      ? { 本轮收付前的物件原名: items } : {}),
+    ...(quotes.length ? { 她此前亲口说过的原话: quotes } : {}),
     出稿前核对: turnFormat(ctx) + storyFormat,
     ...corrections,
   };
   const input = command.command_type === "player_action" ? command.payload.text
     : command.command_type === "fast_forward" && command.payload.until ? command.payload.until
       : "接着当前一拍，限于已经授权的内容。";
-  segment("facts", "scene_state", "状态与人物记忆", "user", JSON.stringify(facts));
+  segment("facts", "scene_state", "知宥所知与主持记录", "user", JSON.stringify(facts));
   segment("history", "history", "近期经过", "user", JSON.stringify(history),
     history.length < ctx.history.length);
   segment("scene", "scene_state", "当前场景与硬边界", "user", JSON.stringify(current));

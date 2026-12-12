@@ -10,6 +10,7 @@ export async function createSqliteSandbox() {
   const drivers: RealSqliteDriver[] = [];
 
   return {
+    databasePath,
     open(): RealSqliteDriver {
       const driver = new RealSqliteDriver(databasePath);
       drivers.push(driver);

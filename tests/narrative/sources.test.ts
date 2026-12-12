@@ -274,6 +274,7 @@ describe("v25.1 author materials", () => {
       ? characters : path.startsWith("03") ? supplement : readText(path)) });
     const fits = await buildStoryContext(index, ctx);
     expect(fits.writer.system.length + fits.writer.user.length).toBeLessThanOrEqual(180_000);
+    expect(JSON.parse(fits.writer.user).当前场景.时刻换算).toBeUndefined();
     expect(fits.trace.history_omitted).toBe(1);
     expect(fits.writer.segments.some(segment => segment.kind === "lore_excerpt")).toBe(true);
     manual += "规则".repeat(5_000);
