@@ -5,6 +5,7 @@ import type { GenerationStage, NarrativeProposal, StoryContext, Narrator, WorldE
 import type { SqliteDriver } from "@xueluo/contracts/ports";
 import type { SqliteRepository, StoryTransaction } from "../storage/index.js";
 import { approveNarrative, InvalidProposal, projectBlocks } from "../domain/narrative.js";
+import { guardProposal } from "../domain/guard-proposal.js";
 import { approveCues } from "../domain/presentation.js";
 import { displayBlocks } from "../domain/expression.js";
 import { reduceEvent, reduceEvents } from "../domain/reducer.js";
@@ -297,7 +298,7 @@ export class JobRunner {
       const candidateId = newId("result_");
       const { command } = claim.context;
       const prepare = (proposal: NarrativeProposal, warn?: (reason: string) => void) => {
-        const planned = approveNarrative(claim.context, proposal, warn ?? (reason => {
+        const planned = approveNarrative(claim.context, guardProposal(proposal), warn ?? (reason => {
           if (!warnings.some(entry => entry.reason === reason)) warnings.push({ attempt: 0, stage: "validating", reason });
         }));
         if (claim.previewOnly && planned.proposal.decision) throw new InvalidProposal("Regeneration cannot reopen a committed decision");

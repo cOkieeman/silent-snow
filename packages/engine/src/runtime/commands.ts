@@ -1,6 +1,7 @@
 import { PlayerCommandSchema } from "@xueluo/contracts";
 import type { CommandResult, PlayerCommand, ResponsePoint } from "@xueluo/contracts";
 import type { WorldEvent } from "@xueluo/contracts/internal";
+import { inputRule } from "../domain/content-guard.js";
 import { reduceEvent, reduceEvents } from "../domain/reducer.js";
 import { lockRoll, makeDecision } from "../domain/rules.js";
 import { gateOpening } from "../retrieval/index.js";
@@ -20,6 +21,20 @@ import { inheritExpressionRevisions, tryReviseExpression } from "./expression.js
 import { ensureFateChoice, handleFateRoll } from "./fate.js";
 
 type Dispatch = { turn: TurnRow | null; scheduled?: string; cancelled?: string };
+
+function commandText(command: PlayerCommand): string | undefined {
+  switch (command.command_type) {
+    case "player_action":
+    case "ooc_question":
+    case "edit_fact":
+    case "revise_expression":
+      return command.payload.text;
+    case "fast_forward":
+      return command.payload.until;
+    default:
+      return undefined;
+  }
+}
 
 async function replayOperation(tx: StoryTransaction, cid: string, previous: OperationRow) {
   const { result } = previous;
@@ -52,6 +67,13 @@ export async function submit(repo: SqliteRepository, jobs: JobRunner, cid: strin
       const alreadyCommitted = target?.phase === "committed" && target.adopted_id !== null && branch.history.includes(target.adopted_id);
       if (!alreadyCommitted && (command.expected_state_version !== branch.state_version || command.expected_session_revision !== campaign.session_revision)) reject("STATE_CONFLICT");
 
+      const text = commandText(command);
+      if (text && inputRule(text)) {
+        throw new GameRuntimeError({
+          ...failure("FORBIDDEN", campaign, branch),
+          message: "本作不展开色情描写。请换一种方式行动。",
+        });
+      }
       const dispatched = alreadyCommitted ? { turn: target } : await dispatch(tx, campaign, branch, command, reject);
       const active = campaign.active_branch_id === branch.branch_id ? branch : await loadBranch(tx, cid, campaign.active_branch_id);
       const result: CommandResult = {
