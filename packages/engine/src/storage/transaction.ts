@@ -1,5 +1,5 @@
 import { CgAssetIdSchema, StreamEventSchema, type StreamEvent } from "@xueluo/contracts/public";
-import { FateRecordSchema, type FateRecord } from "@xueluo/contracts/internal";
+import { FateRecordSchema, StoryMomentSchema, type FateRecord } from "@xueluo/contracts/internal";
 import type { SqliteTx } from "@xueluo/contracts/ports";
 import { storageTables, type StorageTable } from "../../migrations/001-story-storage";
 import { storyVersion } from "../retrieval/manifest";
@@ -122,6 +122,30 @@ export class StoryTransaction {
     const rows = await this.db.query<{id: string; payload: string}>(
       `SELECT id,payload FROM xl_${table} WHERE campaign_id=? ORDER BY rowid`, [cid]);
     return rows.map(row => ({ id: row.id, value: JSON.parse(row.payload) as unknown }));
+  }
+
+  async earlierWitnesses(cid: string, history: readonly string[], facts: readonly string[]) {
+    if (!history.length || !facts.length) return [];
+    // Only the requested prefix of this turn's parents, including inherited turns
+    // before a fork. A branch id or global adoption flag cannot prove ancestry.
+    const rows = await this.db.query<{ fact: string; clock: string }>(
+      `SELECT json_extract(memory.value,'$.fact') AS fact,
+              json_extract(candidate.payload,'$.result_state.calendar.clock') AS clock
+       FROM json_each(?) adopted
+       JOIN xl_candidates candidate ON candidate.campaign_id=? AND candidate.id=adopted.value
+       JOIN json_each(candidate.payload,'$.events') event
+       JOIN json_each(event.value,'$.change.memories') memory
+       WHERE json_extract(event.value,'$.type')='host_recorded'
+         AND json_extract(memory.value,'$.npc')='pianpian'
+         AND json_extract(memory.value,'$.shared')=1
+         AND json_extract(memory.value,'$.fact') IN (SELECT value FROM json_each(?))
+         AND json_type(candidate.payload,'$.result_state.calendar.clock')='object'
+       ORDER BY adopted.key DESC, event.key DESC, memory.key DESC LIMIT 2`,
+      [JSON.stringify(history), cid, JSON.stringify(facts)]);
+    return rows.reverse().flatMap(({ fact, clock }) => {
+      const parsed = StoryMomentSchema.safeParse(JSON.parse(clock));
+      return parsed.success ? [{ fact, clock: parsed.data }] : [];
+    });
   }
 
   async disclosedLegacyKnowledge(cid: string, history: readonly string[], facts: readonly string[]): Promise<string[]> {

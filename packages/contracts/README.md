@@ -4,7 +4,7 @@ Beta 在 `PlayerSnapshot.scene_meta` 新增两个可选的只读字段。引擎�
 
 这两个字段仅扩展即时快照。原有 `SceneMetaSchema`、正文块和世界状态不变。当前库可在命令回执中缓存时辰，导出备份时去除这两个派生值，导入后查当前进度即可重新取得。保持 0.3.0 的备份格式，严格校验即时快照的宿主须随引擎更新。
 
-Beta 给内部 `StoryContext` 增加可选的 `history_moments`。运行时从当前分支已经采用的回合结果获取候选标识、轮末时刻和接触状态，供主持请求组装时定位跨日和换场。第二阶段的可选 `progress` 按采用顺序带入既有 `host_recorded` 中的备注、标明共享的翩翩见闻、知宥的物品收付。缺少记录时仍可正常接戏。两者均为请求期间的数据，不新增存档字段、事件、公开快照或模型返回字段。
+Beta 的内部 `StoryContext.history_moments` 记录父链上已采用回合的候选标识、轮末时刻和接触状态。可选 `progress` 仅带入原事件明确标为共享的翩翩见闻。原始历史窗口之外的匹配记录由可选 `earlier_witnesses` 携带，最多两条，每条只含轮末时刻和见闻原文。以上均为请求期间的临时资料，缺失时不补写。存档、事件、公开快照和模型返回值均未增加这些字段。
 
 `@xueluo/contracts` 与 `@xueluo/contracts/public` 提供公开类型及其 Zod 校验。界面使用 `@xueluo/contracts/fixtures` 回放公开的 S01–S04。`@xueluo/contracts/ports` 是宿主四个驱动的类型。主持提案、领域事件和私有剧情状态由引擎使用 `@xueluo/contracts/internal`。
 

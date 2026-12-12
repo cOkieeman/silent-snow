@@ -107,7 +107,7 @@ async function initializeRuntime(options: InternalRuntimeOptions, initialState: 
       await tx.put("attempts", context.campaign_id, context.generation_attempt_id, attempt);
     }) : undefined,
     campaignId => transaction(tx => tx.listExposures(campaignId)), options.progressReminders);
-  const jobs = new JobRunner(repo, narrator, options.sqlite, index.banquetAfterword, development);
+  const jobs = new JobRunner(repo, narrator, options.sqlite, index.banquetAfterword, development, options.progressReminders);
   await safe(() => jobs.recover());
 
   async function createCampaign(request: CreateCampaignRequest, state: WorldState, checkpointOpening?: string): Promise<PlayerSnapshot> {

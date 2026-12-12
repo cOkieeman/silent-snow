@@ -9,7 +9,7 @@ import { extractionInstructions } from "./prompt-instructions.js";
 import { scopedSupplement } from "./supplement-scope.js";
 import { buildWriterPrompt, storyHistoryCharacters } from "./writer.js";
 import { historyMarkers } from "./continuity.js";
-import { progressExcerpts } from "./progress.js";
+import { matchingFacts, progressExcerpts } from "./progress.js";
 
 export interface NarrativeTrace {
   generation_attempt_id: string;
@@ -104,6 +104,7 @@ export async function buildStoryContext(index: StoryIndex, input: StoryContext,
   // Keep canonical facts in the engine. Older lines can be read back from SQLite on subsequent turns.
   let remaining = ooc ? 4500 : storyHistoryCharacters;
   const marks = historyMarkers(ctx);
+  const candidateIds: string[] = [];
   const history: { kind: string; text: string; speaker?: string; end?: string }[] = [];
   for (let i = ctx.history.length - 1; i >= 0 && remaining > 0; i--) {
     const item = ctx.history[i]!;
@@ -111,26 +112,21 @@ export async function buildStoryContext(index: StoryIndex, input: StoryContext,
     if (item.text.length > remaining) break;
     const end = marks.get(item.candidate_id);
     marks.delete(item.candidate_id);
+    candidateIds.unshift(item.candidate_id);
     history.unshift({ kind: item.kind, text: item.text, speaker: item.speaker?.display_name, end });
     remaining -= item.text.length;
   }
-  const progress = progressReminders && !ooc ? progressExcerpts(ctx) : undefined;
+  const matches = progressReminders ? matchingFacts(ctx, ctx.state, ctx.previously_disclosed) : [];
   const writerPrompt = (corrections: readonly string[] = []) => {
     const lore = [...turnExcerpts];
     const oocSources = [...excerpts];
     let omitContinuityHints = false;
-    let reminders = progress;
-    const build = (first: number) => buildWriterPrompt(ctx, { history: history.slice(first), standing, omitContinuityHints,
-      excerpts: oocSources, turnExcerpts: lore, illustrations: cgOptions, supplement, corrections, progress: reminders });
+    const build = (first: number, progress?: string[]) => buildWriterPrompt(ctx, {
+      history: history.slice(first), standing, omitContinuityHints,
+      excerpts: oocSources, turnExcerpts: lore, illustrations: cgOptions, supplement, corrections, progress });
     const size = (writer: ReturnType<typeof buildWriterPrompt>) => writer.system.length + writer.user.length;
     let first = 0;
     let writer = build(first);
-    // Preserve the original dialogue over an extra recap, even in very long games.
-    // Recheck on each retry with its own corrections.
-    if (reminders?.length && size(writer) > maxNarrativePromptCharacters) {
-      reminders = undefined;
-      writer = build(first);
-    }
     // Prefer the last exchange and the selected source over optional reminders.
     if (!ooc && size(writer) > maxNarrativePromptCharacters &&
         size(build(Math.max(0, history.length - 1))) > maxNarrativePromptCharacters) {
@@ -152,6 +148,19 @@ export async function buildStoryContext(index: StoryIndex, input: StoryContext,
         if (lore.length) lore.pop();
         else oocSources.pop();
         writer = build(first);
+      }
+    }
+    // Preserve every block and source that fits without recall, even on a
+    // repair attempt. Never split a fact or discard a later correction.
+    if (matches.length && !omitContinuityHints && size(writer) < maxNarrativePromptCharacters) {
+      const lines = progressExcerpts(ctx, matches, new Set(candidateIds.slice(first)), writer.user);
+      while (lines.length) {
+        const enriched = build(first, lines);
+        if (size(enriched) <= maxNarrativePromptCharacters) {
+          writer = enriched;
+          break;
+        }
+        lines.shift();
       }
     }
     const sources: Excerpt[] = [...standing, ...oocSources, ...lore,

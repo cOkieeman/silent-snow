@@ -8,7 +8,7 @@ import { fastForwardBudget, maxPlayerActionMinutes } from "../domain/fast-forwar
 import { narratedMinutes } from "../domain/fast-forward-boundary.js";
 import { isGateOpening } from "../retrieval/index.js";
 import { continuityInstructions, hostProtocol } from "./prompt-instructions.js";
-import { nearbyTimes, recalledLines } from "./continuity.js";
+import { recentNotes, memoryWindows } from "./progress.js";
 import { inventoryReferences } from "./inventory-references.js";
 import { summarizeZodIssues } from "./diagnostics.js";
 import { decodeModelOutput, ModelOutputSyntaxError, type ModelOutputRepair } from "./model-output.js";
@@ -32,7 +32,7 @@ const writerRules = [
   "原稿和编剧补充规则是主持资料。根据本局事实使用，示例、默认日历和后续分支不表示已经发生；补充规则不能改写可见性、玩家授权或已锁结果。",
   "人物依原稿和本局交谈自然演进。已说开的事继续算数，尚未同意的事不写成已经答应。",
   "通常只写知宥亲见、亲闻或确实传到他耳中的事。原稿明确标给玩家看的预制演出，按原稿授权的范围呈现。只呈给玩家的情节不算知宥已经知道。",
-  "人物不替知宥说话、选择或作承诺，不复述已说过的玩家原话。隔墙只写声音和可察线索，未辨身份不点姓名。不要写墙内私情、未送达的命令、原稿未来情节、幕后议论、未裁定的命运或生死。",
+  "旁白和人物都不替知宥说话、选择或作承诺，不复述已说过的玩家原话。隔墙只写声音和可察线索，未辨身份不点姓名。不要写墙内私情、未送达的命令、原稿未来情节、幕后议论、未裁定的命运或生死。",
   "NPC 真等知宥回答或做决定时，把回应机会留给玩家。问句可自然落在对白或有归属的旁白中，之后可留风雪、静候或眼前神态。别替知宥接话，也不要把故事推进到他尚未做的决定之后。",
   "正文与对白必须 100% 使用纯中文自然汉语，严禁夹杂任何英文字母、英文单词、拼音或系统字段名。旁白始终用第二人称「你」指方知宥。原稿即使以知宥或他为主语，也转成你的视角。NPC 台词可以当面称呼知宥，其他人在旁白里照常用他们的称谓。同一幕或前几轮已写过拢袖、拢领、碎发贴颊、垂眼抿唇，就从眼下的事务、物件、脚步和声响接下去。",
   "接上一拍开头。只有确实跨日、进了明显不同的时段或换了大场景，才用天光、灯火、街声等自然交代变化；同场连写不在段首重报年月时辰。不加交代玩家下一步怎么安排的主持人尾句。",
@@ -74,17 +74,11 @@ const relationship = {
 function sceneGuidance(ctx: StoryContext, omitHints = false): string[] {
   const { command, state } = ctx;
   const guidance: string[] = [];
-  if (!omitHints && state.visibility === "face_to_face") {
-    guidance.push("换场时记轮末 visibility，同去仍当面填 face_to_face，已分别填 offstage。");
-  }
-  if (!omitHints && state.inventory.length) {
-    guidance.push("用料时 items_given 记原来整份，items_received 分列成品和余下部分。");
-  }
   if (command.command_type === "player_action") {
     if (!omitHints && state.location === "yongding_gate" && state.gate_queue && !state.gate_tutorial_used && !ctx.decision && !ctx.fate) {
       guidance.push("若按原稿进入偷听教学，此轮须交付 ruling.decision（kind 为 gate_eavesdropping，difficulty_dc 为 10，specialty_key 为 cunning）。正文只写到将要听清的那一刻。选本事、讲解规则和选择掷骰方式由界面展示，不在正文中列选项、问玩家掷骰或提前揭晓结果。只看守卫、不想偷听或离队等其他行动照常裁定。");
     }
-    guidance.push("按玩家本轮授权记录实际经过，条件未满足的行动不结算，勿替玩家决定下一步。");
+    guidance.push("按玩家本轮授权记录实际经过，条件未满足的行动不结算，顺带要做的选择也留给玩家。");
     if (state.response_point.type === "npc_question_pending") {
       guidance.push("玩家可选择先不回答上一轮的问题。依此刻实际行动接续，不替他作答。");
     }
@@ -118,16 +112,6 @@ const storyFormat = [
   '时地、接触、记忆、回应点全在 ruling 内。正常交还行动权可省略 response_point。无新记忆写 "memories":[]。',
   '只输出一个完整 JSON。引语用「」，项间用半角逗号，闭合 ruling 后直接闭合顶层。',
 ].join("");
-
-function recentNotes(notes: readonly string[], limit: number) {
-  const selected: string[] = [];
-  for (let i = notes.length - 1; i >= 0 && limit > 0; i--) {
-    const note = notes[i]!;
-    if (note.length <= limit) selected.unshift(note);
-    limit -= note.length;
-  }
-  return selected;
-}
 
 export function estimatePromptTokens(text: string): number {
   // This display-only estimate is replaced by usage when the provider reports it.
@@ -178,17 +162,12 @@ export function buildWriterPrompt(ctx: StoryContext, material: WriterPromptMater
     return `#${i + 2} ${ref}\n${text}`;
   });
   addLoreSegments();
-  const shared = recentNotes([...(ctx.previously_disclosed ?? []), ...(state.shared_knowledge ?? [])], 3200);
-  const witnessed = recentNotes(state.knowledge.pianpian ?? [], 3500);
+  const { shared, witnessed } = memoryWindows(ctx.state, ctx.previously_disclosed);
   // Long conversations can contain two verbatim copies of the same list.
   // Never imply the rest is shared when the two windows only partly overlap.
   const sameAccount = shared.length === witnessed.length && shared.every((s, i) => s === witnessed[i]) &&
     shared.join("").length >= 320;
-  const quotes = material.omitContinuityHints ? [] : recalledLines(ctx, shared, witnessed);
-  // Repeat only a small, complete inventory near the actual turn request.
-  // Never offer a partial list as if it were the entire inventory.
-  const items = state.inventory;
-  const itemRefs = material.omitContinuityHints ? undefined : inventoryReferences(items);
+  const itemRefs = material.omitContinuityHints ? undefined : inventoryReferences(state.inventory);
   const memory = {
     她已听到或见到: witnessed,
     她的心境: recentNotes(state.reflection, 2200),
@@ -216,8 +195,7 @@ export function buildWriterPrompt(ctx: StoryContext, material: WriterPromptMater
   // Put each character's actual knowledge next to the current scene, after
   // the mixed narration. A later remark need not be an accurate recollection.
   const current = {
-    当前场景: { ...scene, 地点锚点: state.location, 当前已辨身份: state.identity_known, 时刻: `${Math.floor(minute_of_day / 60)}:${String(minute_of_day % 60).padStart(2, "0")}`,
-      ...(!material.omitContinuityHints && { 时刻换算: nearbyTimes(now) }) },
+    当前场景: { ...scene, 地点锚点: state.location, 当前已辨身份: state.identity_known, 时刻: `${Math.floor(minute_of_day / 60)}:${String(minute_of_day % 60).padStart(2, "0")}` },
     幕后人物记忆: {
       用途: "按人分开。前情纪要仅与当事人共享。不可照念或泄露知宥未知的事。",
       ...memory,
@@ -238,13 +216,10 @@ export function buildWriterPrompt(ctx: StoryContext, material: WriterPromptMater
     ...(ctx.fate ? { 已定命运骰: ctx.fate.survived ? "生还" : "未能生还" } : {}),
     这一幕的注意处: sceneGuidance(ctx, material.omitContinuityHints),
     本轮存档核对: continuityInstructions(!!itemRefs),
-    ...(itemRefs ? { 本轮交出对照: Object.fromEntries(itemRefs) }
-      : !material.omitContinuityHints && items.length && JSON.stringify(items).length <= 200
-      ? { 本轮收付前的物件原名: items } : {}),
-    ...(quotes.length ? { 她此前亲口说过的原话: quotes } : {}),
+    ...(itemRefs ? { 本轮交出对照: Object.fromEntries(itemRefs) } : {}),
     ...(material.progress?.length && !material.omitContinuityHints ? {
       主持记录摘记: {
-        用途: "按轮末时间先后排列。私记不算人物已知。",
+        用途: "两人旧日见闻，所标为当轮结束时刻。",
         经过: material.progress,
       },
     } : {}),

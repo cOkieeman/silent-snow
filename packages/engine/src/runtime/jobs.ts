@@ -12,7 +12,7 @@ import { makeDecision, resolveFateRoll } from "../domain/rules.js";
 import { ModelError } from "../providers/index.js";
 import { summarizeZodIssues } from "../narrative/diagnostics.js";
 import { storyHistoryCharacters } from "../narrative/writer.js";
-import { recordedProgress } from "../narrative/progress.js";
+import { matchingFacts, recordedProgress } from "../narrative/progress.js";
 import { ensureFateChoice } from "./fate.js";
 import { decisionView, failure, GameRuntimeError, loadBranch, loadCandidate, loadDecision, loadTurn, readingResponse } from "./projection.js";
 import { canonicalJson, newId } from "./records.js";
@@ -71,7 +71,8 @@ export class JobRunner {
   private readonly live: LiveJobs;
 
   constructor(private readonly repo: SqliteRepository, private readonly narrator: Narrator, driver: SqliteDriver,
-    private readonly readBanquetAfterword: () => Promise<string[]>, private readonly tracePrompts = false) {
+    private readonly readBanquetAfterword: () => Promise<string[]>, private readonly tracePrompts = false,
+    private readonly progressReminders = true) {
     this.live = liveJobsByDriver.get(driver) ?? { claims: new Map(), listeners: new Set() };
     liveJobsByDriver.set(driver, this.live);
   }
@@ -205,14 +206,15 @@ export class JobRunner {
       const previousId = turn.parent_history.at(-1);
       const previous = previousId ? await loadCandidate(tx, campaignId, previousId) : null;
       let remaining = storyHistoryCharacters;
-      for (let i = turn.parent_history.length - 1; i >= 0 && remaining > 0; i--) {
+      let i = turn.parent_history.length - 1;
+      for (; i >= 0 && remaining > 0; i--) {
         const candidate = i === turn.parent_history.length - 1 ? previous! : await loadCandidate(tx, campaignId, turn.parent_history[i]!);
         const blocks = displayBlocks(branch, candidate);
         const saved = candidate.result_state;
         if (turn.command.command_type !== "ooc_question" && saved?.calendar &&
             blocks.some(b => b.kind !== "ooc_question" && b.kind !== "ooc_answer")) {
           moments.push({ candidate_id: candidate.candidate_id, clock: saved.calendar.clock, visibility: saved.visibility,
-            ...recordedProgress(candidate.events) });
+            ...(this.progressReminders && recordedProgress(candidate.events)) });
         }
         remaining -= blocks.reduce((total, block) => total + block.text.length, 0);
         history.unshift(...blocks);
@@ -221,6 +223,8 @@ export class JobRunner {
       const shared = new Set([...state.facts, ...(state.shared_knowledge ?? [])]);
       const unattributed = [...new Set(Object.values(state.knowledge).flat())].filter(fact => !shared.has(fact));
       const previouslyDisclosed = await tx.disclosedLegacyKnowledge(campaignId, turn.parent_history, unattributed);
+      const matches = this.progressReminders && i >= 0 ? matchingFacts(turn, state, previouslyDisclosed) : [];
+      const earlier = matches.length ? await tx.earlierWitnesses(campaignId, turn.parent_history.slice(0, i + 1), matches) : [];
       job.attempt_id = generation_attempt_id;
       job.token = newId("claim_");
       job.status = "running";
@@ -239,6 +243,7 @@ export class JobRunner {
         generation_attempt_id, state_version: branch.state_version, session_revision: campaign.session_revision,
         command: turn.command, state, history,
         ...(moments.length ? { history_moments: moments.reverse() } : {}),
+        ...(earlier.length ? { earlier_witnesses: earlier } : {}),
         ...(previouslyDisclosed.length ? { previously_disclosed: previouslyDisclosed.slice(-1000) } : {}),
         ...(decision?.raw_roll != null ? { decision: decisionView(decision),
           ...(decision.proposal.banquet_check ? { banquet_check: decision.proposal.banquet_check } : {}) } : {}),

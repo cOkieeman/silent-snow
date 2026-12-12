@@ -74,7 +74,8 @@ it("keeps the host's colloquial 昨儿 and 今儿 intact when the actual clock a
   const line = "昨儿才定的『檐雨』，今儿就改『苇灯』——方知宥，你这船怕是不好起名。";
   const reply = await play("船底那两个字，也换成『苇灯』吧。", [says(line)], {});
   expect(reply.prompt.当前场景).toMatchObject({ 时日: "顺治六年二月十四", 时辰: "午正一刻", 时刻: "12:28" });
-  expect(reply.prompt.主持记录摘记.经过).toEqual(["二月十四 午正一刻(12:28) 两人共有见闻 商量好用檐雨作记号"]);
+  expect(reply.prompt.主持记录摘记).toBeUndefined();
+  expect(reply.prompt.幕后人物记忆.她已听到或见到).toContain("商量好用檐雨作记号");
   expect(reply.snapshot.latest_blocks.at(-1)?.text).toBe(line);
   expect(reply.snapshot.scene_meta).toMatchObject({ minute_of_day: 748, traditional_time: "午正一刻" });
   expect(reply.state.elapsed_minutes).toBe(4);
@@ -90,8 +91,8 @@ it("keeps companions together across a new place label under the same backdrop",
     visibility: "face_to_face", identity_known: true, elapsed_minutes: 3 });
   expect(snapshot.stage).toMatchObject({ visibility_mode: "face_to_face", character_asset_id: "char_pianpian_exp_07" });
   const continued = await play("我在廊下听戏。", [narrates("你靠着栏杆听了一会儿。")], { minutes: 1 });
-  expect(continued.prompt.近期经过.at(-1)).toMatchObject({ 内容: "这里倒听得真切。", 轮末: "今日二月十四 午正一刻(12:27)·当面" });
-  expect(continued.prompt.这一幕的注意处.join("")).toContain("同去仍当面");
+  expect(continued.prompt.近期经过.at(-1)).toMatchObject({ 内容: "这里倒听得真切。", 轮末: "二月十四 午正一刻(12:27)·当面" });
+  expect(continued.prompt.这一幕的注意处.join("")).not.toContain("同去仍当面");
   expect(JSON.stringify(continued.snapshot)).not.toMatch(/轮末|见闻核对|history_moments/);
 });
 
@@ -106,7 +107,7 @@ it("keeps a farewell attributed to the speaker after the player leaves alone", a
   expect(snapshot.stage).toMatchObject({ visibility_mode: "offstage", character_asset_id: null });
   const continued = await play("我站在巷口。", [narrates("巷口有一口井。")], {});
   expect(continued.prompt.这一幕的注意处.join("")).not.toContain("同去仍当面");
-  expect(continued.prompt.近期经过.at(-1).轮末).toBe("今日二月十四 午正一刻(12:29)·不同场");
+  expect(continued.prompt.近期经过.at(-1).轮末).toBe("二月十四 午正一刻(12:29)·不同场");
 });
 
 it("accepts a move without a final contact field without retrying or inferring company from dialogue", async () => {
@@ -127,7 +128,7 @@ it("replaces a bundled paper entry with the boat and the remaining sheet exactly
   ], { items_given: [bundle], items_received: ["纸船", "厚纸一张"] });
   expect(state.inventory).toEqual(["木梳", "纸船", "厚纸一张"]);
   const later = await play("我把船递给翩翩。", [narrates("翩翩托住了纸船。")], { items_given: ["纸船"] });
-  expect(later.prompt.这一幕的注意处.join("")).toContain("成品和余下部分");
+  expect(later.prompt.本轮存档核对).toContain("成品和余下部分");
   expect(later.state.inventory).toEqual(["木梳", "厚纸一张"]);
 });
 
@@ -139,17 +140,18 @@ it("hands over one boat, accepts it for safekeeping and returns it and the purse
   const butterflies = "铜镇纸蝶两枚（夹书页）";
   const play = await session([drawing, gift]);
   const given = await play("船是给你的。", [narrates("她收了船，将两枚镇纸蝶交给你。")],
-    { items_given: ["物2·折纸小船一只"], items_received: [butterflies] });
-  expect(given.prompt.本轮交出对照["物2·折纸小船一只"]).toBe(gift);
-  expect(given.prompt.本轮存档核对).toContain("左侧短名");
+    { items_given: [gift], items_received: [butterflies] });
+  expect(given.prompt.本轮交出对照).toBeUndefined();
+  expect(given.prompt.主持记录.随身物件).toEqual([drawing, gift]);
+  expect(given.prompt.本轮存档核对).toContain("完整原名");
   expect(given.prompt.这一幕的注意处.join("")).not.toContain("消耗前整条原名");
   expect(given.state.inventory).toEqual([drawing, butterflies]);
   const held = await play("我替她拿稳，一会儿就还。", [narrates("你收好她托你照看的船和荷包。")],
     { items_received: [kept, purse] });
   expect(held.state.inventory).toEqual([drawing, butterflies, kept, purse]);
-  expect(JSON.stringify(held.prompt.主持记录摘记)).not.toContain("物2·");
+  expect(held.prompt.主持记录摘记).toBeUndefined();
   const returned = await play("我把两件都还给她。", [narrates("船和荷包都回到她手里。")],
-    { items_given: ["物3·折纸小船一只", "物4·绣面小荷包一只"] });
+    { items_given: [kept, purse] });
   expect(returned.state.inventory).toEqual([drawing, butterflies]);
   expect(JSON.stringify(returned.snapshot)).not.toContain("物3·");
 });
@@ -162,7 +164,8 @@ it("requires both the item number and name and never guesses from a similar desc
   expect(untouched.state.inventory).toEqual([first, second, "荷包"]);
   const handoff = await play("我把画月的也递给她。", [narrates("画着月亮的也给了她。")],
     { items_given: ["物2·纸船一只"] });
-  expect(handoff.prompt.本轮交出对照).toEqual({ "物1·纸船一只": first, "物2·纸船一只": second, "物3·荷包": "荷包" });
+  expect(handoff.prompt.本轮交出对照).toEqual({ "物1·纸船一只": first, "物2·纸船一只": second });
+  expect(handoff.prompt.本轮存档核对).toContain("左侧短名");
   expect(handoff.state.inventory).toEqual([first, "荷包"]);
   const legacy = await play("我把画花的收在柜上。", [narrates("掌柜接过了船。")], { items_given: [first] });
   expect(legacy.state.inventory).toEqual(["荷包"]);

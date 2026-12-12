@@ -84,9 +84,7 @@ it("keeps a premise-only handoff, exchanged receipt and final settlement across 
   await run.reopen();
   const again = await run.turn("我还能再取一回么？", narration("掌柜指了指你怀里的布，摇摇头。"), {});
   expect(again.主持记录).toMatchObject({ 随身物件: ["青布"], notes: [stored, settled] });
-  expect(again.主持记录摘记.经过).toEqual([
-    expect.stringContaining(settled), expect.stringContaining("交出或耗用「木牌」，收到「青布」"),
-  ]);
+  expect(again.主持记录摘记).toBeUndefined();
   expect(await run.state()).toMatchObject({ inventory: ["青布"], host: { notes: [stored, settled] } });
 });
 
@@ -129,12 +127,16 @@ it("remembers the last revision even when it repeats the first, then drops the a
   await run.reopen();
   expect((await run.state()).knowledge.pianpian).toEqual([a, b]);
   const prompt = await run.turn("明日之约，凭纸燕相认。今儿我只站在原处。", narration("你仍站在茶铺前。"), {});
-  expect(prompt.主持记录摘记.经过).toEqual([a, b, a].map(s => expect.stringContaining(s)));
+  expect(prompt.主持记录摘记).toBeUndefined();
+  expect(prompt.近期经过.slice(-6).map((b: { 内容: string }) => b.内容)).toEqual([
+    "就这么约好？", "她点头应了。", "咱们换个地方？", "她也说好。", "我又想去老地方了。", "她笑着答应。",
+  ]);
   expect(JSON.stringify(run.here())).not.toMatch(/主持记录摘记|进展记法/);
   await run.backTo(first);
   await run.reopen();
   const next = await run.turn("我不打算赴约，先在这里看雪。", narration("一片雪落在你的袖上。"), {});
-  expect(next.主持记录摘记.经过).toEqual([expect.stringContaining(a)]);
+  expect(next.主持记录摘记).toBeUndefined();
+  expect(next.前情纪要).toEqual([a]);
   expect(JSON.stringify(next)).not.toMatch(/槐花茶铺|擅自另约/);
   expect((await run.state()).knowledge.pianpian).toEqual([a]);
 });
@@ -146,7 +148,46 @@ it("disables stage two for one runtime without dropping the first stage or chang
   await run.reopen();
   const prompt = await run.turn("我在门口等。", narration("檐角在滴水。"), {});
   expect(prompt.主持记录.notes).toEqual([note]);
-  expect(prompt.当前场景.时刻换算).toBeTruthy();
+  expect(prompt.当前场景.时辰).toBeTruthy();
+  expect(prompt.当前场景.时刻换算).toBeUndefined();
   expect(prompt.主持记录摘记).toBeUndefined();
   expect(prompt.进展记法).toBeUndefined();
 });
+
+it("recalls only the adopted shared event past the raw SQLite history window after a fork and restart", async () => {
+  const run = await session();
+  const heard = "石桥纸燕折了左翅，两人叫它缺月。";
+  const discarded = "石桥纸燕后来又取名为飞絮。";
+  const coincidence = "石桥纸燕系在铺子后门。";
+  const shared = (fact: string) => ({ npc: "pianpian", fact, shared: true });
+  await run.turn("翩翩，咱们给它取个名。", narration("她指着燕子左翅笑了。"), { memories: [shared(heard)] });
+  const ancestor = run.here().latest_blocks[0]!.turn_id;
+  await run.turn("咱们给它改个名吧。", narration("她另起了个名。"), { memories: [shared(discarded)] });
+  await run.backTo(ancestor);
+  // A different NPC has shared both lines in this branch. Merely intersecting
+  // the two sets, or reading all campaigns' adopted candidates, would leak.
+  const independent = [discarded, coincidence].flatMap(fact => [
+    { npc: "guard", shared: true, fact }, { npc: "pianpian", shared: false, fact },
+  ]);
+  await run.turn("我把手放回桌面。", narration("一滴水落在桌上。"), { memories: independent });
+  const filler = Array.from({ length: 30 }, (_, i) => shared("第" + i + "扇窗，" + "窗外细雨。".repeat(26)));
+  await run.turn("我看看窗外。", narration("雨幕遮住了去路。"), {
+    memories: filler.slice(0, 15).map(({ fact }) => ({ npc: "guard", fact: "门外" + fact })),
+  });
+  const rain = { kind: "narration", text: "细雨打着窗纸。".repeat(2100) } as const;
+  await run.turn("我在茶铺坐一会儿。", Array.from({ length: 16 }, () => rain), { memories: filler });
+  await run.reopen();
+  const before = await run.state();
+  const input = "咱们那只石桥纸燕，叫什么来着？";
+  const prompt = await run.turn(input, narration("她指了指左翅。"), {});
+  expect(prompt.主持记录摘记?.经过).toEqual([expect.stringContaining(heard)]);
+  const { 主持记录摘记, ...rest } = prompt;
+  expect(JSON.stringify(rest)).not.toContain(heard);
+  expect(JSON.stringify(prompt)).not.toMatch(/飞絮|铺子后门|earlier_witnesses|candidate_id/);
+  expect(JSON.stringify(run.here())).not.toMatch(/主持记录摘记|缺月|飞絮/);
+  expect((await run.state()).knowledge).toEqual(before.knowledge);
+  await run.reopen();
+  const unrelated = await run.turn("雨停了没有？", narration("雨丝渐细。"), {});
+  expect(unrelated.主持记录摘记).toBeUndefined();
+  expect(JSON.stringify(unrelated)).not.toContain(heard);
+}, 20_000);

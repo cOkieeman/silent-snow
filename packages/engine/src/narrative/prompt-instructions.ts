@@ -7,9 +7,9 @@ const ledger = '{"items_given":[],"items_received":[],"facts":[],"memories":[],"
 export const continuityInstructions = (useRefs = false) => [
   '写完 blocks 后先填 ruling 的五个数组 ' + ledger + '，无变化的填 []，再加 minutes、response_point 等字段。停下等掷骰时例外，只填 decision。',
   'items_given 记知宥交出、归还或耗用的物件，' + (useRefs
-    ? '只在这一栏使用「本轮交出对照」的左侧短名（编号和物名），按右侧原名辨别同名物件。'
+    ? '沿用完整原名。同名物件也可用「本轮交出对照」左侧短名（编号和物名）。'
     : '沿用随身清单的完整原名。') +
-    'items_received 记新到手的物件，含代管。仅展示不转手。只有这两栏增减物品。',
+    'items_received 记新到手的物件，含代管。仅展示不转手。只有这两栏增减物品。拆用整份物料时，items_given 记原来整份，items_received 分列成品和余下部分。',
   'facts 记知宥得知的事实。memories 分人记实际见闻（知宥也知道用 shared:true）。notes 简记保管、履行等进展。未定的提议与已达成的约定分开记，约定只记实际说定的时地、记号和条件。',
 ].join("\n");
 
@@ -42,7 +42,6 @@ export const extractionInstructions = [
   '用 {"ruling":' + ledger + '} 记录变化。minutes 为实际经过的分钟数；有 waited_minutes 时与其一致。location_label 为实际抵达的公开地名，location 可选背景锚点：' + LocationSchema.options.join("、") + '。',
   'visibility 只指与翩翩的接触，用 face_to_face、behind_wall、unknown_voice 或 offstage；identified 表示已辨认。facts 只记知宥知道的事实字符串数组。回应点 response_point.type 用 free_action、continue_allowed 或 npc_question_pending（另填 question）。',
   continuityInstructions(),
-  '拆用整份物料时，items_given 记原来整份，items_received 分列成品和余下部分。',
   '正文停在明确提出的判定前时可转录 decision 的 kind、action_summary、difficulty_dc、specialty_key、success_stakes、failure_stakes。已有结果不再提议。演出 presentation 仅选与眼前所见吻合的 illustration_options，或当面已辨人物的表情。上述字段均置于 ruling 内。',
   suggestions,
 ].join("\n");

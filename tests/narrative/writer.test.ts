@@ -141,7 +141,8 @@ it("hands off permitted scenes without prescribing camera angles or guard dialog
     return JSON.parse(buildWriterPrompt({ ...ctx, state }, material).user);
   };
   const gatePrompt = supported("yongding_gate", 10);
-  expect(gatePrompt.这一幕的注意处.join("\n")).toContain("勿替玩家决定下一步");
+  expect(gatePrompt.这一幕的注意处.join("\n")).toContain("顺带要做的选择也留给玩家");
+  expect(buildWriterPrompt(ctx, material).system).toContain("旁白和人物都不替知宥说话、选择或作承诺");
   expect(gatePrompt.这一幕的注意处.join("\n")).not.toMatch(/查验桌|红痕|板车|高个|矮个|转送|交接/u);
   const temple = supported("pox_temple", 11);
   expect(temple.主持记录.已相认).toBe(false);

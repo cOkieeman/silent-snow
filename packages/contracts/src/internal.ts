@@ -153,11 +153,10 @@ export const StoryContextSchema = z.strictObject({
   history_moments: z.array(z.strictObject({
     candidate_id: identifier, clock: StoryMomentSchema, visibility: VisibilitySchema,
     // Ordered evidence from the adopted event. No decisions or future state.
-    progress: z.array(z.strictObject({
-      notes: notes.optional(), witnessed: notes.optional(),
-      given: notes.optional(), received: notes.optional(),
-    })).optional(),
+    progress: z.array(z.strictObject({ witnessed: notes })).optional(),
   })).optional(),
+  // Matching shared events older than the raw block window, in adopted order.
+  earlier_witnesses: z.array(z.strictObject({ clock: StoryMomentSchema, fact: label })).max(2).optional(),
   previously_disclosed: stringList.optional(),
   fate: z.strictObject({survived:z.boolean()}).optional(),
 });

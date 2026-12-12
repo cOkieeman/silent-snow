@@ -4,107 +4,99 @@ import { recordedTime } from "./continuity.js";
 
 type Moment = NonNullable<StoryContext["history_moments"]>[number];
 
-// Called while loading the adopted parent history. Memories in WorldState are
-// deduplicated, so their array order alone cannot represent A -> B -> A.
+export function recentNotes(notes: readonly string[], limit: number) {
+  const selected: string[] = [];
+  for (let i = notes.length - 1; i >= 0 && limit > 0; i--) {
+    const note = notes[i]!;
+    if (note.length <= limit) selected.unshift(note);
+    limit -= note.length;
+  }
+  return selected;
+}
+
+export function memoryWindows(state: StoryContext["state"], disclosed: readonly string[] = []) {
+  return {
+    shared: recentNotes([...disclosed, ...(state.shared_knowledge ?? [])], 3200),
+    witnessed: recentNotes(state.knowledge.pianpian ?? [], 3500),
+  };
+}
+
+// Preserve provenance. Two people knowing identical words does not prove
+// that this was a shared memory, nor does a private note or a transfer.
 export function recordedProgress(events: readonly WorldEvent[]): Pick<Moment, "progress"> {
   const progress: NonNullable<Moment["progress"]> = [];
   for (const event of events) {
     if (event.type !== "host_recorded") continue;
-    const { notes, memories, items_given: given, items_received: received } = event.change;
-    const witnessed = memories?.filter(m => m.shared && m.npc === "pianpian").map(m => m.fact);
-    if (notes?.length || witnessed?.length || given?.length || received?.length) {
-      progress.push({ notes, witnessed, given, received });
-    }
+    const witnessed = event.change.memories?.filter(m => m.shared && m.npc === "pianpian").map(m => m.fact);
+    if (witnessed?.length) progress.push({ witnessed });
   }
   return progress.length ? { progress } : {};
 }
 
-// Match only a concrete phrase, or two separate fragments in one record.
-// No phrase is a trigger for accepting or blocking an action. A match can
-// only surface the original line, never create a status or join two facts.
-function related(text: string, cue: string) {
-  // Keep both fragments close together and in order in both passages.
-  // A common name at the start and a common verb at the end are insufficient.
-  for (let i = 0; i + 3 < text.length; i++) {
-    const pair = text.slice(i, i + 2);
-    if (!/^[\p{L}\p{N}]{2}$/u.test(pair)) continue;
-    const at = cue.indexOf(pair);
-    if (at < 0) continue;
-    const near = cue.slice(at + 2, at + 10);
-    for (let j = i + 2; j <= i + 8 && j + 1 < text.length; j++) {
-      const next = text.slice(j, j + 2);
-      if (pair !== next && /^[\p{L}\p{N}]{2}$/u.test(next) && near.includes(next)) return true;
+// Two nearby, ordered pairs per clause. Names by themselves identify
+// participants, not a topic. Index every occurrence, including a second
+// mention in the same line. Only the lookup uses these keys.
+function* fragments(text: string) {
+  for (const clause of text.split(/林?翩翩|方?知宥|[^\p{L}\p{N}]+/u)) {
+    for (let i = 0; i + 3 < clause.length; i++) {
+      const pair = clause.slice(i, i + 2);
+      for (let j = i + 2; j <= i + 8 && j + 1 < clause.length; j++) {
+        const next = clause.slice(j, j + 2);
+        if (pair !== next) yield pair + next;
+      }
     }
   }
-  return false;
 }
 
-type Source = "主持私记" | "两人共有见闻" | "知宥收付";
-type Entry = { source: Source; text: string; at: string; turn: Moment };
+// Cheap prefilter before reading any distant events. The intersection
+// is necessary but not sufficient. Require a specific shared event below.
+export function matchingFacts({ command }: Pick<StoryContext, "command">, state: StoryContext["state"],
+  disclosed?: readonly string[]) {
+  if (command.command_type !== "player_action" || !state.identity_known || state.visibility !== "face_to_face") return [];
+  const { shared, witnessed } = memoryWindows(state, disclosed);
+  const visible = new Set([...shared, ...witnessed]);
+  const heard = new Set(state.knowledge.pianpian);
+  const candidates = (state.shared_knowledge ?? []).filter(fact => !visible.has(fact) && heard.has(fact) &&
+    fact.length <= 160 && !/[\r\n]/u.test(fact));
+  if (!candidates.length) return [];
+  const cue = new Set(fragments(command.payload.text));
+  if (!cue.size) return [];
+  // An older appointment must not get extra emphasis when a change on the
+  // same topic is already in view. Do not infer which promise is binding.
+  const covered = new Set<string>();
+  for (const fact of visible) {
+    for (const key of fragments(fact)) if (cue.has(key)) covered.add(key);
+  }
+  return candidates.filter(fact => {
+    let match = false;
+    for (const key of fragments(fact)) {
+      if (covered.has(key)) return false;
+      if (cue.has(key)) match = true;
+    }
+    return match;
+  });
+}
 
-export function progressExcerpts(ctx: StoryContext) {
-  if (ctx.command.command_type === "ooc_question" || !ctx.history_moments?.length) return [];
+export function progressExcerpts(ctx: StoryContext, matches: readonly string[], retained: ReadonlySet<string>, user: string) {
+  const wanted = new Set(matches);
   const adopted = new Set(ctx.history.filter(b => b.kind !== "ooc_question" && b.kind !== "ooc_answer")
     .map(b => b.candidate_id));
-  const notes = new Set(ctx.state.host?.notes);
-  const shared = new Set(ctx.state.shared_knowledge);
-  const heard = new Set(ctx.state.knowledge.pianpian);
-  const rows: Entry[] = [];
-  const moments = ctx.history_moments.slice(-64).filter(m => adopted.has(m.candidate_id));
-  const latest = moments.at(-1);
-  for (const turn of moments) {
-    if (!turn.progress?.length) continue;
-    const { minute_of_day: m } = turn.clock;
-    const at = describeStoryMoment(turn.clock).lunar_date.replace(/^顺治六年/u, "") +
-      " " + recordedTime(m);
-    const add = (source: Source, text: string) => {
-      if (text.length <= 160 && !/[\r\n]/u.test(text)) rows.push({ source, text, at, turn });
-    };
-    for (const record of turn.progress) {
-      // Do not resurface old private notes, inferred plans or guesses by
-      // matching player words. Only the latest turn supplies private updates.
-      if (turn === latest) {
-        for (const note of record.notes ?? []) if (notes.has(note)) add("主持私记", note);
-      }
-      if (ctx.state.identity_known && ctx.state.visibility === "face_to_face") {
-        for (const fact of record.witnessed ?? []) {
-          if (shared.has(fact) && heard.has(fact)) add("两人共有见闻", fact);
-        }
-      }
-      if (turn !== latest) continue;
-      const transfer = [record.given?.length && "交出或耗用「" + record.given.join("」「") + "」",
-        record.received?.length && "收到「" + record.received.join("」「") + "」"].filter(Boolean);
-      if (transfer.length) add("知宥收付", transfer.join("，"));
+  const rows = [...(ctx.earlier_witnesses ?? [])];
+  for (const turn of ctx.history_moments ?? []) {
+    if (!adopted.has(turn.candidate_id)) continue;
+    for (const record of turn.progress ?? []) for (const fact of record.witnessed) {
+      if (retained.has(turn.candidate_id)) wanted.delete(fact);
+      else if (wanted.has(fact)) rows.push({ fact, clock: turn.clock });
     }
   }
-  const payload = ctx.command.payload;
-  const input = "text" in payload ? payload.text : "until" in payload ? payload.until ?? "" : "";
-  const current = rows.filter(r => r.turn === latest);
-  const direct = current.filter(r => r.source === "两人共有见闻");
-  // When a direct account exists, do not give a possibly contradictory
-  // private paraphrase equal prominence. It stays in the original notes.
-  const updates = direct.length ? direct.slice(-2) : current.filter(r => r.source === "主持私记").slice(-2);
-  const transfer = current.filter(r => r.source === "知宥收付").at(-1);
-  if (transfer) updates.push(transfer);
-  const earlier = rows.filter(r => r.turn !== latest && r.source === "两人共有见闻");
-  const selected = new Set<Entry>();
-  for (const cue of [input, ...current.map(r => r.text)]) {
-    for (let i = earlier.length - 1; i >= 0 && selected.size < 2; i--) {
-      const row = earlier[i]!;
-      if (related(row.text, cue)) selected.add(row);
-    }
-    if (selected.size >= 2) break;
-  }
-  const show = new Set([...updates, ...selected]);
-  // Keep private evidence, direct exchanges and transfers separate. Never
-  // label an earlier note as the final outcome. More recent records win space.
   const lines: string[] = [];
-  for (const r of rows.reverse()) {
-    if (!show.has(r)) continue;
-    const line = r.at + " " + r.source + " " + r.text;
-    // A truncated negation can reverse the meaning of a record.
+  for (const { fact, clock } of rows.reverse()) {
+    if (!wanted.delete(fact) || user.includes(JSON.stringify(fact).slice(1, -1))) continue;
+    const date = describeStoryMoment(clock).lunar_date.replace(/^顺治六年/u, "");
+    const line = date + " " + recordedTime(clock.minute_of_day) + " " + fact;
     if (JSON.stringify([line, ...lines]).length > 480) break;
     lines.unshift(line);
+    if (lines.length === 2) break;
   }
   return lines;
 }
