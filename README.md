@@ -5,6 +5,7 @@
 **顺治六年早春北京 · 完全本地优先（Local-First）单故事 AI 互动叙事与轻跑团客户端**
 
 ![应用版本](https://img.shields.io/badge/App-v0.9.2-8c2d19?style=flat-square)
+![开发分支](https://img.shields.io/badge/Branch-beta-9e6721?style=flat-square)
 ![故事基线](https://img.shields.io/badge/Story-v25.1-2f4858?style=flat-square)
 ![平台支持](https://img.shields.io/badge/Platforms-Windows%20%7C%20macOS%20%7C%20Android%20%7C%20iOS-4a6b53?style=flat-square)
 ![自动化测试](https://img.shields.io/badge/Tests-See%20VERIFICATION.md-3a5a40?style=flat-square)
@@ -21,6 +22,8 @@
 <img src="./docs/screenshots/01-cover-desktop.png" alt="哀鸿·雪落无声 卷首封面" width="100%" />
 
 </div>
+
+> **Beta 开发线**　当前分支为 `beta`，从客户端 v0.9.2、故事 v25.1 分出。这里先验证长局记忆、时间和换场的改动。首个独立安装包暂定 v0.9.3-beta.1，尚未发布。[分支与发行计划](docs/BETA.md)
 
 ---
 
@@ -86,7 +89,7 @@
 
 ## 剧本与版本维护
 
-由作者本人统一维护。日常试戏使用工作台和独立草稿，定稿后按[个人维护手册](./docs/handoff/SCRIPT_SYNC_AGENT_PLAYBOOK.md)校验、对比和归档。当前故事以 `main` 中的 `STORY_VERSION` 与对应的只读原稿为准。旧的交稿台、`script` 分支和定时巡检均已退出日常流程。
+由作者本人统一维护。日常试戏使用工作台和独立草稿，定稿后按[个人维护手册](./docs/handoff/SCRIPT_SYNC_AGENT_PLAYBOOK.md)校验、对比和归档。各分支以自身的 `STORY_VERSION` 与对应的只读原稿为准。旧的交稿台、`script` 分支和定时巡检均已退出日常流程。
 
 客户端与故事分别编号。需要 Apple 构建时再按[平台指南](./docs/handoff/MAC_AND_IOS_BUILD_GUIDE.md)处理 `feat/mac-ios` 构建分支。Windows 与 Android 在本机打包。
 
