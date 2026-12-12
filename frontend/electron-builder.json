@@ -9,6 +9,7 @@
   "afterPack": "scripts/mac-after-pack.cjs",
   "files": [
     "dist/**/*",
+    "!dist/**/*.map",
     "!dist/recall/**/*",
     "!dist/assets/runtime-preset.dat",
     "!dist/builtin-model.local.json",

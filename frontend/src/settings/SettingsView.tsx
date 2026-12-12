@@ -1653,7 +1653,7 @@ export function SettingsView({ session, active = true }: SettingsViewProps) {
             padding: '4px 0 8px'
           }}
         >
-          哀鸿 · 雪落无声 v{typeof __APP_VERSION__ !== 'undefined' ? __APP_VERSION__ : '0.9.2'} · 故事基线 {session.snapshot?.story_version || STORY_VERSION}
+          哀鸿 · 雪落无声 v{typeof __APP_VERSION__ !== 'undefined' ? __APP_VERSION__ : '0.9.3'} · 故事基线 {session.snapshot?.story_version || STORY_VERSION}
         </div>
       </div>
     </div>

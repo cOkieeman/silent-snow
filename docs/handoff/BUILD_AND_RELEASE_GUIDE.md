@@ -4,6 +4,8 @@
 
 ---
 
+从 0.9.3 起，新机器首次构建带语义回查的版本前，在仓库根目录执行 `node scripts/prepare-recall-model.mjs`。之后可用 `node scripts/prepare-recall-model.mjs --check` 离线核对。打包时检查日志是否显示 `BGE enabled`，缺少模型时只启用文字回查。此模型与内置体验线路分开，纯净包也能使用。
+
 ## 1. Windows PC 独立 `.exe` 构建
 
 - **最简单方式**：直接双击 [frontend/一键打包PC版.cmd](../../frontend/一键打包PC版.cmd)

@@ -4,7 +4,7 @@
 
 **顺治六年早春北京 · 完全本地优先（Local-First）单故事 AI 互动叙事与轻跑团客户端**
 
-![应用版本](https://img.shields.io/badge/App-v0.9.2-8c2d19?style=flat-square)
+![应用版本](https://img.shields.io/badge/App-v0.9.3-8c2d19?style=flat-square)
 ![故事基线](https://img.shields.io/badge/Story-v25.1-2f4858?style=flat-square)
 ![平台支持](https://img.shields.io/badge/Platforms-Windows%20%7C%20macOS%20%7C%20Android%20%7C%20iOS-4a6b53?style=flat-square)
 ![自动化测试](https://img.shields.io/badge/Tests-See%20VERIFICATION.md-3a5a40?style=flat-square)
@@ -22,7 +22,7 @@
 
 </div>
 
-> **引擎更新**　主线已合入本轮 Beta 改动，故事基线仍为 v25.1。查看[给编剧的更新说明](docs/引擎更新说明-编剧版.md)、[改约与人物见闻验收](tests/Beta改约与人物见闻验收.md)和[独立 Beta 开发计划](docs/BETA.md)。
+> **[0.9.3 更新说明](docs/0.9.3更新说明.md)**　可以直接从永定门开局。问起「咱们之前一起折的那个东西」时，主持能回查共同见闻。故事基线仍为 v25.1。另见[给编剧的说明](docs/引擎更新说明-编剧版.md)、[试戏与实测](docs/Beta旧事语义回查.md)和[独立 Beta 开发计划](docs/BETA.md)。
 
 ---
 

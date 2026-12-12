@@ -1,6 +1,7 @@
 ﻿param(
   [ValidateSet('debug', 'release')]
   [string]$BuildType = 'debug',
+  [switch]$Offline,
   [switch]$OpenFolder,
   [switch]$WithBuiltin
 )
@@ -137,12 +138,13 @@ if (Test-Path $gradleProps) {
 # Use an ASCII NTFS junction when the workspace path contains non-ASCII characters (Windows AGP/aapt2 safety)
 $buildRoot = $frontendDir.Path
 $tempJunc = $null
+$gradleFlags = @('--no-daemon')
+if ($Offline) { $gradleFlags += @('--offline', '-Pandroid.builder.sdkDownload=false') }
 if ($buildRoot -match '[^\x00-\x7F]') {
   New-Item -ItemType Directory -Force -Path 'C:\Android' | Out-Null
-  $tempJunc = 'C:\Android\xueluo_frontend_build'
-  if (Test-Path $tempJunc) { cmd.exe /c "rmdir `"$tempJunc`"" | Out-Null }
-  cmd.exe /c "mklink /J `"$tempJunc`" `"$buildRoot`"" | Out-Null
-  $buildRoot = $tempJunc
+  $junctionPath = Join-Path 'C:\Android' ('xueluo-build-' + [guid]::NewGuid().ToString('N'))
+  $tempJunc = New-Item -ItemType Junction -Path $junctionPath -Target $buildRoot
+  $buildRoot = $tempJunc.FullName
 }
 
 Push-Location (Join-Path $buildRoot 'android')
@@ -150,22 +152,25 @@ try {
   if ($BuildType -eq 'release') {
     $srcApk = Join-Path $frontendDir 'android\app\build\outputs\apk\release\app-release.apk'
     if (Test-Path $srcApk) { Remove-Item -LiteralPath $srcApk -Force }
-    Invoke-Checked 'gradlew assembleRelease' { .\gradlew.bat assembleRelease --no-daemon }
+    Invoke-Checked 'gradlew assembleRelease' { .\gradlew.bat assembleRelease @gradleFlags }
     if (-not (Test-Path $srcApk)) {
       throw '正式 Release 构建未生成已签名的 app-release.apk（拒绝将 app-release-unsigned.apk 冒充正式包）。请检查 keystore.properties 与签名配置。'
     }
   } else {
     $srcApk = Join-Path $frontendDir 'android\app\build\outputs\apk\debug\app-debug.apk'
     if (Test-Path $srcApk) { Remove-Item -LiteralPath $srcApk -Force }
-    Invoke-Checked 'gradlew assembleDebug' { .\gradlew.bat assembleDebug --no-daemon }
+    Invoke-Checked 'gradlew assembleDebug' { .\gradlew.bat assembleDebug @gradleFlags }
     if (-not (Test-Path $srcApk)) {
       throw "未找到本轮生成的 Debug APK：$srcApk"
     }
   }
 } finally {
   Pop-Location
-  if ($tempJunc -and (Test-Path $tempJunc)) {
-    cmd.exe /c "rmdir `"$tempJunc`"" | Out-Null
+  if ($tempJunc) {
+    $link = Get-Item -LiteralPath $tempJunc.FullName -Force
+    if ($link.LinkType -eq 'Junction' -and $link.Target -eq $frontendDir.Path) {
+      [System.IO.Directory]::Delete($link.FullName, $false)
+    }
   }
 }
 
