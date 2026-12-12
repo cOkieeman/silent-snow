@@ -4,9 +4,13 @@ import { maxPlayerActionMinutes } from "../domain/fast-forward.js";
 // The host supplies the changes. A blocks-only legacy reply uses the same
 // vocabulary for transcription. Display annotations never see this instruction.
 const ledger = '{"items_given":[],"items_received":[],"facts":[],"memories":[],"notes":[]}';
-export const continuityInstructions = [
+export const continuityInstructions = (useRefs = false) => [
   '写完 blocks 后先填 ruling 的五个数组 ' + ledger + '，无变化的填 []，再加 minutes、response_point 等字段。停下等掷骰时例外，只填 decision。',
-  '核对知宥实际保管的物件。离手、耗用的原名放 items_given，到手放 items_received。暂替人收起也算到手，已在随身清单的不重收。看过、打算交付不算交接。不同用途分条记。用掉组合中的一部分，交出整条原名，再收回余物和成品。寄取、归还、前史持物也算，凭物单列。只有这两栏增减物品，日常用具不必逐件登记。',
+  '核对知宥实际保管的物件。' + (useRefs
+    ? '已交出、归还或耗用的在册物件，items_given 只抄「本轮交出对照」的左侧短名，含编号和物名。右侧原名用来辨别同名物件。短名只填在这一栏。'
+    : '离手、耗用的原名放 items_given，') +
+    '到手放 items_received。暂替人收起也算到手，已在随身清单的不重收。看过、打算交付不算交接。不同用途分条记。用掉组合中的一部分，交出整条' +
+    (useRefs ? '短名' : '原名') + '，再收回余物和成品。寄取、归还、前史持物也算，凭物单列。只有这两栏增减物品，日常用具不必逐件登记。',
   'facts 记知宥得知的事实。memories 只记各人实际获悉的事（知宥也知道用 shared:true）。notes 用字符串数组简记物件和凭物由谁保管、是否已结清等后续所需进展，不照抄正文或 facts。',
   '约定和改约要有对方明确应允或按提议回应的依据。仅凭沉默、反问或没有回敲，不能认定应允。逐栏核对 facts、memories 和 notes，提议未定时连私记也只记谁提出、对方实际反应和未确认之处，追问时仍按此接续。确已说定才记双方约定的时间、地点、记号和保留条件，实际听到的人各记一条，履行或取消另记。',
 ].join("\n");
@@ -40,7 +44,7 @@ export const extractionInstructions = [
   '【协议提取】整理本轮正文已经明确的变化，不得评价、退回、补写或重判剧情。只输出 JSON 对象，省略未发生的事实。不要返回 blocks。',
   '用 {"ruling":' + ledger + '} 记录变化。minutes 为实际经过的分钟数；有 waited_minutes 时与其一致。location_label 为实际抵达的公开地名，location 可选背景锚点：' + LocationSchema.options.join("、") + '。',
   'visibility 只指与翩翩的接触，用 face_to_face、behind_wall、unknown_voice 或 offstage；identified 表示已辨认。facts 只记知宥知道的事实字符串数组。回应点 response_point.type 用 free_action、continue_allowed 或 npc_question_pending（另填 question）。',
-  continuityInstructions,
+  continuityInstructions(),
   '正文停在明确提出的判定前时可转录 decision 的 kind、action_summary、difficulty_dc、specialty_key、success_stakes、failure_stakes。已有结果不再提议。演出 presentation 仅选与眼前所见吻合的 illustration_options，或当面已辨人物的表情。上述字段均置于 ruling 内。',
   suggestions,
 ].join("\n");

@@ -8,6 +8,7 @@ import { narratedMinutes } from "../domain/fast-forward-boundary.js";
 import { isGateOpening } from "../retrieval/index.js";
 import { continuityInstructions, hostProtocol } from "./prompt-instructions.js";
 import { nearbyTimes, recalledLines } from "./continuity.js";
+import { inventoryReferences } from "./inventory-references.js";
 import { summarizeZodIssues } from "./diagnostics.js";
 import { decodeModelOutput, ModelOutputSyntaxError, type ModelOutputRepair } from "./model-output.js";
 
@@ -69,14 +70,16 @@ const relationship = {
   completed: "已经按本局事实实施",
 };
 
-function sceneGuidance(ctx: StoryContext, omitHints = false): string[] {
+function sceneGuidance(ctx: StoryContext, omitHints = false, useRefs = false): string[] {
   const { command, state } = ctx;
   const guidance: string[] = [];
   if (!omitHints && state.visibility === "face_to_face") {
     guidance.push("换地点或只换地名时也请填轮末 visibility。同去仍当面填 face_to_face，话别后独行填 offstage。");
   }
   if (!omitHints && state.inventory.length) {
-    guidance.push("实际用料时，哪怕只用了一件中的一部分，items_given 写消耗前整条原名，items_received 分列成品和余下部分。只发生意向则不动。");
+    guidance.push(useRefs
+      ? "逐件对照交接前后谁拿着。只展示不交出，交给对方收起则离手。用料后 items_received 分列成品和余下部分。"
+      : "实际用料时，哪怕只用了一件中的一部分，items_given 写消耗前整条原名，items_received 分列成品和余下部分。只发生意向则不动。");
   }
   if (command.command_type === "player_action") {
     if (!omitHints && state.location === "yongding_gate" && state.gate_queue && !state.gate_tutorial_used && !ctx.decision && !ctx.fate) {
@@ -184,6 +187,7 @@ export function buildWriterPrompt(ctx: StoryContext, material: WriterPromptMater
   // Repeat only a small, complete inventory near the actual turn request.
   // Never offer a partial list as if it were the entire inventory.
   const items = state.inventory;
+  const itemRefs = material.omitContinuityHints ? undefined : inventoryReferences(items);
   const memory = {
     她已听到或见到: witnessed,
     她的心境: recentNotes(state.reflection, 2200),
@@ -235,9 +239,10 @@ export function buildWriterPrompt(ctx: StoryContext, material: WriterPromptMater
         ...(ctx.banquet_check ? { 旧档检定标记: ctx.banquet_check } : {}) },
     } : {}),
     ...(ctx.fate ? { 已定命运骰: ctx.fate.survived ? "生还" : "未能生还" } : {}),
-    这一幕的注意处: sceneGuidance(ctx, material.omitContinuityHints),
-    本轮存档核对: continuityInstructions,
-    ...(!material.omitContinuityHints && items.length && JSON.stringify(items).length <= 200
+    这一幕的注意处: sceneGuidance(ctx, material.omitContinuityHints, !!itemRefs),
+    本轮存档核对: continuityInstructions(!!itemRefs),
+    ...(itemRefs ? { 本轮交出对照: Object.fromEntries(itemRefs) }
+      : !material.omitContinuityHints && items.length && JSON.stringify(items).length <= 200
       ? { 本轮收付前的物件原名: items } : {}),
     ...(quotes.length ? { 她此前亲口说过的原话: quotes } : {}),
     ...(material.progress && !material.omitContinuityHints ? {

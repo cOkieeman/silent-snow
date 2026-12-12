@@ -1,5 +1,5 @@
 // Run this file alone with SNOW_LONG_RUN=snow-memory-1212-a,
-// SNOW_BETA_REPLAY=31,40,48,49,54,57,60 and RUN_LIVE_LLM=offline (or 1).
+// SNOW_BETA_REPLAY=31,40,42,48,49,54,57,58,60 and RUN_LIVE_LLM=offline (or 1).
 // Only in offline mode: SNOW_BETA_REPLAY=all checks the 59 story actions.
 import { join } from "node:path";
 import { DatabaseSync, type SQLInputValue } from "node:sqlite";
@@ -19,15 +19,72 @@ import { parseWriterDraft, storyHistoryCharacters, trimWriterSignoff, WriterOutp
 import { createModelService } from "../../packages/engine/src/providers/index.js";
 import { createStoryIndex } from "../../packages/engine/src/retrieval/index.js";
 import { loadBranch, loadCandidate } from "../../packages/engine/src/runtime/projection.js";
+import { customCheckpoint } from "../../packages/engine/src/runtime/development-checkpoints.js";
+import { createFixtureRuntime } from "../../packages/engine/src/runtime/testing.js";
 import type { TurnRow } from "../../packages/engine/src/runtime/records.js";
 import { StoryTransaction } from "../../packages/engine/src/storage/transaction.js";
+import { SqliteRepository } from "../../packages/engine/src/storage/index.js";
 import { memorySecrets, storySource, submit } from "../support/game.js";
 import { createSqliteSandbox } from "../support/sqlite-sandbox.js";
 
 const { SNOW_LONG_RUN: run, SNOW_BETA_REPLAY: picks, RUN_LIVE_LLM: mode } = process.env;
 const endpoint = "https://open.bigmodel.cn/api/coding/paas/v4";
 const live = mode === "1";
-const continuation = picks === "finish" ? [58, 59, 60] : picks === "continue54" ? [53, 54] : undefined;
+const continuation = picks === "finish" ? [58, 59, 60] : picks === "continue54" ? [53, 54] :
+  picks === "gift" ? [41, 42, 43, 44] : picks === "return" ? [57, 58, 59] : undefined;
+
+// In the old route the meeting can legitimately be delayed. Put both people
+// on stage for a controlled case with two otherwise identically named boats.
+it.runIf(live && !run && picks === "handoff")("returns the entrusted boat and purse, keeping a second boat", async () => {
+  const key = process.env.GLM_API_KEY;
+  if (!key) throw new Error("Missing test credential");
+  const { state } = customCheckpoint({
+    month: 2, day: 14, time_of_day: "16:20", location: "theater", location_label: "戏园门外",
+    visibility: "face_to_face", identity_known: true, relationships: "none",
+    opening_premise: "散戏后，林翩翩已站在你面前，伸手等你把她托你保管的苇灯纸船和戏钱荷包还给她。另有一只画月的船是你自己的。",
+  });
+  const own = "折纸小船一只（船底画着月亮，知宥自留）";
+  const kept = "折纸小船一只（船底写「苇灯」二字，翩翩托知宥代管，出园交还）";
+  const purse = "绣面小荷包一只（翩翩的戏钱，托知宥代管，出园交还）";
+  state.inventory = [own, kept, purse];
+  const sandbox = await createSqliteSandbox();
+  try {
+    const sqlite = sandbox.open();
+    let offered = false;
+    let given: string[] | undefined;
+    const http = { async request(req: HttpRequest) {
+      if (req.method !== "POST" || req.url !== endpoint + "/chat/completions") throw new Error("Invalid endpoint");
+      offered ||= req.body?.includes("本轮交出对照") ?? false;
+      const res = await fetch(req.url, { method: req.method, headers: req.headers, body: req.body,
+        signal: req.signal, redirect: "error" });
+      const text = await res.text();
+      try {
+        const wire = JSON.parse(text).choices[0].message.content;
+        const draft = parseWriterDraft(wire);
+        if (draft.ruling) given = draft.ruling.items_given;
+      } catch { /* The runtime handles correction and annotation responses. */ }
+      return { status: res.status, headers: {}, text };
+    } };
+    const game = await createFixtureRuntime({ sqlite, http, secrets: memorySecrets(), storySource }, state);
+    await game.saveModelConfig({ provider: "openai_compatible", base_url: endpoint, model: "glm-5.3", api_key: key });
+    const { campaign_id: cid, branch_id: bid } = await game.createCampaign({});
+    const sent = await submit(game, await game.getPlayerState(cid), { command_type: "player_action", payload: {
+      text: "我把船底写着「苇灯」的那只小船和她的绣面戏钱荷包一并交还到翩翩手里，请她点清。画着月亮的那只仍留在我袖中。",
+    } });
+    const start = performance.now();
+    for (;;) {
+      const turn = await game.getTurn(cid, sent.turn_id!);
+      if (turn.phase === "committed") break;
+      if (!["accepted", "generating"].includes(turn.phase) || performance.now() - start > 300_000) {
+        throw new Error("Handoff stopped " + turn.phase);
+      }
+      await sleep(100);
+    }
+    const items = await new SqliteRepository(sqlite).transaction(async tx => (await loadBranch(tx, cid, bid)).state.inventory);
+    console.log(JSON.stringify({ offered, given, items }).replaceAll(key, "[redacted]"));
+    if (items.length !== 1 || items[0] !== own) throw new Error("Wrong item count or identity after return");
+  } finally { await sandbox.dispose(); }
+}, 330_000);
 
 async function restore(tx: StoryTransaction, turn: TurnRow, attempt: string): Promise<StoryContext> {
   const { campaign_id, branch_id, turn_id, command, parent_state: state, parent_history: parents } = turn;
@@ -81,6 +138,9 @@ function visibleProse(ctx: StoryContext, text: string) {
   const prose = projectBlocks(proposal, ctx, "replay", state, events)
     .filter(b => b.kind === "narration" || b.kind === "dialogue").map(b => b.text);
   return { prose, visibility: state.visibility, minutes: state.elapsed_minutes - ctx.state.elapsed_minutes,
+    handoff: { before: ctx.state.inventory.length, given: draft.ruling.items_given, after: state.inventory.length,
+      boats: state.inventory.filter(item => item.includes("折纸小船")).length,
+      purses: state.inventory.filter(item => item.includes("绣面小荷包")).length },
     bundle: state.inventory.some(s => s.includes("素纸两张")), remainingPaper: state.inventory.some(s => /厚|练字纸/u.test(s)),
     boat: state.inventory.some(s => s.includes("船")) };
 }
@@ -92,7 +152,7 @@ it.runIf(!!run && !!picks && !continuation && (live || mode === "offline"))("rep
     const all = !live && picks === "all";
     const indices = all ? Array.from({ length: 60 }, (_, i) => i + 1).filter(i => i !== 25)
       : [...new Set(picks.split(",").map(Number))];
-    if (!all && indices.some(i => ![31, 40, 48, 49, 54, 57, 60].includes(i))) throw new Error("Invalid replay index");
+    if (!all && indices.some(i => ![31, 40, 42, 48, 49, 54, 57, 58, 60].includes(i))) throw new Error("Invalid replay index");
     const index = createStoryIndex(storySource);
     const db = new DatabaseSync(join(".local-data", run, "story.sqlite"), { readOnly: true });
     const deny = async (): Promise<never> => { throw new Error("Read-only replay"); };
@@ -170,7 +230,8 @@ it.runIf(live && !!run && !!continuation)("continues selected turns on a disposa
         signal: req.signal, redirect: "error" });
       return { status: response.status, headers: {}, text: await response.text() };
     } };
-    const game = await createDevelopmentGameRuntime({ sqlite: sandbox.open(), secrets: memorySecrets(), storySource, http });
+    const sqlite = sandbox.open();
+    const game = await createDevelopmentGameRuntime({ sqlite, secrets: memorySecrets(), storySource, http });
     await game.saveModelConfig({ provider: "openai_compatible", base_url: endpoint, model: "glm-5.3", api_key: key });
     const base = turns[0]!;
     const cid = base.campaign_id;
@@ -193,7 +254,13 @@ it.runIf(live && !!run && !!continuation)("continues selected turns on a disposa
       const prose = (await game.getPlayerState(cid)).latest_blocks
         .filter(b => b.kind === "dialogue" || b.kind === "narration").map(b => b.text);
       const trace = await game.getLastTurnTrace(cid);
-      console.log(JSON.stringify({ i: t.parent_history.length, repairs: trace?.repair_attempts?.length, prose })
+      const handoff = picks === "gift" || picks === "return" ? await new SqliteRepository(sqlite).transaction(async tx => {
+        const candidate = await loadCandidate(tx, cid, turn.candidates.find(c => c.adopted)!.candidate_id);
+        const inventory = (await loadBranch(tx, cid, snap.branch_id)).state.inventory;
+        const given = candidate.events.flatMap(e => e.type === "host_recorded" ? e.change.items_given ?? [] : []);
+        return { inventory, given };
+      }) : undefined;
+      console.log(JSON.stringify({ i: t.parent_history.length, repairs: trace?.repair_attempts?.length, prose, handoff })
         .replaceAll(key, "[redacted]"));
     }
   } finally { await sandbox.dispose(); }

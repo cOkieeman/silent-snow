@@ -118,6 +118,43 @@ it("replaces a bundled paper entry with the boat and the remaining sheet exactly
   expect(later.state.inventory).toEqual(["木梳", "厚纸一张"]);
 });
 
+it("hands over one boat, accepts it for safekeeping and returns it and the purse exactly once", async () => {
+  const drawing = "画着歪脚鹭鸶的纸角一方（荷包内层）";
+  const gift = "折纸小船一只（船底写「苇灯」二字，窗边定型后随身收妥）";
+  const kept = "折纸小船一只（船底写「苇灯」二字，翩翩托知宥代管，出园交还）";
+  const purse = "绣面小荷包一只（翩翩的戏钱，托知宥代管，出园交还）";
+  const butterflies = "铜镇纸蝶两枚（夹书页）";
+  const play = await session([drawing, gift]);
+  const given = await play("船是给你的。", [narrates("她收了船，将两枚镇纸蝶交给你。")],
+    { items_given: ["物2·折纸小船一只"], items_received: [butterflies] });
+  expect(given.prompt.本轮交出对照["物2·折纸小船一只"]).toBe(gift);
+  expect(given.prompt.本轮存档核对).toContain("左侧短名");
+  expect(given.prompt.这一幕的注意处.join("")).not.toContain("消耗前整条原名");
+  expect(given.state.inventory).toEqual([drawing, butterflies]);
+  const held = await play("我替她拿稳，一会儿就还。", [narrates("你收好她托你照看的船和荷包。")],
+    { items_received: [kept, purse] });
+  expect(held.state.inventory).toEqual([drawing, butterflies, kept, purse]);
+  expect(JSON.stringify(held.prompt.主持记录摘记)).not.toContain("物2·");
+  const returned = await play("我把两件都还给她。", [narrates("船和荷包都回到她手里。")],
+    { items_given: ["物3·折纸小船一只", "物4·绣面小荷包一只"] });
+  expect(returned.state.inventory).toEqual([drawing, butterflies]);
+  expect(JSON.stringify(returned.snapshot)).not.toContain("物3·");
+});
+
+it("requires both the item number and name and never guesses from a similar description", async () => {
+  const first = "纸船一只（船底画花）", second = "纸船一只（船底画月）";
+  const play = await session([first, second, "荷包"]);
+  const untouched = await play("我借了另一只给她。", [narrates("她拿起一只小船。")],
+    { items_given: ["纸船一只（借给她）", "物3·纸船一只", "物1·荷包", "物4·纸船一只"] });
+  expect(untouched.state.inventory).toEqual([first, second, "荷包"]);
+  const handoff = await play("我把画月的也递给她。", [narrates("画着月亮的也给了她。")],
+    { items_given: ["物2·纸船一只"] });
+  expect(handoff.prompt.本轮交出对照).toEqual({ "物1·纸船一只": first, "物2·纸船一只": second, "物3·荷包": "荷包" });
+  expect(handoff.state.inventory).toEqual([first, "荷包"]);
+  const legacy = await play("我把画花的收在柜上。", [narrates("掌柜接过了船。")], { items_given: [first] });
+  expect(legacy.state.inventory).toEqual(["荷包"]);
+});
+
 it("allows an ordinary handoff from the opening premise even when the item was never listed", async () => {
   const play = await session(["木梳"]);
   const { state } = await play("我把袖里的手帕借给翩翩。", [narrates("翩翩接了手帕。")],

@@ -122,6 +122,13 @@ it("never truncates an inventory into a misleading short list", async () => {
   const large = await prompt();
   expect(large.本轮收付前的物件原名).toBeUndefined();
   expect(large.主持记录.随身物件).toEqual(ctx.state.inventory);
+  ctx.state.inventory[0] = "布包（尚未打开）";
+  expect((await prompt()).本轮交出对照).toBeUndefined();
+  ctx.state.inventory = ["布包（尚未打开）", "物1·布包"];
+  expect((await prompt()).本轮交出对照).toBeUndefined();
+  ctx.state.inventory = Array.from({ length: 8 }, (_, i) => "布包（" + "蓝".repeat(72) + i + "）");
+  expect((await prompt()).本轮交出对照).toBeUndefined();
+  expect((await prompt()).主持记录.随身物件).toEqual(ctx.state.inventory);
 });
 
 function record(ctx: StoryContext, change: HostChange) {

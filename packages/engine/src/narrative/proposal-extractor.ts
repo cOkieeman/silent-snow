@@ -9,6 +9,7 @@ import {
   canonicalSource, forwardQuestionCorrection, ProposalRejection, validateProposal,
 } from "./proposal-validator.js";
 import { modelRuling, parseWriterDraft, WriterOutputError } from "./writer.js";
+import { inventoryReferences } from "./inventory-references.js";
 
 export function dialogueReference(blocks: NarrativeProposal["blocks"], fastForward: boolean): string | undefined {
   if (fastForward) return fastForwardQuestion(blocks);
@@ -103,6 +104,10 @@ function repairDraftLanguage(blocks: NarrativeProposal["blocks"], terms: readonl
 /** Only the host may create facts and decide what the player must answer. */
 export function hostProposal(ctx: StoryContext, blocks: NarrativeProposal["blocks"], result: HostRuling, waitedMinutes?: number) {
   const { response_point = { type: "free_action" }, decision, presentation, suggested_actions, ...ruling } = result;
+  if (ruling.items_given?.length) {
+    const refs = inventoryReferences(ctx.state.inventory);
+    if (refs) ruling.items_given = ruling.items_given.map(item => refs.get(item) ?? item);
+  }
   // A check may echo the current position without settling anything. Normalize
   // only those exact echoes; changes and private notes still go through approval.
   if (decision && ctx.command.command_type === "player_action" && !ctx.decision && !ctx.fate) {
