@@ -1,6 +1,7 @@
 import type { StoryContext } from "@xueluo/contracts/internal";
 import { InvalidProposal } from "../domain/narrative.js";
 import { ModelError } from "../providers/index.js";
+import { syntaxCorrection } from "./model-output.js";
 import { ProposalRejection } from "./proposal-validator.js";
 import { WriterOutputError } from "./writer.js";
 
@@ -23,15 +24,43 @@ function privateMetadata(error: InvalidProposal) {
   return error.message === "Private narrative material" && error.internalReason !== error.message;
 }
 
+function writerSchemaCorrection(summary: string): string {
+  // Only summarizeZodIssues output reaches this path. Never interpolate unknown
+  // keys or the value that failed validation into the next request.
+  const hints = ["请修正 " + summary + "。"];
+  if (summary.includes("=unrecognized_keys")) {
+    hints.push("标出的对象含多余字段。只用本轮模板允许的键，不要把裁定内容放进正文块。");
+  }
+  if (summary.includes("$.ruling.response_point=")) {
+    hints.push("response_point 仅填 type。只有 npc_question_pending 才须加 question，另可加已公开的 asker_display_name。");
+  }
+  if (/\$\.ruling\.memories\[\d+\]\.fact=/u.test(summary)) {
+    hints.push("每条 memories 的 fact 必须是当事人实际获悉的非空文字。没有新记忆则填空数组。");
+  }
+  if (summary.includes("$.ruling.location=")) {
+    hints.push("location 只接受列出的背景编号。已经抵达且无对应背景时，只填公开地名 location_label，省略 location。");
+  }
+  if (/\$\.ruling\.(?:notes|facts)(?:\[|=)/u.test(summary)) {
+    hints.push("facts 和 notes 分别填字符串数组，逐条写明，不嵌入对象。");
+  }
+  return hints.join("");
+}
+
+function writerFormatCorrection(command: StoryContext["command"], summary: string): string {
+  if (command.command_type === "ooc_question") return '只返回 {"blocks":[{"kind":"ooc_answer","text":"答复"}]}。';
+  const speaker = /\$\.blocks\[\d+\]\.speaker=invalid_enum_value\b/u.test(summary)
+    ? "只写此刻可见或可闻的 NPC 对白，禁止替玩家作答、决定或行动。撤销代玩家作主引起的后果，不得只删 speaker。" : "";
+  if (command.command_type === "fast_forward") {
+    return "只输出 blocks 和 ruling。用 ruling.minutes 记录获准上限内的整数分钟，不写进正文。各块只用 kind、text 与对白的可选 speaker。" + speaker;
+  }
+  return speaker || '保留本轮裁定，核对 ruling。旁白只写 {"kind":"narration","text":"正文"}；对白只写 kind、text 与可选 speaker。';
+}
+
 export function retryableRejection(error: unknown, ctx: StoryContext): { reason: string; correction: string } | undefined {
   if (error instanceof WriterOutputError) {
-    const correction = ctx.command.command_type === "ooc_question"
-      ? '只返回 {"blocks":[{"kind":"ooc_answer","text":"答复"}]}。'
-      : ctx.command.command_type === "fast_forward"
-        ? "只输出 blocks 和 ruling。用 ruling.minutes 记录获准上限内的整数分钟，不写进正文。各块只用 kind、text 与对白的可选 speaker。"
-        : '保留本轮裁定，核对 ruling。旁白只写 {"kind":"narration","text":"正文"}；对白只写 kind、text 与可选 speaker。';
-    const syntax = error.syntaxKind ? "只返回一个完整闭合的 JSON 对象。正文引语请用「……」，检查括号和末尾逗号，去掉代码围栏、前言和尾注。" : "";
-    const fields = error.message.startsWith("writer schema:") ? " 请修正 " + error.message : "";
+    const correction = writerFormatCorrection(ctx.command, error.message);
+    const syntax = error.syntaxKind ? syntaxCorrection(error.syntaxKind) : "";
+    const fields = error.message.startsWith("writer schema:") ? writerSchemaCorrection(error.message) : "";
     return { reason: error.message, correction: correction + syntax + fields };
   }
   if (error instanceof ProposalRejection) return { reason: error.internalReason!, correction: error.correction };

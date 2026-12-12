@@ -8,7 +8,7 @@ import { narratedMinutes } from "../domain/fast-forward-boundary.js";
 import { isGateOpening } from "../retrieval/index.js";
 import { continuityInstructions, hostProtocol } from "./prompt-instructions.js";
 import { summarizeZodIssues } from "./diagnostics.js";
-import { decodeModelOutput, ModelOutputSyntaxError } from "./model-output.js";
+import { decodeModelOutput, ModelOutputSyntaxError, type ModelOutputRepair } from "./model-output.js";
 
 export interface WriterPromptMaterial {
   history: readonly { kind: string; text: string; speaker?: string }[];
@@ -71,6 +71,7 @@ function sceneGuidance(ctx: StoryContext): string[] {
   const guidance: string[] = [];
   if (command.command_type === "player_action") {
     guidance.push("依实际行动及其后果记录时间与地点，勿替玩家决定下一步。时间从当前时刻起算，别擅自跳过一段等候或睡眠。");
+    guidance.push("按本轮原话区分可直接做、条件成立才做与明确不做。原计划受阻，未获授权的替代动作交还玩家，即便只挪几步也一样。");
     if (state.response_point.type === "npc_question_pending") {
       guidance.push("玩家可选择先不回答上一轮的问题。依此刻实际行动接续，不替他作答。");
     }
@@ -83,6 +84,27 @@ function sceneGuidance(ctx: StoryContext): string[] {
   }
   return guidance;
 }
+
+// Keep the large shared manuscript prefix identical across turns. Put the short,
+// mode-specific reminder next to the turn input, outside the story history.
+function turnFormat({ command, decision, fate }: StoryContext) {
+  if (command.command_type === "fast_forward") {
+    return "原地等候，ruling 必填实际 minutes。不要填写地点、队列或援助关系。";
+  }
+  if (decision?.raw_roll != null || fate) {
+    return "按已锁结果写 blocks 和 ruling，只结算一次。省略 decision、request_fate 和骰值。";
+  }
+  if (command.command_type === "continue_narration") {
+    return "只接续当前一拍，写 blocks 和本轮实际变化的 ruling。";
+  }
+  return '抵达无背景地点只填 "location_label":"新地点名"。新检定只填 ruling.decision。';
+}
+
+const storyFormat = [
+  '顶层只写 blocks、ruling。旁白只有 kind、text，对白可加 speaker。',
+  '时地、接触、记忆、回应点全在 ruling 内。正常交还行动权可省略 response_point。无新记忆写 "memories":[]。',
+  '只输出一个完整 JSON。引语用「」，项间用半角逗号，闭合 ruling 后直接闭合顶层。',
+].join("");
 
 function recentNotes(notes: readonly string[], limit: number) {
   const selected: string[] = [];
@@ -185,6 +207,7 @@ export function buildWriterPrompt(ctx: StoryContext, material: WriterPromptMater
     ...(ctx.fate ? { 已定命运骰: ctx.fate.survived ? "生还" : "未能生还" } : {}),
     这一幕的注意处: sceneGuidance(ctx),
     本轮存档核对: continuityInstructions,
+    出稿前核对: turnFormat(ctx) + storyFormat,
     ...corrections,
   };
   const input = command.command_type === "player_action" ? command.payload.text
@@ -246,7 +269,8 @@ const hostSignoff = /(?:^|(?<=[，。！？；\n]))\s*(?:(?:这一晚|这一夜|
 const explicitTraditionalWait = /(?:^|[。！？\n])\s*(?:(?:你[^。！？\n]{0,12})?(?:约莫)?(?:又)?(?:过了|等了|等过)(?:片刻|一会儿|一盏茶|半个时辰|[一二两三四五六七八九十]+刻(?:来)?钟)|(?:一盏茶(?:工夫)?|半个时辰|[一二两三四五六七八九十]+刻(?:来)?钟)(?:过去|之后|后))/u;
 
 export class WriterOutputError extends Error {
-  constructor(message: string, readonly syntaxKind?: ModelOutputSyntaxError["kind"]) { super(message); }
+  constructor(message: string, readonly syntaxKind?: ModelOutputSyntaxError["kind"],
+    readonly invalidLocationOnly = false) { super(message); }
 }
 
 export function trimWriterSignoff(blocks: NarrativeProposal["blocks"]): void {
@@ -258,18 +282,25 @@ export function trimWriterSignoff(blocks: NarrativeProposal["blocks"]): void {
   else throw new WriterOutputError("writer returned only a host signoff");
 }
 
-export function parseWriterDraft(value: string, mode: "story" | "ooc" | "wait" = "story"): {
+export function parseWriterDraft(value: string, mode: "story" | "ooc" | "wait" = "story",
+  onRepair?: (kind: ModelOutputRepair) => void): {
   blocks: NarrativeProposal["blocks"]; ruling?: HostRuling; waited_minutes?: number; latin_words?: string[];
 } {
   let input: unknown;
   try {
-    input = decodeModelOutput(value, false);
+    input = decodeModelOutput(value, false, onRepair);
   } catch (error) {
     if (!(error instanceof ModelOutputSyntaxError)) throw error;
     throw new WriterOutputError(error.message.replace(/^proposal /u, "writer "), error.kind);
   }
   const parsed = (mode === "ooc" ? oocOutput : mode === "wait" ? waitOutput : storyOutput).safeParse(input);
-  if (!parsed.success) throw new WriterOutputError("writer schema: " + summarizeZodIssues(parsed.error.issues));
+  if (!parsed.success) {
+    const { issues } = parsed.error;
+    const [issue] = issues;
+    const onlyLocation = issues.length === 1 && issue?.code === "invalid_enum_value" &&
+      issue.path.length === 2 && issue.path[0] === "ruling" && issue.path[1] === "location";
+    throw new WriterOutputError("writer schema: " + summarizeZodIssues(issues), undefined, onlyLocation);
+  }
   if (mode === "wait") {
     const waited = "waited_minutes" in parsed.data ? parsed.data.waited_minutes : undefined;
     const minutes = "ruling" in parsed.data ? parsed.data.ruling?.minutes : undefined;

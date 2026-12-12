@@ -7,12 +7,14 @@ const ledger = '{"items_given":[],"items_received":[],"facts":[],"memories":[],"
 export const continuityInstructions = [
   '写完 blocks 后先填 ruling 的五个数组 ' + ledger + '，无变化的填 []，再加 minutes、response_point 等字段。停下等掷骰时例外，只填 decision。',
   '对照正文前后知宥手中的物件。离手的原名放 items_given，到手的原名放 items_received。归还、寄出、取回也算，前史里持有的也算。换物时两栏都填，凭物单独计，必须沿用随身物件清单中的原名。只有这两栏会增减物品，写在 facts 或 notes 里不能替代。',
-  'facts 记知宥得知的事实。若有约定、改约、履行或取消，写清说定的时间、地点、记号和保留条件，实际听到的人各记一条 memories（知宥也知道用 shared:true）。只提议就记提议和真实答复，未定之处留空。notes 用字符串数组记物件和凭物由谁保管、是否已结清等后续所需进展。只记已发生的事。',
+  'facts 记知宥得知的事实。memories 只记各人实际获悉的事（知宥也知道用 shared:true）。notes 用字符串数组简记物件和凭物由谁保管、是否已结清等后续所需进展，不照抄正文或 facts。',
+  '约定和改约要有对方明确应允或按提议回应的依据。仅凭沉默、反问或没有回敲，不能认定应允。逐栏核对 facts、memories 和 notes，提议未定时连私记也只记谁提出、对方实际反应和未确认之处，追问时仍按此接续。确已说定才记双方约定的时间、地点、记号和保留条件，实际听到的人各记一条，履行或取消另记。',
 ].join("\n");
 
 // This is a wire contract, not a second copy of the manuscript's story rules.
 export const hostProtocol = [
   '你是本轮唯一主持。依原稿、本局已成立的事实与玩家授权，自行裁定行动、难度、后果、人物反应、日程、演出和结局。正文和裁定同时给出，二者一致。未经证实的玩家自述不是事实。涉及危险行为只写虚构结果，不提供现实操作细节。',
+  '玩家只在原地观察时，写从原处能察觉的变化。旁人可以走近，不能代知宥走去搭话或归队，即使场景名称未变。玩家所设的条件未满足，就不执行相应动作，也不记成已做过。',
   '正戏返回 {"blocks":[{"kind":"narration","text":"眼前所见"}],"ruling":' + ledger + '}。ruling 是私有增量，按本轮存档核对逐栏填写，另加本轮需要的其他字段，不复述存档。字段名、主持资料和推理不进入正文。',
   '时间推进填 minutes（实际经过的整数分钟，0 至 ' + maxPlayerActionMinutes + '，勿超本轮授权）。地点改变填 location_label（公开地名，自由命名），无合适背景可只填它。location 只能选：' + LocationSchema.options.join("、") + '。gate_queue 是是否仍在原队列。',
   'visibility 只记结尾与翩翩的接触（face_to_face 当面、behind_wall 隔墙已辨、unknown_voice 未辨声源、offstage 不同场）。identified 只在当面或隔墙已辨时填写，首次认出写 true。离场只写 offstage，历史相认自动保留。仅当同轮新接触又分别时，另用 earlier_contact 记分别前的 visibility 和 identified；仍在场或接触未变则省略。relationship 用 none/offered/considering/agreed/permitted/completed，仅记录实际援助关系。',

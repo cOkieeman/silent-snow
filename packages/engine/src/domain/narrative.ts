@@ -16,7 +16,7 @@ export class InvalidProposal extends Error {
 }
 
 const internalTerms = [
-  "主持记录", "本轮存档核对", "ruling", "earlier_contact", "supplement_stage", "occurred_at",
+  "主持记录", "本轮存档核对", "出稿前核对", "omit_location", "【局部修正】", "ruling", "earlier_contact", "supplement_stage", "occurred_at",
   ...CalendarMilestoneSchema.options, ...Object.values(illustrations).map(cg => cg.observed),
   "host_recorded", "request_fate", "fate_requested", "fate_survived", "authored_passage", "items_given", "items_received", "location_label",
   "default_candidates", "next_default_candidate", "doduo_onset_window", "calendar_milestone", "inquiry_verified", "original_records", "milestone_ids", "story_time_advanced", "reconciliation_notes",

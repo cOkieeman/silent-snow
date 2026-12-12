@@ -100,6 +100,7 @@ it.each([
   { notes: ["未送达的消息不能公开"] }, { memories: [{ npc: "constructor", fact: "无" }] },
   { visibility: "unknown_voice", identified: true }, { visibility: "behind_wall" },
   { location_label: "主持记录" }, { raw_roll: 20 }, { player_specialty: "cunning" },
+  { location_label: "出稿前核对" }, { location_label: "omit_location" }, { location_label: "【局部修正】" },
   { ending: { phase: "finished" } }, { request_fate: true, ending: { outcome: "HE" } },
 ])("refuses invalid private or mechanical changes (%j)", ruling => {
   expect(() => approveNarrative(context(), { ...proposal("未送达的消息不能公开。"), ruling })).toThrow();

@@ -3,7 +3,7 @@ import { fastForwardQuestion, narratedMinutes, rememberWait } from "../domain/fa
 import { fastForwardBudget } from "../domain/fast-forward.js";
 import { InvalidProposal } from "../domain/narrative.js";
 import { DepartureEvidenceReferenceError, resolveDepartureEvidenceReferences } from "./departure-evidence.js";
-import { decodeModelOutput, discardUnavailablePresentation, ModelOutputSyntaxError } from "./model-output.js";
+import { decodeModelOutput, discardUnavailablePresentation, ModelOutputSyntaxError, syntaxCorrection } from "./model-output.js";
 import { departureEvidenceInstructions } from "./prompt-instructions.js";
 import {
   canonicalSource, forwardQuestionCorrection, ProposalRejection, validateProposal,
@@ -135,8 +135,7 @@ export async function extractProposal(text: string, blocks: NarrativeProposal["b
   try { input = decodeModelOutput(text); }
   catch (error) {
     if (!(error instanceof ModelOutputSyntaxError)) throw error;
-    throw new ProposalRejection(error.message,
-      "上一份回复无法解析为完整 JSON。请检查括号、引号和结尾，只输出一个 JSON 对象。");
+    throw new ProposalRejection(error.message, syntaxCorrection(error.kind));
   }
   if (input === null || typeof input !== "object" || Array.isArray(input)) {
     throw new ProposalRejection("proposal extraction is not an object", "只返回包含 events 和 response_point 的 JSON 对象。");

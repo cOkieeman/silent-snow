@@ -47,6 +47,66 @@ function run(draft: unknown, annotation?: unknown, context = ctx, controller = n
 }
 
 describe("host-owned rulings", () => {
+  it("counts local syntax fixes without a new request or a copy of the private note in the reason", async () => {
+    const models = createModelService(offlineHttp, memorySecrets());
+    const traces: TurnSourceTrace[] = [];
+    const roles: string[] = [];
+    const raw = '{"blocks":[{"kind":"narration","text":"窗下一张纸。",}],"ruling":{"notes":["留意"纸签"。"],"suggested_actions":[]}}';
+    models.generate = async (_settings, _system, _user, _signal, _format, role) => {
+      roles.push(role!);
+      return raw;
+    };
+    const narrator = createModelNarrator(models, index, async () => null, undefined, undefined,
+      async (_, trace) => { traces.push(trace); });
+    const result = await narrator.propose(ctx, undefined, p => { approveNarrative(ctx, p); });
+    expect(roles).toEqual(["writer"]);
+    expect(result.ruling?.notes).toEqual(['留意"纸签"。']);
+    expect(traces.at(-1)?.repair_attempts).toEqual(["trailing_comma", "unescaped_quote"].map(kind => ({
+      stage: "writing", attempt: 1, reason: "本地修正 JSON 格式 " + kind,
+    })));
+  });
+
+  it("keeps the short confirmation on the writer endpoint, then validates before any annotation", async () => {
+    const models = createModelService(offlineHttp, memorySecrets());
+    const roles: string[] = [];
+    const errors: string[] = [];
+    const requests: string[] = [];
+    const traces: TurnSourceTrace[] = [];
+    const raw = JSON.stringify({ blocks, ruling: { ...ruling, location: ruling.location_label } });
+    const replies = [raw, '{"omit_location":true}', '{"suggested_actions":[]}'];
+    models.generate = async (_settings, _system, user, _signal, _format, role) => {
+      requests.push(user);
+      roles.push(role!);
+      return replies.shift()!;
+    };
+    const narrator = createModelNarrator(models, index, async () => null, undefined,
+      async (_, reason) => { errors.push(reason); }, async (_, trace) => { traces.push(trace); });
+    const result = await narrator.propose(ctx, undefined, p => {
+      roles.push("validate");
+      approveNarrative(ctx, p);
+    });
+    expect(roles).toEqual(["writer", "writer", "validate", "extractor", "validate"]);
+    expect(JSON.parse(requests[1]!)).toEqual({ location: ruling.location_label, location_label: ruling.location_label });
+    expect(JSON.parse(requests[2]!)).toEqual({ blocks });
+    expect(errors).toEqual(["writer schema: $.ruling.location=invalid_enum_value"]);
+    expect(traces.at(-1)?.writer_raw_output).toBe(raw);
+    expect(result.blocks).toEqual(blocks);
+    const { location: _anchor, ...expected } = ruling;
+    expect(result.ruling).toEqual(expected);
+  });
+
+  it("does not send a repair request when the turn has lost its execution token", async () => {
+    const models = createModelService(offlineHttp, memorySecrets());
+    let calls = 0;
+    models.generate = async () => {
+      calls++;
+      return JSON.stringify({ blocks, ruling: { ...ruling, location: ruling.location_label } });
+    };
+    const narrator = createModelNarrator(models, index, async () => null, undefined, async () => false);
+    await expect(narrator.propose(ctx)).rejects.toMatchObject({ code: "INVALID_PROPOSAL" });
+    expect(calls).toBe(1);
+  });
+
   it("normalizes a single note or fact before validating and keeps non-textual records strict", async () => {
     const singleton = { notes: "暂时未定。", facts: "染坊尚未开门。" };
     for (const response of [run({ blocks, ruling: singleton }, {}), run({ blocks }, { ruling: singleton })]) {

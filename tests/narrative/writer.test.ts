@@ -68,6 +68,23 @@ it("asks for actual custody and agreements without deriving a result from the pl
   expect(ooc.user + ooc.system).not.toMatch(/本轮存档核对|items_given|items_received/u);
 });
 
+it("keeps response fields inside the host ruling and limits wait and OOC instructions to their modes", () => {
+  const normal = buildWriterPrompt(ctx, material);
+  const wait = buildWriterPrompt({ ...ctx, command: { ...ctx.command, command_type: "fast_forward",
+    payload: { minutes: 10 } } }, material);
+  const ooc = buildWriterPrompt({ ...ctx, command: { ...ctx.command, command_type: "ooc_question",
+    payload: { text: "这里是哪儿？" } } }, material);
+  expect(normal.system === wait.system).toBe(true);
+  const reminder = JSON.parse(normal.user).出稿前核对;
+  expect(reminder).toContain("回应点全在 ruling 内");
+  expect(reminder).toContain("正常交还行动权可省略 response_point");
+  expect(reminder).toContain('"memories":[]');
+  expect(reminder).toContain('"location_label":"新地点名"');
+  expect(JSON.parse(wait.user).出稿前核对).toContain("不要填写地点");
+  expect(wait.user).not.toContain("新地点名");
+  expect(ooc.user).not.toContain("出稿前核对");
+});
+
 it("limits private writer minutes to wait drafts and retains the legacy reader", () => {
   const blocks = [{ kind: "narration", text: "等过一盏茶，门环响了。" }];
   const document = JSON.stringify({ blocks, waited_minutes: 9 });

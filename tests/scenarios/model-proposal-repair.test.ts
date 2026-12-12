@@ -91,6 +91,85 @@ it("commits a repairable writer document and credits the named supporting NPC wi
   expect(await run.attempts(turnId)).toEqual([expect.objectContaining({ status: "succeeded", reason: null })]);
 });
 
+const teaShop = {
+  blocks: [{ kind: "narration", text: "茶铺的竹帘被风掀起一角，掌柜递过一只竹杯。" }],
+  ruling: { location: "前海茶铺", location_label: "前海茶铺", gate_queue: false, minutes: 15,
+    items_received: ["竹杯"], notes: ["掌柜等着收杯。"], suggested_actions: [] },
+};
+const teaAction = "我离开队伍，去前海茶铺，接过掌柜递来的杯子。";
+const fresh = { blocks: [{ kind: "narration", text: "街上没有开门的铺子。" }], ruling: { suggested_actions: [] } };
+
+it("asks only the host about the invalid anchor and commits the frozen text and changes once", async () => {
+  const run = await open([teaShop, ' { "omit_location" : true } ']);
+  const tid = await run.start(teaAction);
+  const turn = await run.terminal(tid);
+  expect(turn.phase).toBe("committed");
+  expect(run.prompts).toHaveLength(2);
+  const patch = run.prompts[1]!;
+  expect(patch.system.startsWith("【局部修正】")).toBe(true);
+  expect(JSON.parse(patch.user)).toEqual({ location: "前海茶铺", location_label: "前海茶铺" });
+  expect(patch.system.length + patch.user.length).toBeLessThan(512);
+  const snapshot = await run.game.getPlayerState(run.cid);
+  expect(snapshot.scene_meta.location_label).toBe("前海茶铺");
+  expect(snapshot.latest_blocks.filter(b => b.kind === "narration").map(b => b.text)).toEqual([teaShop.blocks[0]!.text]);
+  const rows = await run.sqlite.query<{payload:string}>(
+    "SELECT payload FROM xl_candidates WHERE campaign_id=? AND json_extract(payload,'$.turn_id')=?", [run.cid, tid]);
+  expect(rows).toHaveLength(1);
+  const stored = JSON.parse(rows[0]!.payload);
+  expect(stored.events.filter((e: {type:string}) => e.type === "host_recorded")).toEqual([{
+    type: "host_recorded", change: { minutes: 15, location_label: "前海茶铺", gate_queue: false,
+      items_received: ["竹杯"], notes: ["掌柜等着收杯。"] },
+  }]);
+  expect(stored.result_state.inventory.filter((item: string) => item === "竹杯")).toEqual(["竹杯"]);
+  expect(JSON.stringify({ snapshot, turn })).not.toMatch(/omit_location|掌柜等着收杯|局部修正/u);
+});
+
+it.each([
+  '{"omit_location":true,"blocks":[]}', '{"omit_location":false,"omit_location":true}',
+  '{"omit_location":true,"minutes":100}', '{"rewrite":true}', '{"omit_location":',
+])("rejects a non-exact confirmation (%s) and spends the final slot on a full draft", async reply => {
+  const run = await open([teaShop, reply, fresh]);
+  expect((await run.terminal(await run.start(teaAction))).phase).toBe("committed");
+  expect(run.prompts.map(p => p.system.slice(0, 6))).toEqual(["【正文生成】", "【局部修正】", "【正文生成】"]);
+  const after = await run.game.getPlayerState(run.cid);
+  expect(after.latest_blocks.some(b => b.text === fresh.blocks[0]!.text)).toBe(true);
+  expect(JSON.stringify(after)).not.toMatch(/竹杯|茶铺的竹帘/u);
+});
+
+it.each([
+  { ...teaShop.ruling, private_extra: 1 }, { ...teaShop.ruling, location_label: undefined },
+  { ...teaShop.ruling, minutes: 10081 }, { ...teaShop.ruling, visibility: "unknown_voice", identified: true },
+])("skips field repair for ambiguous or unauthorized drafts %#", async ruling => {
+  const run = await open([{ ...teaShop, ruling }, fresh]);
+  expect((await run.terminal(await run.start(teaAction))).phase).toBe("committed");
+  expect(run.prompts.map(p => p.system.slice(0, 6))).toEqual(["【正文生成】", "【正文生成】"]);
+});
+
+it("rolls back a failed repair without a fourth request or partial item transfer", async () => {
+  const run = await open([teaShop, { omit_location: true, items_received: ["新物件"] }, teaShop]);
+  const counts = await run.counts();
+  const turn = await run.terminal(await run.start(teaAction));
+  expect(turn).toMatchObject({ phase: "failed", candidates: [], error: { code: "INVALID_PROPOSAL" } });
+  expect(run.prompts).toHaveLength(3);
+  expect((await run.counts()).candidates).toBe(counts.candidates);
+  expect((await run.game.getPlayerState(run.cid)).state_version).toBe(run.before.state_version);
+});
+
+it("discards a late background confirmation when the player stops generation", async () => {
+  const confirmation = deferred<unknown>();
+  const run = await open([teaShop, confirmation.promise]);
+  const tid = await run.start(teaAction);
+  try {
+    await vi.waitFor(() => expect(run.prompts[1]?.system.startsWith("【局部修正】")).toBe(true));
+    await submit(run.game, await run.game.getPlayerState(run.cid), { command_type: "stop_generation", payload: { turn_id: tid } });
+  } finally {
+    confirmation.resolve({ omit_location: true });
+  }
+  await new Promise<void>(resolve => setImmediate(resolve));
+  expect(await run.game.getTurn(run.cid, tid)).toMatchObject({ phase: "stopped", candidates: [] });
+  expect(run.prompts).toHaveLength(2);
+});
+
 it("keeps a localized private speaker tag anonymous when the voice has not been identified", async () => {
   const question = "外头是谁在说话？";
   const seed = internalFixtures.S03.initial_state;

@@ -6,6 +6,7 @@ import type { StoryIndex } from "../retrieval/index.js";
 import type { TurnPromptUsage, TurnSourceTrace } from "../runtime/development-checkpoints.js";
 import { buildStoryContext, type NarrativeTrace } from "./context-builder.js";
 import { summarizeZodIssues } from "./diagnostics.js";
+import { planLocationRepair, type LocationRepair } from "./location-repair.js";
 import { annotationInstructions } from "./prompt-instructions.js";
 import { annotateProposal, dialogueReference, extractProposal, hostProposal, languageRepairInstruction } from "./proposal-extractor.js";
 import { validateProposal } from "./proposal-validator.js";
@@ -81,6 +82,7 @@ export function createModelNarrator(
       const attempts = { writer: 0, extractor: 0 };
       cg.candidates = prompt.extractor.context.illustration_options.map(({ kind }) => kind);
       const corrections = { writer: new Set<string>(), extractor: new Set<string>() };
+      let pendingRepair: LocationRepair | undefined;
       let blocks: NarrativeProposal["blocks"] | undefined;
       let waitedMinutes: number | undefined;
       let languageWords: string[] = [];
@@ -89,14 +91,16 @@ export function createModelNarrator(
       };
       for (;;) {
         checkCancelled();
+        const repair: LocationRepair | undefined = pendingRepair;
+        pendingRepair = undefined;
         const stage = blocks ? "extractor" : "writer";
         const dialogue = blocks ? dialogueReference(blocks, ctx.command.command_type === "fast_forward") : undefined;
         const stageCorrections = corrections[stage];
         const notes = prompt.extractor.context;
-        const draftPrompt = blocks ? undefined : stageCorrections.size ? prompt.writerPrompt([...stageCorrections]) : prompt;
-        const system = draftPrompt?.writer.system ?? (languageWords.length
+        const draftPrompt = blocks || repair ? undefined : stageCorrections.size ? prompt.writerPrompt([...stageCorrections]) : prompt;
+        const system = repair?.system ?? draftPrompt?.writer.system ?? (languageWords.length
           ? prompt.extractor.system + "\n" + languageRepairInstruction : prompt.extractor.system);
-        const user = draftPrompt?.writer.user ?? JSON.stringify({ ...notes, source_refs: viewport.sources.map(source => source.ref), blocks,
+        const user = repair?.user ?? draftPrompt?.writer.user ?? JSON.stringify({ ...notes, source_refs: viewport.sources.map(source => source.ref), blocks,
           ...(ctx.command.command_type === "fast_forward" ? {
             fast_forward_question_option: dialogue ? { block: blocks?.length, question: dialogue } : null,
             ...(waitedMinutes === undefined ? {} : { waited_minutes: waitedMinutes }),
@@ -124,6 +128,7 @@ export function createModelNarrator(
           onStage?.(stageCorrections.size > 0 ? "repairing" : stage === "writer" ? "writing" : "extracting");
           const captureAnswer = (text: string) => {
             rawOutput = text;
+            if (repair) return; // The workbench's writer output is the draft, never the acknowledgement.
             if (stage === "writer") viewport.writer_raw_output = text;
             else viewport.extractor_raw_output = text;
           };
@@ -145,7 +150,20 @@ export function createModelNarrator(
             return candidate;
           };
           if (stage === "writer") {
-            const draft = parseWriterDraft(text, mode);
+            let draft: ReturnType<typeof parseWriterDraft>;
+            try {
+              draft = parseWriterDraft(repair ? repair.confirm(text) : text, mode, kind => {
+                viewport.repair_attempts!.push({ attempt: attempts.writer, stage: "writing",
+                  reason: "本地修正 JSON 格式 " + kind });
+              });
+            } catch (error) {
+              // One short retry can use slot two. A rejected repair always
+              // leaves slot three for a fresh draft, never a second patch.
+              if (attempts.writer === 1) pendingRepair = planLocationRepair(ctx, error, text);
+              throw error;
+            }
+            if (repair) viewport.repair_attempts!.push({ attempt: attempts.writer, stage: "writing",
+              reason: "主持确认局部修正，保留地名与正文，省略无效背景编号。" });
             waitedMinutes = mode === "wait" ? draft.waited_minutes ?? draft.ruling?.minutes : undefined;
             if (waitedMinutes !== undefined && waitedMinutes > waitLimit) {
               throw new WriterOutputError("writer wait exceeds authorized interval");
@@ -225,7 +243,8 @@ export function createModelNarrator(
           }
           const rewrite = writerCorrection(error, ctx);
           const next = stage === "writer" || rewrite ? "writer" : "extractor";
-          const correction = rewrite ?? rejected.correction;
+          const correction = pendingRepair ? "局部修正 ruling.location，仅向原主持核对能否保留地名并省略无效背景编号。"
+            : rewrite ?? rejected.correction;
           viewport.repair_attempts!.push({
             attempt: attempts[stage], stage: validating ? "validating" : stage === "writer" ? "writing" : "extracting",
             reason: rejected.reason, correction, ...(rawOutput === undefined ? {} : { raw_output: rawOutput }),
