@@ -3,7 +3,8 @@ import { STORY_VERSION } from "@xueluo/contracts";
 import type { StoryContext } from "@xueluo/contracts/internal";
 import { internalFixtures } from "../../packages/contracts/src/fixtures/internal.js";
 import { decodeModelOutput, ModelOutputSyntaxError } from "../../packages/engine/src/narrative/model-output.js";
-import { retryableRejection } from "../../packages/engine/src/narrative/retry-feedback.js";
+import { InvalidProposal } from "../../packages/engine/src/domain/narrative.js";
+import { retryableRejection, writerCorrection } from "../../packages/engine/src/narrative/retry-feedback.js";
 import { parseWriterDraft, WriterOutputError } from "../../packages/engine/src/narrative/writer.js";
 
 const gate = internalFixtures.S01;
@@ -148,6 +149,15 @@ describe("writer retry feedback", () => {
       expect(result.correction).toContain("可见或可闻的 NPC 对白");
       expect(result.correction).toContain("禁止替玩家作答");
       expect(result.correction).toContain("撤销代玩家作主引起的后果");
+      const feedback = writerCorrection(new InvalidProposal("Narrator spoke for the player"), context);
+      if (context.command.command_type === "player_action") {
+        expect(result.correction).toContain("日常小事可用旁白带过");
+        expect(feedback).toContain("日常小事可用旁白带过");
+        expect(result.correction).toBe(feedback + "请修正 " + result.reason + "。");
+      } else {
+        expect(result.correction).toContain("禁止替玩家作答、决定或行动");
+        expect(feedback).not.toContain("日常小事");
+      }
       expect(result.correction).not.toContain("保留本轮裁定");
       expect(JSON.stringify(result)).not.toMatch(/我跟你走|DO-NOT-LOG/u);
     }

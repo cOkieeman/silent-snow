@@ -3,7 +3,7 @@ import { InvalidProposal } from "../domain/narrative.js";
 import { ModelError } from "../providers/index.js";
 import { syntaxCorrection } from "./model-output.js";
 import { ProposalRejection } from "./proposal-validator.js";
-import { WriterOutputError } from "./writer.js";
+import { isOrdinaryPlayerAction, WriterOutputError } from "./writer.js";
 
 // The only repair hints are protocol, authority and privacy constraints. No story beats.
 const fallback = "核对字段、玩家授权、可见性及已锁定的结果，保留原意。";
@@ -46,10 +46,14 @@ function writerSchemaCorrection(summary: string): string {
   return hints.join("");
 }
 
-function writerFormatCorrection(command: StoryContext["command"], summary: string): string {
+const actionSpeaker = "只写此刻可见或可闻的 NPC 对白，禁止替玩家作答或擅作决定。撤销代玩家作主引起的后果，不得只删 speaker。符合玩家本意的日常小事可用旁白带过。";
+const strictSpeaker = "只写此刻可见或可闻的 NPC 对白，禁止替玩家作答、决定或行动。撤销代玩家作主引起的后果，不得只删 speaker。";
+
+function writerFormatCorrection(ctx: StoryContext, summary: string): string {
+  const { command } = ctx;
   if (command.command_type === "ooc_question") return '只返回 {"blocks":[{"kind":"ooc_answer","text":"答复"}]}。';
   const speaker = /\$\.blocks\[\d+\]\.speaker=invalid_enum_value\b/u.test(summary)
-    ? "只写此刻可见或可闻的 NPC 对白，禁止替玩家作答、决定或行动。撤销代玩家作主引起的后果，不得只删 speaker。" : "";
+    ? (isOrdinaryPlayerAction(ctx) ? actionSpeaker : strictSpeaker) : "";
   if (command.command_type === "fast_forward") {
     return "只输出 blocks 和 ruling。用 ruling.minutes 记录获准上限内的整数分钟，不写进正文。各块只用 kind、text 与对白的可选 speaker。" + speaker;
   }
@@ -58,7 +62,7 @@ function writerFormatCorrection(command: StoryContext["command"], summary: strin
 
 export function retryableRejection(error: unknown, ctx: StoryContext): { reason: string; correction: string } | undefined {
   if (error instanceof WriterOutputError) {
-    const correction = writerFormatCorrection(ctx.command, error.message);
+    const correction = writerFormatCorrection(ctx, error.message);
     const syntax = error.syntaxKind ? syntaxCorrection(error.syntaxKind) : "";
     const fields = error.message.startsWith("writer schema:") ? writerSchemaCorrection(error.message) : "";
     return { reason: error.message, correction: correction + syntax + fields };
@@ -74,7 +78,10 @@ export function retryableRejection(error: unknown, ctx: StoryContext): { reason:
   return { reason: error.internalReason, correction };
 }
 
-export function writerCorrection(error: unknown, _ctx: StoryContext): string | undefined {
+export function writerCorrection(error: unknown, ctx: StoryContext): string | undefined {
+  if (error instanceof InvalidProposal && error.message === "Narrator spoke for the player" && isOrdinaryPlayerAction(ctx)) {
+    return actionSpeaker;
+  }
   if (error instanceof InvalidProposal && !privateMetadata(error)) return writerCorrections.get(error.message);
   if (error instanceof ProposalRejection && /^(?:proposal blocks\[|proposal block reveals unknown speaker identity)/u.test(error.internalReason ?? "")) {
     return "检查全篇正文，删除标记、越界说话人和未辨身份；只输出当前实际可感知的纯文本。";

@@ -59,6 +59,22 @@ async function session(seed: WorldState) {
   return act;
 }
 
+it.each([
+  ["我向卖早点的打听一下附近哪里可以避风看水。", "你要了一碗热豆汁，就着摊边的条凳坐了。"],
+  ["我只问路，不买东西，也不坐。", "摊主把勺子搁在锅沿，抬手往巷口一指。"],
+])("keeps the host's narration verbatim without turning a daily detail into a mandatory purchase: %s", async (input, line) => {
+  const seed: WorldState = { ...internalFixtures.S01.initial_state, location: "city_street", gate_queue: false,
+    scene: { ...internalFixtures.S01.initial_state.scene, location_label: "街边早点摊" } };
+  const act = await session(seed);
+  const { snapshot, restored, prompt } = await act(input, draft([{ kind: "narration", text: line }]));
+  expect(prompt.本轮输入).toBe(input);
+  expect(prompt.这一幕的注意处.join("")).toContain("尊重玩家明示的限制，日常小事可顺势带过");
+  expect(prompt.上一份回复未通过校验).toBeUndefined();
+  expect(snapshot.latest_blocks.map(b => b.text)).toEqual([input, line]);
+  expect(restored.inventory).toEqual(seed.inventory);
+  expect(restored.location).toBe(seed.location);
+});
+
 it("S01 / R03, R24 keeps an observer outside the queue after rejecting a host-spoken request, then allows explicit travel", async () => {
   const seed: WorldState = { ...internalFixtures.S01.initial_state, location: "road", identity_known: false,
     scene: { ...internalFixtures.S01.initial_state.scene, location_label: "永定门外官道旁" },
@@ -75,6 +91,8 @@ it("S01 / R03, R24 keeps an observer outside the queue after rejecting a host-sp
   expect(prompt.这一幕的注意处.join("")).not.toMatch(/即便只挪几步|顺手替他消费/u);
   expect(prompt.本轮输入).toBe(text);
   expect(prompt.上一份回复未通过校验).toBeDefined();
+  expect(JSON.stringify(prompt.上一份回复未通过校验)).toContain("禁止替玩家作答");
+  expect(JSON.stringify(prompt.上一份回复未通过校验)).toContain("日常小事可用旁白带过");
   expect(snapshot.latest_blocks.map(b => b.text)).toEqual([text, seen]);
   expect(restored).toMatchObject({ location: seed.location, scene: { location_label: seed.scene.location_label },
     gate_queue: false, facts: seed.facts, inventory: [], host: { notes: [] } });

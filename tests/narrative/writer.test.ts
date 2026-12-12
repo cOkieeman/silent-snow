@@ -27,7 +27,8 @@ it("supplies the host with the ruling format, private memory, visible history an
   expect(system).toContain("就从眼下的事务、物件、脚步和声响接下去");
   expect(system).toContain("不加交代玩家下一步怎么安排的主持人尾句");
   expect(system).not.toContain("写到眼前画面或声音收住");
-  expect(system).toContain("不替知宥说话、选择或作承诺");
+  expect(system).toContain("不替知宥说话、表态或作承诺");
+  expect(system).toContain("大笔开销、危险行动和关键答复仍留给玩家");
   expect(system).toContain("隔墙只写声音和可察线索，未辨身份不点姓名");
   expect(system).toContain("原稿明确标给玩家看的预制演出，按原稿授权的范围呈现");
   expect(system).toContain("只呈给玩家的情节不算知宥已经知道");
@@ -133,6 +134,28 @@ it("passes the authorized morning to the host without prescribing the dream or f
   expect(sleep.user).not.toMatch(/梦里一句话|只落在一个细节|不逐件清点/u);
 });
 
+it("permits incidental actions only on free turns, without supplying an example to imitate", () => {
+  const normal = buildWriterPrompt(ctx, material);
+  expect(normal.user).toContain("尊重玩家明示的限制，日常小事可顺势带过");
+  expect(normal.user).toContain("改变局面的选择留给玩家");
+  expect(normal.system + normal.user).not.toMatch(/顺带要做的选择也留给玩家|豆汁|点早点|顺便付钱/u);
+  const locked: StoryContext["decision"] = {
+    decision_id: "locked", turn_id: ctx.turn_id, status: "rolled_locked", action_summary: "听清话语", difficulty_dc: 10,
+    specialty_key: "cunning", bonus: 2, success_stakes: "听清", failure_stakes: "未听清", allow_gm_roll: true,
+    allow_player_self_roll: true, rule_ref: "00§5.1", roll_source: "player_self_report", raw_roll: 8, total: 10, succeeded: true,
+  };
+  const others: StoryContext[] = [
+    { ...ctx, decision: locked }, { ...ctx, fate: { survived: true } },
+    { ...ctx, command: { ...ctx.command, command_type: "fast_forward", payload: { minutes: 10 } } },
+    { ...ctx, command: { ...ctx.command, command_type: "continue_narration", payload: {} } },
+    { ...ctx, command: { ...ctx.command, command_type: "ooc_question", payload: { text: "这里是哪儿？" } } },
+  ];
+  for (const other of others) {
+    const prompt = buildWriterPrompt(other, material);
+    expect(prompt.user + prompt.system).not.toContain("日常小事可顺势带过");
+  }
+});
+
 it("hands off permitted scenes without prescribing camera angles or guard dialogue", () => {
   const supported = (location: StoryContext["state"]["location"], day: number) => {
     const clock = storyMoment(2, day, 18);
@@ -141,8 +164,8 @@ it("hands off permitted scenes without prescribing camera angles or guard dialog
     return JSON.parse(buildWriterPrompt({ ...ctx, state }, material).user);
   };
   const gatePrompt = supported("yongding_gate", 10);
-  expect(gatePrompt.这一幕的注意处.join("\n")).toContain("顺带要做的选择也留给玩家");
-  expect(buildWriterPrompt(ctx, material).system).toContain("旁白和人物都不替知宥说话、选择或作承诺");
+  expect(gatePrompt.这一幕的注意处.join("\n")).toContain("条件未满足不结算");
+  expect(gatePrompt.这一幕的注意处.join("\n")).toContain("改变局面的选择留给玩家");
   expect(gatePrompt.这一幕的注意处.join("\n")).not.toMatch(/查验桌|红痕|板车|高个|矮个|转送|交接/u);
   const temple = supported("pox_temple", 11);
   expect(temple.主持记录.已相认).toBe(false);
