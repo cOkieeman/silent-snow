@@ -1,4 +1,6 @@
 import { StoryContextSchema, type StoryContext } from "@xueluo/contracts/internal";
+import type { RecallEncoder } from "@xueluo/contracts/ports";
+import { compareStoryMoments } from "../domain/story-clock.js";
 import { currentScene, describeStoryMoment, getStoryMoment, isTempleRearHall } from "../domain/calendar.js";
 import { fastForwardBudget, maxPlayerActionMinutes } from "../domain/fast-forward.js";
 import { illustrations } from "../domain/scene-illustrations.js";
@@ -11,6 +13,7 @@ import { buildWriterPrompt, storyHistoryCharacters } from "./writer.js";
 import { historyMarkers } from "./continuity.js";
 import { matchingFacts, progressExcerpts } from "./progress.js";
 import { adoptedMoments, orderedMemory } from "./memory-order.js";
+import { recallCue, semanticMatches } from "./semantic-recall.js";
 
 export interface NarrativeTrace {
   generation_attempt_id: string;
@@ -27,7 +30,7 @@ const maxSupplementCharacters = 16_000;
 type Excerpt = { ref: string; text: string; truncated: boolean };
 
 export async function buildStoryContext(index: StoryIndex, input: StoryContext,
-  exposed: ReadonlySet<string> = new Set(), progressReminders = true) {
+  exposed: ReadonlySet<string> = new Set(), progressReminders = true, encoder?: RecallEncoder, signal?: AbortSignal) {
   const ctx = StoryContextSchema.parse(input);
   ctx.state.scene = currentScene(ctx.state);
   // The v22.8 W03 checkpoint used the front-hall anchor for the former temple wall.
@@ -50,6 +53,10 @@ export async function buildStoryContext(index: StoryIndex, input: StoryContext,
   }
   const chapter = addChapter(excerpts);
   const ooc = ctx.command.command_type === "ooc_question";
+  if (ctx.earlier_witnesses?.length) {
+    const now = getStoryMoment(ctx.state);
+    ctx.earlier_witnesses = ctx.earlier_witnesses.filter(row => compareStoryMoments(row.clock, now) <= 0);
+  }
   if (!ooc && ctx.history_moments?.length) {
     ctx.history_moments = adoptedMoments(ctx);
     ctx.state = orderedMemory(ctx.state, ctx.history_moments.flatMap(m => m.records ?? []));
@@ -121,7 +128,12 @@ export async function buildStoryContext(index: StoryIndex, input: StoryContext,
     history.unshift({ kind: item.kind, text: item.text, speaker: item.speaker?.display_name, end });
     remaining -= item.text.length;
   }
-  const matches = progressReminders ? matchingFacts(ctx, ctx.state, ctx.previously_disclosed) : [];
+  const literal = progressReminders ? matchingFacts(ctx, ctx.state, ctx.previously_disclosed) : [];
+  // "一起…那个东西" can match an unrelated noun or just one of several
+  // equally plausible events. An explicit name still takes the old fast path.
+  const cue = encoder && progressReminders && !ctx.decision && !ctx.fate ? recallCue(ctx.command) : undefined;
+  let matches = cue?.joint && cue.keys.size === 1 ? [] : literal;
+  let related: string[] = [];
   const writerPrompt = (corrections: readonly string[] = []) => {
     const lore = [...turnExcerpts];
     const oocSources = [...excerpts];
@@ -130,7 +142,8 @@ export async function buildStoryContext(index: StoryIndex, input: StoryContext,
     let matterBudget = 0;
     const build = (first: number, progress?: string[], recordBudget = 0) => buildWriterPrompt(ctx, {
       history: history.slice(first), standing, omitContinuityHints, omitItemReferences, recordBudget, matterBudget,
-      excerpts: oocSources, turnExcerpts: lore, illustrations: cgOptions, supplement, corrections, progress });
+      excerpts: oocSources, turnExcerpts: lore, illustrations: cgOptions, supplement, corrections, progress,
+      semantic: related.length > 0 });
     const size = (writer: ReturnType<typeof buildWriterPrompt>) => writer.system.length + writer.user.length;
     let first = 0;
     let writer = build(first);
@@ -185,10 +198,22 @@ export async function buildStoryContext(index: StoryIndex, input: StoryContext,
       if (size(pending) <= maxNarrativePromptCharacters) writer = pending;
       else matterBudget = 0;
     }
+    let labelBudget = 0;
     if (!ooc && !omitContinuityHints && size(writer) < maxNarrativePromptCharacters && ctx.history_moments?.length &&
         (ctx.record_times !== false || ctx.witness_sources !== false)) {
-      const labeled = build(first, selectedProgress, maxNarrativePromptCharacters - size(writer));
+      labelBudget = maxNarrativePromptCharacters - size(writer);
+      const labeled = build(first, selectedProgress, labelBudget);
       if (size(labeled) <= maxNarrativePromptCharacters) writer = labeled;
+      else labelBudget = 0;
+    }
+    // Semantic suggestions come last. Keep the original history, item refs,
+    // witness labels and pending matters. Both alternatives must fit together.
+    if (related.length && !omitContinuityHints && size(writer) < maxNarrativePromptCharacters) {
+      const lines = progressExcerpts(ctx, related, new Set(candidateIds.slice(first)), writer.user);
+      if (lines.length === related.length) {
+        const enriched = build(first, lines, labelBudget);
+        if (size(enriched) <= maxNarrativePromptCharacters) writer = enriched;
+      }
     }
     const sources: Excerpt[] = [...standing, ...oocSources, ...lore,
       ...(supplement === null ? [] : [{ ref: supplementRulesPath, text: supplement.text, truncated: false }])];
@@ -208,7 +233,15 @@ export async function buildStoryContext(index: StoryIndex, input: StoryContext,
     };
     return { writer, trace, repair_attempts };
   };
-  const initial = writerPrompt();
+  let initial = writerPrompt();
+  if (encoder && cue && !matches.length &&
+      initial.writer.user.length + initial.writer.system.length < maxNarrativePromptCharacters) {
+    const first = initial.trace.history_omitted - ctx.history.length + history.length;
+    const result = await semanticMatches(ctx, encoder, new Set(candidateIds.slice(first)), initial.writer.user, signal);
+    if (result === null) matches = literal;
+    else related = result;
+    if (related.length || matches.length) initial = writerPrompt();
+  }
   const { writer, trace } = initial;
   const state = ctx.state;
   const clock = getStoryMoment(state);

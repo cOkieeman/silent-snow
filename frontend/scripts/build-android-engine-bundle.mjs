@@ -9,6 +9,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { build as esbuild } from 'esbuild';
+import { stageRecall } from '../recall/stage.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const frontendRoot = path.resolve(__dirname, '..');
@@ -55,6 +56,9 @@ await esbuild({
   ]
 });
 
+// Both native mobile builds run after Vite and copy this dist tree into their WebView.
+const embedded = await stageRecall(path.join(frontendRoot, 'dist', 'recall'), { mobile: true });
+console.log('Local recall:', embedded ? 'BGE enabled' : 'literal only (model not staged)');
 const stat = fs.statSync(outFile);
 console.log(
   `Built Codex Android WebView engine bundle -> ${outFile} (${Math.round(stat.size / 1024)} kB)`

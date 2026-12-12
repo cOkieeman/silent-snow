@@ -55,16 +55,21 @@ function* fragments(text: string) {
   }
 }
 
-// Cheap prefilter before reading any distant events. The intersection
-// is necessary but not sufficient. Require a specific shared event below.
-export function matchingFacts({ command }: Pick<StoryContext, "command">, state: StoryContext["state"],
-  disclosed?: readonly string[]) {
-  if (command.command_type !== "player_action" || !state.identity_known || state.visibility !== "face_to_face") return [];
+// Neither lookup may cross the two current memory windows or restore
+// evicted knowledge. Matching words alone are never evidence of a listener.
+export function distantFacts(state: StoryContext["state"], disclosed?: readonly string[]) {
   const { shared, witnessed } = memoryWindows(state, disclosed);
   const visible = new Set([...shared, ...witnessed]);
   const heard = new Set(state.knowledge.pianpian);
   const candidates = (state.shared_knowledge ?? []).filter(fact => !visible.has(fact) && heard.has(fact) &&
     fact.length <= 160 && !/[\r\n]/u.test(fact));
+  return { candidates, visible };
+}
+
+export function matchingFacts({ command }: Pick<StoryContext, "command">, state: StoryContext["state"],
+  disclosed?: readonly string[]) {
+  if (command.command_type !== "player_action" || !state.identity_known || state.visibility !== "face_to_face") return [];
+  const { candidates, visible } = distantFacts(state, disclosed);
   if (!candidates.length) return [];
   const cue = new Set(fragments(command.payload.text));
   if (!cue.size) return [];

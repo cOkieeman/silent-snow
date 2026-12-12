@@ -32,3 +32,8 @@ export interface StorySourceLoader {
   readText(path: string): Promise<string>;
   readBytes?(path: string): Promise<Uint8Array>;
 }
+
+/** Optional offline retrieval only. No narrative generation, storage or network access. */
+export interface RecallEncoder {
+  encode(texts: readonly string[], signal?: AbortSignal): Promise<readonly Float32Array[]>;
+}

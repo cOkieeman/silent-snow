@@ -8,6 +8,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { Readable } from 'node:stream';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { promisify } from 'node:util';
+import { localRecall } from '../server/localRecall.mjs';
 import {
   app,
   BrowserWindow,
@@ -111,6 +112,7 @@ const storyRoot = app.isPackaged
             : path.join(process.resourcesPath, 'story-v22'))
   : path.join(repoRoot, '哀鸿·雪落无声_v25.1');
 const engineBundlePath = path.join(frontendRoot, 'dist-electron', 'engine.mjs');
+const recallEncoder = localRecall(path.join(frontendRoot, 'dist-electron', 'recall'));
 const distRoot = path.join(frontendRoot, 'dist');
 const defaultWorldbookPath = fs.existsSync(path.join(distRoot, 'default-worldbook.json'))
   ? path.join(distRoot, 'default-worldbook.json')
@@ -605,6 +607,7 @@ async function ensureRuntime(forceRebuild = false) {
     sqliteDriver = new ElectronSqliteDriver(dbPath);
   }
   runtime = await engineModCache.createDevelopmentGameRuntime({
+    recallEncoder,
     sqlite: sqliteDriver,
     http: nativeHttpTransport,
     secrets: secretStore,
@@ -1389,6 +1392,7 @@ if (!singleLock) {
   });
 
   app.on('before-quit', () => {
+    recallEncoder?.close();
     stopStoryFolderWatcher();
     for (const unsub of activeSubscriptions.values()) unsub();
     activeSubscriptions.clear();

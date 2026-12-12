@@ -1,5 +1,6 @@
 import { StoryContextSchema, type NarrativeProposal, type Narrator, type StoryContext } from "@xueluo/contracts/internal";
 import { ZodError } from "zod";
+import type { RecallEncoder } from "@xueluo/contracts/ports";
 import { outputRule } from "../domain/content-guard.js";
 import { ContentRejection, fieldRule, guardProposal, proposalRule, suggestionRule } from "../domain/guard-proposal.js";
 import { fastForwardBudget } from "../domain/fast-forward.js";
@@ -68,11 +69,12 @@ export function createModelNarrator(
   onTrace?: (ctx: StoryContext, trace: TurnSourceTrace) => Promise<void>,
   readExposedCg?: (campaignId: string) => Promise<readonly string[]>,
   progressReminders = true,
+  recallEncoder?: RecallEncoder,
 ): Narrator {
   return {
     async propose(ctx, signal, validate, onStage) {
       const exposed = new Set(await readExposedCg?.(ctx.campaign_id));
-      const prompt = await buildStoryContext(index, ctx, exposed, progressReminders).catch((error: unknown) => {
+      const prompt = await buildStoryContext(index, ctx, exposed, progressReminders, recallEncoder, signal).catch((error: unknown) => {
         if (error instanceof ZodError) throw new ModelError("GENERATION_FAILED", "story context schema: " + summarizeZodIssues(error.issues));
         if (error instanceof Error && sourceErrorCodes.has(error.message)) {
           throw new ModelError("GENERATION_FAILED", "story context source: " + error.message);

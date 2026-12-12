@@ -28,6 +28,7 @@ export interface WriterPromptMaterial {
   recordBudget?: number;
   matterBudget?: number;
   progress?: readonly string[];
+  semantic?: boolean;
 }
 
 const writerJsonFormat = "只输出一个闭合的 JSON 对象。正文里的引语用「……」或『……』。若须原样保留句内的半角双引号，用 JSON 转义。省去代码围栏、前后说明和尾逗号。";
@@ -239,7 +240,7 @@ export function buildWriterPrompt(ctx: StoryContext, material: WriterPromptMater
     ...(itemRefs && itemFormat === "legacy" ? { 本轮交出对照: Object.fromEntries(itemRefs) } : {}),
     ...(material.progress?.length && !material.omitContinuityHints ? {
       主持记录摘记: {
-        用途: "两人旧日见闻，所标为当轮结束时刻。",
+        用途: material.semantic ? "可能相关的共同见闻，尚未确认所指。所标为当轮结束时刻。" : "两人旧日见闻，所标为当轮结束时刻。",
         经过: material.progress,
       },
     } : {}),

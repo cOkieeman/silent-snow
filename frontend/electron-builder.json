@@ -9,6 +9,7 @@
   "afterPack": "scripts/mac-after-pack.cjs",
   "files": [
     "dist/**/*",
+    "!dist/recall/**/*",
     "!dist/assets/runtime-preset.dat",
     "!dist/builtin-model.local.json",
     "dist-electron/**/*",
@@ -18,6 +19,8 @@
     "electron/icon.ico",
     "electron/icon.icns",
     "server/modelListFetcher.mjs",
+    "server/localRecall.mjs",
+    "recall/client.mjs",
     "server/builtinModelLoader.mjs",
     "server/diagnosticsCollector.mjs",
     "server/storyOverrideLoader.mjs",

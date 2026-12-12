@@ -1,4 +1,5 @@
 import { Capacitor, CapacitorHttp, registerPlugin } from '@capacitor/core';
+import { createRecallClient } from '../../recall/client.mjs';
 
 /**
  * Local-First Mobile Native Host Ports for Codex's @xueluo/engine (Android + iOS).
@@ -820,18 +821,21 @@ export function getOrCreateMobileEngineRuntime(): Promise<DynamicCodexRuntime> {
   if (!mobileRuntimePromise) {
     mobileRuntimePromise = (async () => {
       const engineUrl = new URL('./android-engine.mjs', window.location.href).href;
+      const recallUrl = new URL('./recall/worker-web.js', engineUrl);
       const mod = (await import(/* @vite-ignore */ engineUrl)) as {
         createDevelopmentGameRuntime: (ports: {
           sqlite: MobileSqliteDriver;
           http: MobileHttpTransport;
           secrets: MobileSecretStore;
           storySource: MobileStorySourceLoader;
+          recallEncoder: ReturnType<typeof createRecallClient>;
         }) => Promise<DynamicCodexRuntime>;
       };
       const sqlite = mobileSqliteSingleton ?? (await createCapacitorSqliteDriver('xueluo_local'));
       mobileSqliteSingleton = sqlite;
       const rt = await mod.createDevelopmentGameRuntime({
         sqlite,
+        recallEncoder: createRecallClient(() => new Worker(recallUrl, { type: 'module' })),
         http: createCapacitorHttpTransport(),
         secrets: getMobileSecretStoreSingleton(),
         storySource: createMobileStorySourceLoader('./xueluo-story/')

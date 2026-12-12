@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { build as esbuild } from 'esbuild';
+import { stageRecall } from '../recall/stage.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const frontendRoot = path.resolve(__dirname, '..');
@@ -47,4 +48,6 @@ await esbuild({
   ]
 });
 
+const embedded = await stageRecall(path.join(outDir, 'recall'));
+console.log('Local recall:', embedded ? 'BGE enabled' : 'literal only (model not staged)');
 console.log(`Built Codex local engine bundle -> ${outFile}`);

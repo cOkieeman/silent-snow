@@ -159,8 +159,9 @@ export const StoryContextSchema = z.strictObject({
     progress: z.array(z.strictObject({ witnessed: notes })).optional(),
     records: z.array(HostChangeSchema.pick({ facts: true, memories: true, notes: true })).optional(),
   })).optional(),
-  // Matching shared events older than the raw block window, in adopted order.
-  earlier_witnesses: z.array(z.strictObject({ clock: StoryMomentSchema, fact: label })).max(2).optional(),
+  // Eligible evidence before the raw window, never sent directly to the host.
+  // One occurrence per shared fact, capped by the existing knowledge pool.
+  earlier_witnesses: z.array(z.strictObject({ clock: StoryMomentSchema, fact: label })).max(1000).optional(),
   previously_disclosed: stringList.optional(),
   fate: z.strictObject({survived:z.boolean()}).optional(),
 });

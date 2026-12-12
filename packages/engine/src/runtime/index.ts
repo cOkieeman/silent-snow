@@ -4,7 +4,7 @@ import {
 } from "@xueluo/contracts";
 import type { BranchSummary, CreateCampaignRequest, GameRuntimePort, PlayerSnapshot, PublicModelConfig, StoryBlock } from "@xueluo/contracts";
 import type { Narrator, WorldState } from "@xueluo/contracts/internal";
-import type { HttpTransport, SecretStore, SqliteDriver, StorySourceLoader } from "@xueluo/contracts/ports";
+import type { HttpTransport, RecallEncoder, SecretStore, SqliteDriver, StorySourceLoader } from "@xueluo/contracts/ports";
 import { openingState } from "../domain/reducer.js";
 import { createModelNarrator } from "../narrative/index.js";
 import { createModelService, defaultModelTimeoutSeconds, ModelError } from "../providers/index.js";
@@ -28,6 +28,7 @@ export interface RuntimeOptions {
   http: HttpTransport;
   secrets: SecretStore;
   storySource: StorySourceLoader;
+  recallEncoder?: RecallEncoder;
   /** Independent Beta comparisons. Each defaults to enabled for this runtime only. */
   progressReminders?: boolean;
   recordTimes?: boolean;
@@ -109,12 +110,12 @@ async function initializeRuntime(options: InternalRuntimeOptions, initialState: 
       attempt.prompt_trace = { ...attempt.prompt_trace, ...trace };
       await tx.put("attempts", context.campaign_id, context.generation_attempt_id, attempt);
     }) : undefined,
-    campaignId => transaction(tx => tx.listExposures(campaignId)), options.progressReminders);
+    campaignId => transaction(tx => tx.listExposures(campaignId)), options.progressReminders, options.recallEncoder);
   const jobs = new JobRunner(repo, narrator, options.sqlite, index.banquetAfterword, development, options.progressReminders, {
     ...(options.recordTimes === false && { record_times: false }),
     ...(options.witnessSources === false && { witness_sources: false }),
     ...(options.stableItemRefs === false && { stable_item_refs: false }),
-  });
+  }, !!options.recallEncoder && !options.narrator);
   await safe(() => jobs.recover());
 
   async function createCampaign(request: CreateCampaignRequest, state: WorldState, checkpointOpening?: string): Promise<PlayerSnapshot> {

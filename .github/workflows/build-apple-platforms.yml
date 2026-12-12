@@ -34,6 +34,7 @@ jobs:
       - name: Install root & frontend dependencies
         run: |
           npm install
+          node scripts/prepare-recall-model.mjs
           cd frontend && npm install
 
       - name: Build & package macOS DMG/ZIP (arm64 + x64, 0 built-in keys)
@@ -72,6 +73,7 @@ jobs:
       - name: Install root & frontend dependencies
         run: |
           npm install
+          node scripts/prepare-recall-model.mjs
           cd frontend && npm install
 
       - name: Build web dist & iOS WKWebView engine bundle (0 built-in keys)

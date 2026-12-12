@@ -1,5 +1,5 @@
 import { CgAssetIdSchema, StreamEventSchema, type StreamEvent } from "@xueluo/contracts/public";
-import { FateRecordSchema, StoryMomentSchema, WorldEventSchema, type FateRecord } from "@xueluo/contracts/internal";
+import { FateRecordSchema, StoryMomentSchema, WorldEventSchema, type FateRecord, type StoryContext } from "@xueluo/contracts/internal";
 import type { SqliteTx } from "@xueluo/contracts/ports";
 import { storageTables, type StorageTable } from "../../migrations/001-story-storage";
 import { storyVersion } from "../retrieval/manifest";
@@ -126,10 +126,13 @@ export class StoryTransaction {
 
   // Only needed when the adopted parent chain exceeds the raw prose window.
   // Read record-bearing events in adoption order, never prose or other forks.
-  async earlierMemoryEvents(cid: string, history: readonly string[]) {
-    if (!history.length) return [];
-    const rows = await this.db.query<{ event: string }>(
-      `SELECT e.value AS event FROM json_each(?) adopted
+  async earlierMemoryEvents(cid: string, history: readonly string[], collectWitnesses: boolean) {
+    const witnessed = new Map<string, NonNullable<StoryContext["earlier_witnesses"]>[number]>();
+    if (!history.length) return { events: [], witnessed };
+    const rows = await this.db.query<{ event: string; clock: string | null }>(
+      `SELECT e.value AS event,
+              CASE WHEN ? THEN json_extract(c.payload,'$.result_state.calendar.clock') END AS clock
+       FROM json_each(?) adopted
        JOIN xl_candidates c ON c.campaign_id=? AND c.id=adopted.value
        JOIN json_each(c.payload,'$.events') e
        WHERE (json_extract(e.value,'$.type') IN ('npc_learned','player_observed')
@@ -137,32 +140,22 @@ export class StoryTransaction {
               (json_array_length(e.value,'$.change.memories')>0 OR json_array_length(e.value,'$.change.facts')>0)))
          AND EXISTS (SELECT 1 FROM json_each(c.payload,'$.blocks') b
                      WHERE json_extract(b.value,'$.kind') NOT IN ('ooc_question','ooc_answer'))
-       ORDER BY adopted.key, e.key`, [JSON.stringify(history), cid]);
-    return rows.map(row => WorldEventSchema.parse(JSON.parse(row.event)));
-  }
-
-  async earlierWitnesses(cid: string, history: readonly string[], facts: readonly string[]) {
-    if (!history.length || !facts.length) return [];
-    // Only the requested prefix of this turn's parents, including inherited turns
-    // before a fork. A branch id or global adoption flag cannot prove ancestry.
-    const rows = await this.db.query<{ fact: string; clock: string }>(
-      `SELECT json_extract(memory.value,'$.fact') AS fact,
-              json_extract(candidate.payload,'$.result_state.calendar.clock') AS clock
-       FROM json_each(?) adopted
-       JOIN xl_candidates candidate ON candidate.campaign_id=? AND candidate.id=adopted.value
-       JOIN json_each(candidate.payload,'$.events') event
-       JOIN json_each(event.value,'$.change.memories') memory
-       WHERE json_extract(event.value,'$.type')='host_recorded'
-         AND json_extract(memory.value,'$.npc')='pianpian'
-         AND json_extract(memory.value,'$.shared')=1
-         AND json_extract(memory.value,'$.fact') IN (SELECT value FROM json_each(?))
-         AND json_type(candidate.payload,'$.result_state.calendar.clock')='object'
-       ORDER BY adopted.key DESC, event.key DESC, memory.key DESC LIMIT 2`,
-      [JSON.stringify(history), cid, JSON.stringify(facts)]);
-    return rows.reverse().flatMap(({ fact, clock }) => {
-      const parsed = StoryMomentSchema.safeParse(JSON.parse(clock));
-      return parsed.success ? [{ fact, clock: parsed.data }] : [];
+       ORDER BY adopted.key, e.key`, [Number(collectWitnesses), JSON.stringify(history), cid]);
+    // Reuse the adopted-event scan instead of looking up the same prefix
+    // again. A private or third-party entry never establishes shared proof.
+    const events = rows.map(row => {
+      const event = WorldEventSchema.parse(JSON.parse(row.event));
+      if (row.clock && event.type === "host_recorded" && event.change.memories?.length) {
+        const clock = StoryMomentSchema.safeParse(JSON.parse(row.clock));
+        if (clock.success) for (const { npc, fact, shared } of event.change.memories) {
+          if (npc !== "pianpian" || !shared) continue;
+          witnessed.delete(fact);
+          witnessed.set(fact, { fact, clock: clock.data });
+        }
+      }
+      return event;
     });
+    return { events, witnessed };
   }
 
   async disclosedLegacyKnowledge(cid: string, history: readonly string[], facts: readonly string[]): Promise<string[]> {

@@ -4,6 +4,7 @@ import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { pathToFileURL } from 'node:url';
 import { build as esbuild } from 'esbuild';
+import { localRecall } from './localRecall.mjs';
 import {
   loadBuiltinProfiles,
   resolveBuiltinProfile,
@@ -305,6 +306,7 @@ export function createLocalEngineRequestHandler({
 
   let runtimePromise = null;
   let engineModCache = null;
+  let recallEncoder;
 
   const getAllowedBuiltinProfiles = () => {
     const all = loadBuiltinProfiles(path.join(repoRoot, 'frontend'));
@@ -360,7 +362,18 @@ export function createLocalEngineRequestHandler({
         if (!sqliteDriver) {
           sqliteDriver = new LocalNodeSqliteDriver(dbPath);
         }
+        if (!recallEncoder) {
+          try {
+            const stageUrl = pathToFileURL(path.join(repoRoot, 'frontend', 'recall', 'stage.mjs')).href;
+            const { stageRecall } = await import(stageUrl);
+            const destination = path.join(dataDir, 'recall');
+            if (await stageRecall(destination)) recallEncoder = localRecall(destination);
+          } catch {
+            // An optional offline model must never prevent a preview from opening.
+          }
+        }
         const rt = await engineModCache.createDevelopmentGameRuntime({
+          recallEncoder,
           sqlite: sqliteDriver,
           http: createLocalHttpTransport(),
           secrets: secretStore,
@@ -818,6 +831,8 @@ export function createLocalEngineRequestHandler({
   }
 
   function close() {
+    recallEncoder?.close();
+    recallEncoder = undefined;
     sqliteDriver?.close();
     sqliteDriver = null;
     runtimePromise = null;

@@ -4,7 +4,9 @@ Beta 在 `PlayerSnapshot.scene_meta` 新增两个可选的只读字段。引擎�
 
 这两个字段仅扩展即时快照。原有 `SceneMetaSchema`、正文块和世界状态不变。当前库可在命令回执中缓存时辰，导出备份时去除这两个派生值，导入后查当前进度即可重新取得。保持 0.3.0 的备份格式，严格校验即时快照的宿主须随引擎更新。
 
-Beta 的内部 `StoryContext.history_moments` 记录父链上已采用回合的候选标识、轮末时刻和接触状态。可选 `progress` 仅带入原事件明确标为共享的翩翩见闻。原始历史窗口之外的匹配记录由可选 `earlier_witnesses` 携带，最多两条，每条只含轮末时刻和见闻原文。以上均为请求期间的临时资料，缺失时不补写。存档、事件、公开快照和模型返回值均未增加这些字段。
+Beta 的内部 `StoryContext.history_moments` 记录父链上已采用回合的候选标识、轮末时刻和接触状态。可选 `progress` 仅带入原事件明确标为共享的翩翩见闻。原始历史窗口之外的来源由可选 `earlier_witnesses` 携带，每条只含轮末时刻和见闻原文。文字回查取最多两条。触发本地语义检索时，临时来源上限与见闻池一致，为 1,000 条。最多取 15 条做本地比对，交给主持的摘记仍不超过两条。存档、事件、公开快照和模型返回值均未增加这些字段。
+
+客户端可向运行时注入 `RecallEncoder`。它只接收一批最多八条检索用文本和可选中止信号，按输入顺序返回 512 维 `Float32Array`。向量不写入存档。端口缺失或推理失败时使用原文字回查，`progressReminders: false` 可关闭两种回查。
 
 `@xueluo/contracts` 与 `@xueluo/contracts/public` 提供公开类型及其 Zod 校验。界面使用 `@xueluo/contracts/fixtures` 回放公开的 S01–S04。`@xueluo/contracts/ports` 是宿主四个驱动的类型。主持提案、领域事件和私有剧情状态由引擎使用 `@xueluo/contracts/internal`。
 

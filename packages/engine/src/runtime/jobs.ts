@@ -13,7 +13,8 @@ import { makeDecision, resolveFateRoll } from "../domain/rules.js";
 import { ModelError } from "../providers/index.js";
 import { summarizeZodIssues } from "../narrative/diagnostics.js";
 import { storyHistoryCharacters } from "../narrative/writer.js";
-import { matchingFacts, recordedProgress } from "../narrative/progress.js";
+import { distantFacts, matchingFacts, recordedProgress } from "../narrative/progress.js";
+import { recallCue } from "../narrative/semantic-recall.js";
 import { orderedMemory } from "../narrative/memory-order.js";
 import { ensureFateChoice } from "./fate.js";
 import { decisionView, failure, GameRuntimeError, loadBranch, loadCandidate, loadDecision, loadTurn, readingResponse } from "./projection.js";
@@ -76,7 +77,8 @@ export class JobRunner {
   constructor(private readonly repo: SqliteRepository, private readonly narrator: Narrator, driver: SqliteDriver,
     private readonly readBanquetAfterword: () => Promise<string[]>, private readonly tracePrompts = false,
     private readonly progressReminders = true,
-    private readonly flags: Pick<StoryContext, "record_times" | "witness_sources" | "stable_item_refs"> = {}) {
+    private readonly flags: Pick<StoryContext, "record_times" | "witness_sources" | "stable_item_refs"> = {},
+    private readonly semanticEnabled = false) {
     this.live = liveJobsByDriver.get(driver) ?? { claims: new Map(), listeners: new Set() };
     liveJobsByDriver.set(driver, this.live);
   }
@@ -230,18 +232,24 @@ export class JobRunner {
       const previouslyDisclosed = await tx.disclosedLegacyKnowledge(campaignId, turn.parent_history, unattributed);
       moments.reverse();
       const prefix = i >= 0 && (!ooc || state.facts.length > 1) ? turn.parent_history.slice(0, i + 1) : [];
-      const old = prefix.length ? await tx.earlierMemoryEvents(campaignId, prefix) : [];
+      const collect = this.progressReminders && turn.command.command_type === "player_action" &&
+        state.identity_known && state.visibility === "face_to_face";
+      const old = await tx.earlierMemoryEvents(campaignId, prefix, collect);
       // Sort across the cut as well: A and B may have fallen out of the
       // raw window while the last confirmation of A is still recent.
       const ordered = prefix.length || ooc ? orderedMemory(state, [
-        ...(recordedProgress(old, false).records ?? []), ...moments.flatMap(m => m.records ?? []),
+        ...(recordedProgress(old.events, false).records ?? []), ...moments.flatMap(m => m.records ?? []),
       ]) : state;
       // An out-of-character question gets the same chronology, but only
       // for the player's facts. Never pass private source records to it.
       const requestState = ooc ? { ...state, facts: ordered.facts } : ordered;
-      const matches = this.progressReminders && prefix.length
-        ? matchingFacts(turn, requestState, previouslyDisclosed) : [];
-      const earlier = matches.length ? await tx.earlierWitnesses(campaignId, prefix, matches) : [];
+      // Collect evidence only. Encoding happens later outside the write transaction.
+      const semantic = collect && this.semanticEnabled && !decision && !turn.fate && recallCue(turn.command);
+      const matches = !collect || !prefix.length ? [] : semantic
+        ? distantFacts(requestState, previouslyDisclosed).candidates
+        : matchingFacts(turn, requestState, previouslyDisclosed);
+      const wanted = new Set(matches);
+      const earlier = [...old.witnessed.values()].filter(row => wanted.has(row.fact)).slice(semantic ? -1000 : -2);
       job.attempt_id = generation_attempt_id;
       job.token = newId("claim_");
       job.status = "running";
