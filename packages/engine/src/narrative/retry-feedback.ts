@@ -70,7 +70,7 @@ export function retryableRejection(error: unknown, ctx: StoryContext): { reason:
   if (!(error instanceof InvalidProposal)) return;
   const correction = privateMetadata(error) ? metadata :
     error.message === "Time elapsed outside the authorized interval" ? "核对时间字段，不得超过本轮授权时长。" :
-    error.message === "Unexpected decision" ? "不能重开锁定的检定，待检定时不能同时结算事实。" : fallback;
+    error.message === "Unexpected decision" ? "已锁定的检定不能重开。若本轮提出新检定，ruling 只保留 decision，删去 minutes、location、gate_queue、notes 等全部其他字段，不提前结算。" : fallback;
   return { reason: error.internalReason, correction };
 }
 

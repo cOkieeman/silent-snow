@@ -4,6 +4,7 @@ import type { StoryContext } from "@xueluo/contracts/internal";
 import { internalFixtures } from "../../packages/contracts/src/fixtures/internal.js";
 import { approveNarrative } from "../../packages/engine/src/domain/narrative.js";
 import { createModelNarrator } from "../../packages/engine/src/narrative/index.js";
+import { hostProposal } from "../../packages/engine/src/narrative/proposal-extractor.js";
 import { parseWriterDraft, WriterOutputError } from "../../packages/engine/src/narrative/writer.js";
 import { createModelService } from "../../packages/engine/src/providers/index.js";
 import { createStoryIndex } from "../../packages/engine/src/retrieval/index.js";
@@ -128,6 +129,19 @@ describe("host-owned rulings", () => {
     expect(draft(["木牌"]).ruling).toEqual({ decision, items_received: ["木牌"] });
     expect(() => approveNarrative(ctx, { blocks, decision, ruling: { items_received: ["木牌"] },
       events: [], response_point: { type: "free_action" }, sources: [] })).toThrow("Unexpected decision");
+  });
+
+  it("allows a gate check to repeat its unchanged position, never a change or note", () => {
+    const decision = { kind: "gate_eavesdropping", action_summary: "听清前头的对话", difficulty_dc: 10,
+      specialty_key: "cunning", success_stakes: "听清原话", failure_stakes: "听不清" } as const;
+    const here = { minutes: 0, location: ctx.state.location, gate_queue: ctx.state.gate_queue };
+    const check = (change: object) => hostProposal(ctx, [{ kind: "narration", text: "你侧耳听去。" }],
+      { decision, ...here, ...change });
+    expect(approveNarrative(ctx, check({})).proposal.decision).toEqual(decision);
+    for (const change of [{ minutes: 1 }, { location: "city_street" }, { gate_queue: false },
+      { notes: ["已听清"] }, { items_received: ["木牌"] }]) {
+      expect(() => approveNarrative(ctx, check(change))).toThrow("Unexpected decision");
+    }
   });
 
   it("gives the second endpoint only public prose and ignores attempted rewrites and state changes", async () => {

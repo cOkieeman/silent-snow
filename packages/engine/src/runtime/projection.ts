@@ -79,6 +79,10 @@ export const canRegenerateTurn = (branch: BranchRow, turn: TurnRow) => turn.bran
 export const canReplacePendingTurn = (turn: TurnRow, decision: DecisionRow | null) => !turn.fate &&
   (decision?.status === "proposed" || (!decision && canRecover(turn)));
 
+// An unanswered aside has no world effect. Never release an active job or an unresolved roll.
+export const canLeaveQuestion = (turn: TurnRow, decision: DecisionRow | null) =>
+  turn.command.command_type === "ooc_question" && !turn.fate && !decision && canRecover(turn);
+
 type NarrationCommand = Extract<CommandType, "player_action" | "ooc_question" | "continue_narration">;
 export function canNarrate(state: WorldState, command: NarrationCommand): boolean {
   if (command === "ooc_question") return true;
@@ -104,6 +108,10 @@ function allowed(branch: BranchRow, turn: TurnRow | null, decision: DecisionRow 
     const actions = [...navigation];
     if (isGenerating(turn)) actions.unshift("stop_generation");
     if (canRegenerateTurn(branch, turn)) actions.unshift("regenerate_latest");
+    if (canLeaveQuestion(turn, decision)) {
+      actions.push("ooc_question");
+      if (branch.state.intro_pending) actions.push("confirm_intro", "skip_intro");
+    }
     if (canReplacePendingTurn(turn, decision) && canNarrate(branch.state, "player_action")) actions.push("player_action");
     return actions;
   }

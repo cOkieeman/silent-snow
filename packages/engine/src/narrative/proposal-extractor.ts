@@ -103,6 +103,13 @@ function repairDraftLanguage(blocks: NarrativeProposal["blocks"], terms: readonl
 /** Only the host may create facts and decide what the player must answer. */
 export function hostProposal(ctx: StoryContext, blocks: NarrativeProposal["blocks"], result: HostRuling, waitedMinutes?: number) {
   const { response_point = { type: "free_action" }, decision, presentation, suggested_actions, ...ruling } = result;
+  // A check may echo the current position without settling anything. Normalize
+  // only those exact echoes; changes and private notes still go through approval.
+  if (decision && ctx.command.command_type === "player_action" && !ctx.decision && !ctx.fate) {
+    if (ruling.minutes === 0) delete ruling.minutes;
+    if (ruling.location === ctx.state.location) delete ruling.location;
+    if (ruling.gate_queue === ctx.state.gate_queue) delete ruling.gate_queue;
+  }
   if (waitedMinutes !== undefined) {
     if (ruling.minutes !== undefined && ruling.minutes !== waitedMinutes) {
       throw new ProposalRejection("proposal conflicting wait durations", "等待的实际时长须与 waited_minutes 相符。");

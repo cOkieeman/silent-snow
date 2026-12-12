@@ -79,6 +79,9 @@ function sceneGuidance(ctx: StoryContext, omitHints = false): string[] {
     guidance.push("实际用料时，哪怕只用了一件中的一部分，items_given 写消耗前整条原名，items_received 分列成品和余下部分。只发生意向则不动。");
   }
   if (command.command_type === "player_action") {
+    if (!omitHints && state.location === "yongding_gate" && state.gate_queue && !state.gate_tutorial_used && !ctx.decision && !ctx.fate) {
+      guidance.push("若按原稿进入偷听教学，此轮须交付 ruling.decision（kind 为 gate_eavesdropping，difficulty_dc 为 10，specialty_key 为 cunning）。正文只写到将要听清的那一刻。选本事、讲解规则和选择掷骰方式由界面展示，不在正文中列选项、问玩家掷骰或提前揭晓结果。只看守卫、不想偷听或离队等其他行动照常裁定。");
+    }
     guidance.push("依实际行动及其后果记录时间与地点，勿替玩家决定下一步。时间从当前时刻起算，别擅自跳过一段等候或睡眠。");
     guidance.push("按本轮原话区分可直接做、条件成立才做与明确不做。原计划受阻，未获授权的替代动作交还玩家，即便只挪几步也一样。");
     if (!omitHints) guidance.push("若只获授权赶路，沿途际遇照常演，抵达后把下一步留给玩家，不顺手替他消费。");

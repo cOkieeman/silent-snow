@@ -112,7 +112,7 @@ function review(route: Route, before: WorldState, after: WorldState, snapshot: P
 }
 
 function meter() {
-  return { writer: 0, patch: 0, auxiliary: 0, rewrites: 0, statuses: [] as number[] };
+  return { writer: 0, patch: 0, auxiliary: 0, rewrites: 0, setup: 0, rolls: 0, statuses: [] as number[] };
 }
 type Row = ReturnType<typeof meter> & { version: string; repeat: number; turn: string; command: string;
   ms: number; committed: boolean; firstPass: boolean; replay: boolean; error?: string;
@@ -175,8 +175,12 @@ it.runIf((offline || RUN_LIVE_LLM === "1") && !!(SNOW_ROUNDS || SNOW_ROUTES))("c
         const slot = counts.statuses.push(0) - 1;
         if (offline) {
           const ooc = system.includes("ooc_answer");
+          // Deterministically exercise the two-step player choice that may arise on D1.
+          const check = step === "D1" && !counts.rolls;
           const content = JSON.stringify(auxiliary ? { suggested_actions: [] } : {
-            blocks: [{ kind: ooc ? "ooc_answer" : "narration", text: "四下安静。" }], ...(!ooc && { ruling: { minutes: 0 } }),
+            blocks: [{ kind: ooc ? "ooc_answer" : "narration", text: "四下安静。" }],
+            ...(!ooc && { ruling: check ? { decision: { kind: "ordinary", action_summary: "隔门听动静",
+              difficulty_dc: 10, specialty_key: "cunning", success_stakes: "听清", failure_stakes: "没听清" } } : { minutes: 0 } }),
           });
           counts.statuses[slot] = 200;
           if (!auxiliary) hostAnswered = true;
@@ -218,8 +222,31 @@ it.runIf((offline || RUN_LIVE_LLM === "1") && !!(SNOW_ROUNDS || SNOW_ROUTES))("c
           const result = await game.submitCommand(cid, command(snapshot, input));
           const pending = new Set(["accepted", "generating", "decision_locked_pending_narration"]);
           let turn = result.ok && result.turn_id ? await game.getTurn(cid, result.turn_id) : null;
-          while (turn && pending.has(turn.phase) && performance.now() - t0 < 600_000) {
-            await sleep(50);
+          // A proposed roll is a player choice, not an unsuccessful generation.
+          // Exercise the same public controls as the long campaign, once per turn.
+          while (turn && performance.now() - t0 < 600_000) {
+            if (pending.has(turn.phase)) {
+              await sleep(50);
+            } else if (input.command_type === "player_action" && turn.phase === "needs_character_setup" && !counts.setup) {
+              const current = await game.getPlayerState(cid);
+              const setup = await submit(game, current, { command_type: "select_specialty", payload: { specialty_key: "writing" } });
+              const selected = await state();
+              if (setup.turn_id !== turn.turn_id ||
+                  !same(engine.reduceEvents(before, [{ type: "specialty_selected", specialty: "writing" }]), selected)) {
+                throw new Error("Unexpected specialty transition");
+              }
+              // Selection is its own event, upstream of the adopted narration.
+              before = selected;
+              counts.setup++;
+            } else if (input.command_type === "player_action" && turn.phase === "awaiting_decision_confirmation" &&
+                turn.decision && !counts.rolls) {
+              const current = await game.getPlayerState(cid);
+              hostAnswered = false;
+              const rolled = await submit(game, current, { command_type: "confirm_decision_gm_roll",
+                payload: { decision_id: turn.decision.decision_id } });
+              if (rolled.turn_id !== turn.turn_id) throw new Error("Roll changed turn");
+              counts.rolls++;
+            } else break;
             turn = await game.getTurn(cid, turn.turn_id);
           }
           const ms = Math.round(performance.now() - t0);

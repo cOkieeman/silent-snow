@@ -8,7 +8,7 @@ import { fastForwardBudget } from "../domain/fast-forward.js";
 import { displayBlocks } from "../domain/expression.js";
 import type { SqliteRepository, StoryTransaction } from "../storage/index.js";
 import { replaySavedCandidate } from "../storage/archive.js";
-import { canNarrate, canRegenerateTurn, canReplacePendingTurn, failure, GameRuntimeError, isGenerating,
+import { canLeaveQuestion, canNarrate, canRegenerateTurn, canReplacePendingTurn, failure, GameRuntimeError, isGenerating,
   loadBranch, loadCampaign, loadCandidate, loadDecision, loadTurn, snapshot } from "./projection.js";
 import type { BranchRow, CampaignRow, CandidateRow, JobRow, OperationRow, TurnRow } from "./records.js";
 import { canonicalJson, newId } from "./records.js";
@@ -89,7 +89,8 @@ async function dispatch(tx: StoryTransaction, campaign: CampaignRow, branch: Bra
   switch (command.command_type) {
     case "skip_intro":
     case "confirm_intro": {
-      if (pending || !branch.state.intro_pending) reject("FORBIDDEN");
+      if (!branch.state.intro_pending || (pending && !canLeaveQuestion(pending, decision))) reject("FORBIDDEN");
+      branch.pending_turn_id = null;
       const turn = await commitDirect(tx, campaign, branch, command, "narration", gateOpening, [{ type: "intro_entered" }]);
       return { turn };
     }
@@ -156,7 +157,9 @@ async function dispatch(tx: StoryTransaction, campaign: CampaignRow, branch: Bra
     case "ooc_question":
     case "continue_narration": {
       if (pending) {
-        if (command.command_type !== "player_action" || !canReplacePendingTurn(pending, decision)) return reject("TURN_IN_PROGRESS");
+        const replaceAction = command.command_type === "player_action" && canReplacePendingTurn(pending, decision);
+        const replaceQuestion = command.command_type === "ooc_question" && canLeaveQuestion(pending, decision);
+        if (!replaceAction && !replaceQuestion) return reject("TURN_IN_PROGRESS");
         if (decision) await cancelUnrolled(tx, campaign, branch, pending, decision);
         else branch.pending_turn_id = null;
       }

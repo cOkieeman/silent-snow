@@ -371,6 +371,12 @@ describe("v25.1 author materials", () => {
     expect(next.writer.system === opening.writer.system).toBe(true);
     expect(next.extractor.system).toBe(opening.extractor.system);
     expect(next.extractor.context).not.toHaveProperty("eavesdropping_decision");
+    expect(next.writer.user).toContain("选本事、讲解规则和选择掷骰方式由界面展示");
+    expect(opening.writer.user).toContain("只看守卫、不想偷听或离队等其他行动照常裁定");
+    for (const patch of [{ gate_queue: false }, { gate_tutorial_used: true }]) {
+      const elsewhere = await buildStoryContext(index, { ...gate, state: { ...gate.state, ...patch } });
+      expect(elsewhere.writer.user).not.toContain("选本事、讲解规则和选择掷骰方式由界面展示");
+    }
   });
 
   it("leaves same-turn contact up to the host and keeps voice identity in the current state", async () => {

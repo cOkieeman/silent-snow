@@ -68,6 +68,37 @@ async function proposeHearing(runtime: GameRuntimePort, initial: PlayerSnapshot)
 }
 
 describe("S01 Yongding Gate entry and deterministic rolls", () => {
+  it.each(["confirm_intro", "skip_intro"] as const)("lets %s leave a failed pre-game question without narrating an action", async (entry) => {
+    const { runtime, initial } = await boot(fixed());
+    const ask = await submit(runtime, initial, { command_type: "ooc_question", payload: { text: "怎么开始？" } });
+    const failed = await waitState(runtime, initial.campaign_id, s => s.turn_phase === "failed");
+    expect(failed.intro_pending).toBe(true);
+    expect(failed.allowed_commands).toEqual(expect.arrayContaining([entry, "ooc_question", "regenerate_latest"]));
+    const { snapshot } = await submit(runtime, failed, { command_type: entry, payload: {} });
+    expect(snapshot.intro_pending).toBe(false);
+    expect(snapshot.turn_phase).toBe("committed");
+    expect(snapshot.latest_blocks.map(b => b.kind)).toEqual(["narration"]);
+    expect(snapshot.latest_blocks[0]?.text).toContain("你要不要凑近一点偷听？");
+    expect((await runtime.getTurn(initial.campaign_id, ask.turn_id!)).phase).toBe("failed");
+    expect((await runtime.getPlayerState(initial.campaign_id)).turn_id).toBe(snapshot.turn_id);
+  });
+
+  it("can rephrase a failed question without entering the story", async () => {
+    const good = { ...outcome(""), blocks: [{ kind: "ooc_answer", text: "可以直接写下想做的事。" }] } satisfies NarrativeProposal;
+    let answer = false;
+    const { runtime, initial } = await boot(createFixedNarrator(() => {
+      if (!answer) throw new Error("offline");
+      return good;
+    }));
+    await submit(runtime, initial, { command_type: "ooc_question", payload: { text: "提问" } });
+    const failed = await waitState(runtime, initial.campaign_id, s => s.turn_phase === "failed");
+    answer = true;
+    const next = await submit(runtime, failed, { command_type: "ooc_question", payload: { text: "我如何行动？" } });
+    const done = await waitState(runtime, initial.campaign_id, s => s.turn_phase === "committed" && s.turn_id === next.turn_id);
+    expect(done.intro_pending).toBe(true);
+    expect(done.latest_blocks.map(b => b.kind)).toEqual(["ooc_question", "ooc_answer"]);
+  });
+
   it.each(["confirm_intro", "skip_intro"] as const)("opens from %s and stops ahead of the guard's check", async (entry) => {
     const { runtime, initial } = await boot(fixed());
     const intro = await createStoryIndex(storySource).fixedIntro();
