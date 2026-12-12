@@ -149,11 +149,15 @@ export const StoryContextSchema = z.strictObject({
   story_version: z.literal(STORY_VERSION), campaign_id: identifier, branch_id: identifier, turn_id: identifier,
   generation_attempt_id: identifier, state_version: branchVersion, session_revision: branchVersion,
   command: PlayerCommandSchema, state: WorldStateSchema, history: z.array(StoryBlockSchema), decision: PendingDecisionSchema.optional(),
+  record_times: z.boolean().optional(),
+  witness_sources: z.boolean().optional(),
+  stable_item_refs: z.boolean().optional(),
   // Request-local metadata from adopted candidates, never a model or archive field.
   history_moments: z.array(z.strictObject({
     candidate_id: identifier, clock: StoryMomentSchema, visibility: VisibilitySchema,
     // Ordered evidence from the adopted event. No decisions or future state.
     progress: z.array(z.strictObject({ witnessed: notes })).optional(),
+    records: z.array(HostChangeSchema.pick({ facts: true, memories: true, notes: true })).optional(),
   })).optional(),
   // Matching shared events older than the raw block window, in adopted order.
   earlier_witnesses: z.array(z.strictObject({ clock: StoryMomentSchema, fact: label })).max(2).optional(),

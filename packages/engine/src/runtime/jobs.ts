@@ -72,7 +72,8 @@ export class JobRunner {
 
   constructor(private readonly repo: SqliteRepository, private readonly narrator: Narrator, driver: SqliteDriver,
     private readonly readBanquetAfterword: () => Promise<string[]>, private readonly tracePrompts = false,
-    private readonly progressReminders = true) {
+    private readonly progressReminders = true,
+    private readonly flags: Pick<StoryContext, "record_times" | "witness_sources" | "stable_item_refs"> = {}) {
     this.live = liveJobsByDriver.get(driver) ?? { claims: new Map(), listeners: new Set() };
     liveJobsByDriver.set(driver, this.live);
   }
@@ -214,7 +215,7 @@ export class JobRunner {
         if (turn.command.command_type !== "ooc_question" && saved?.calendar &&
             blocks.some(b => b.kind !== "ooc_question" && b.kind !== "ooc_answer")) {
           moments.push({ candidate_id: candidate.candidate_id, clock: saved.calendar.clock, visibility: saved.visibility,
-            ...(this.progressReminders && recordedProgress(candidate.events)) });
+            ...recordedProgress(candidate.events, this.progressReminders) });
         }
         remaining -= blocks.reduce((total, block) => total + block.text.length, 0);
         history.unshift(...blocks);
@@ -241,7 +242,7 @@ export class JobRunner {
       prepared = { job, displayedResponse, previewOnly: job.mode === "regenerate" && turn.adopted_id !== null, context: {
         story_version: campaign.story_version, campaign_id: campaignId, branch_id: branch.branch_id, turn_id: turnId,
         generation_attempt_id, state_version: branch.state_version, session_revision: campaign.session_revision,
-        command: turn.command, state, history,
+        command: turn.command, state, history, ...this.flags,
         ...(moments.length ? { history_moments: moments.reverse() } : {}),
         ...(earlier.length ? { earlier_witnesses: earlier } : {}),
         ...(previouslyDisclosed.length ? { previously_disclosed: previouslyDisclosed.slice(-1000) } : {}),

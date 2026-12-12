@@ -9,6 +9,7 @@ import { narratedMinutes } from "../domain/fast-forward-boundary.js";
 import { isGateOpening } from "../retrieval/index.js";
 import { continuityInstructions, hostProtocol } from "./prompt-instructions.js";
 import { recentNotes, memoryWindows } from "./progress.js";
+import { labelRecords } from "./record-sources.js";
 import { inventoryReferences } from "./inventory-references.js";
 import { summarizeZodIssues } from "./diagnostics.js";
 import { decodeModelOutput, ModelOutputSyntaxError, type ModelOutputRepair } from "./model-output.js";
@@ -22,6 +23,8 @@ export interface WriterPromptMaterial {
   illustrations?: readonly { kind: string; view: string }[];
   corrections?: readonly string[];
   omitContinuityHints?: boolean;
+  omitItemReferences?: boolean;
+  recordBudget?: number;
   progress?: readonly string[];
 }
 
@@ -167,7 +170,9 @@ export function buildWriterPrompt(ctx: StoryContext, material: WriterPromptMater
   // Never imply the rest is shared when the two windows only partly overlap.
   const sameAccount = shared.length === witnessed.length && shared.every((s, i) => s === witnessed[i]) &&
     shared.join("").length >= 320;
-  const itemRefs = material.omitContinuityHints ? undefined : inventoryReferences(state.inventory);
+  const itemRefs = material.omitContinuityHints || material.omitItemReferences
+    ? undefined : inventoryReferences(state.inventory, ctx.stable_item_refs);
+  const itemFormat = itemRefs && (ctx.stable_item_refs === false ? "legacy" : "stable");
   const memory = {
     她已听到或见到: witnessed,
     她的心境: recentNotes(state.reflection, 2200),
@@ -176,26 +181,36 @@ export function buildWriterPrompt(ctx: StoryContext, material: WriterPromptMater
       .filter(([npc]) => npc !== "pianpian" && npc !== "guard")
       .flatMap(([npc, entries]) => entries.map(entry => npc + "：" + entry)), 2400),
   };
+  const hostNotes = recentNotes(state.host?.notes ?? [], 9000);
+  const intervals = labelRecords(ctx, {
+    player: playerFacts, witnessed, shared: sameAccount ? [] : shared, notes: hostNotes,
+    guard: memory.当值守卫所知, others: memory.其他人物所知,
+  }, material.recordBudget ?? 0);
   const waitBudget = command.command_type === "fast_forward" ? fastForwardBudget(state, command.payload.minutes) : 0;
   const { clock: _clock, ...calendar } = state.calendar ?? {};
   const facts = {
     已成立关系: relationship[state.relationships],
-    前情纪要: sameAccount ? "见「她已听到或见到」，其中各条均为知宥与她共有的见闻。" : shared,
+    前情纪要: sameAccount ? (ctx.witness_sources === false
+      ? "见「她已听到或见到」，其中各条均为知宥与她共有的见闻。"
+      : "见「她已听到或见到」，文字相同，知情来源各自为准。") : shared,
     知宥已知事实: playerFacts,
     主持记录: {
-      用途: "仅据已发生的事接续。旧档记录只代表当时经过，若有后续发展以本分支较新记录为准。私下行止与未送达的消息不向玩家透露。",
+      用途: ctx.witness_sources !== false && hostNotes.length
+        ? "仅据已发生的事接续，以本分支较新记录为准。私记不代表翩翩已听说。私下行止与未送达的消息不向玩家透露。"
+        : "仅据已发生的事接续。旧档记录只代表当时经过，若有后续发展以本分支较新记录为准。私下行止与未送达的消息不向玩家透露。",
       在队: state.gate_queue, 已用教学骰: state.gate_tutorial_used, 专长: state.player_specialty,
-      已相认: hasRecognizedPianpian(state), 随身物件: state.inventory,
+      已相认: hasRecognizedPianpian(state),
+      随身物件: itemRefs && itemFormat === "stable" ? Object.fromEntries(itemRefs) : state.inventory,
       ...(state.visibility === "face_to_face" && state.identity_known ? { 当前表情: state.active_stage } : {}),
       ...(state.calendar ? { 历次记载: calendar } : {}),
       王府: state.mansion, 夜宴: state.banquet_scene, 宴酒: state.banquet_wine, 结局: state.ending,
-      ...(state.host ? { ...state.host, notes: recentNotes(state.host.notes, 9000) } : {}),
+      ...(state.host ? { ...state.host, notes: hostNotes } : {}),
     },
   };
   // Put each character's actual knowledge next to the current scene, after
   // the mixed narration. A later remark need not be an accurate recollection.
   const current = {
-    当前场景: { ...scene, 地点锚点: state.location, 当前已辨身份: state.identity_known, 时刻: `${Math.floor(minute_of_day / 60)}:${String(minute_of_day % 60).padStart(2, "0")}` },
+    当前场景: { ...scene, "至今跨夜数（以子正换日）": intervals, 地点锚点: state.location, 当前已辨身份: state.identity_known, 时刻: `${Math.floor(minute_of_day / 60)}:${String(minute_of_day % 60).padStart(2, "0")}` },
     幕后人物记忆: {
       用途: "按人分开。前情纪要仅与当事人共享。不可照念或泄露知宥未知的事。",
       ...memory,
@@ -215,8 +230,8 @@ export function buildWriterPrompt(ctx: StoryContext, material: WriterPromptMater
     } : {}),
     ...(ctx.fate ? { 已定命运骰: ctx.fate.survived ? "生还" : "未能生还" } : {}),
     这一幕的注意处: sceneGuidance(ctx, material.omitContinuityHints),
-    本轮存档核对: continuityInstructions(!!itemRefs),
-    ...(itemRefs ? { 本轮交出对照: Object.fromEntries(itemRefs) } : {}),
+    本轮存档核对: continuityInstructions(itemFormat),
+    ...(itemRefs && itemFormat === "legacy" ? { 本轮交出对照: Object.fromEntries(itemRefs) } : {}),
     ...(material.progress?.length && !material.omitContinuityHints ? {
       主持记录摘记: {
         用途: "两人旧日见闻，所标为当轮结束时刻。",

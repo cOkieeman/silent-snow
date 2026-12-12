@@ -121,8 +121,9 @@ export async function buildStoryContext(index: StoryIndex, input: StoryContext,
     const lore = [...turnExcerpts];
     const oocSources = [...excerpts];
     let omitContinuityHints = false;
-    const build = (first: number, progress?: string[]) => buildWriterPrompt(ctx, {
-      history: history.slice(first), standing, omitContinuityHints,
+    let omitItemReferences = ctx.stable_item_refs !== false;
+    const build = (first: number, progress?: string[], recordBudget = 0) => buildWriterPrompt(ctx, {
+      history: history.slice(first), standing, omitContinuityHints, omitItemReferences, recordBudget,
       excerpts: oocSources, turnExcerpts: lore, illustrations: cgOptions, supplement, corrections, progress });
     const size = (writer: ReturnType<typeof buildWriterPrompt>) => writer.system.length + writer.user.length;
     let first = 0;
@@ -150,6 +151,13 @@ export async function buildStoryContext(index: StoryIndex, input: StoryContext,
         writer = build(first);
       }
     }
+    if (!ooc && !omitContinuityHints && omitItemReferences && ctx.state.inventory.length) {
+      omitItemReferences = false;
+      const referenced = build(first);
+      if (size(referenced) <= maxNarrativePromptCharacters) writer = referenced;
+      else omitItemReferences = true;
+    }
+    let selectedProgress: string[] | undefined;
     // Preserve every block and source that fits without recall, even on a
     // repair attempt. Never split a fact or discard a later correction.
     if (matches.length && !omitContinuityHints && size(writer) < maxNarrativePromptCharacters) {
@@ -158,10 +166,16 @@ export async function buildStoryContext(index: StoryIndex, input: StoryContext,
         const enriched = build(first, lines);
         if (size(enriched) <= maxNarrativePromptCharacters) {
           writer = enriched;
+          selectedProgress = lines;
           break;
         }
         lines.shift();
       }
+    }
+    if (!ooc && !omitContinuityHints && size(writer) < maxNarrativePromptCharacters && ctx.history_moments?.length &&
+        (ctx.record_times !== false || ctx.witness_sources !== false)) {
+      const labeled = build(first, selectedProgress, maxNarrativePromptCharacters - size(writer));
+      if (size(labeled) <= maxNarrativePromptCharacters) writer = labeled;
     }
     const sources: Excerpt[] = [...standing, ...oocSources, ...lore,
       ...(supplement === null ? [] : [{ ref: supplementRulesPath, text: supplement.text, truncated: false }])];

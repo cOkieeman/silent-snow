@@ -91,7 +91,7 @@ it("T1/T3 carries an agreed meeting, public knowledge and private reflection pas
   expect((await run.act("我循声望过去。", [{ kind: "dialogue", speaker: "pianpian", text: "知宥，我也到了。" }], [
     { type: "scene_contact", mode: "face_to_face" },
   ])).phase).toBe("committed");
-  expect(JSON.parse(run.prompts.at(-2)!.user)).toMatchObject({ 主持记录: { 已相认: true }, 前情纪要: expect.arrayContaining([meeting]) });
+  expect(JSON.parse(run.prompts.at(-2)!.user)).toMatchObject({ 主持记录: { 已相认: true }, 前情纪要: expect.arrayContaining([expect.stringContaining("已跨1日·知宥与翩翩】" + meeting)]) });
   expect(run.state().latest_blocks.at(-1)?.speaker).toMatchObject({ display_name: "林翩翩", identity_confirmed: true });
 
   for (let i = 3; i < 35; i++) {
@@ -102,11 +102,11 @@ it("T1/T3 carries an agreed meeting, public knowledge and private reflection pas
   }
   const { 近期经过, 前情纪要, 幕后人物记忆 } = JSON.parse(run.prompts.at(-2)!.user);
   expect(JSON.stringify(近期经过)).not.toContain("她把门合上，脚步声渐远。");
-  expect(前情纪要).toEqual(expect.arrayContaining([meeting, oldTalk]));
+  expect(前情纪要).toEqual(expect.arrayContaining([meeting, oldTalk].map(line => expect.stringContaining("】" + line))));
   expect(幕后人物记忆).toMatchObject({
-    她已听到或见到: expect.arrayContaining([meeting, oldTalk]),
+    她已听到或见到: expect.arrayContaining([meeting, oldTalk].map(line => expect.stringContaining("】" + line))),
   });
-  expect(JSON.parse(run.prompts.at(-2)!.user).主持记录.notes).toEqual(expect.arrayContaining([privateNote, "担心"]));
+  expect(JSON.parse(run.prompts.at(-2)!.user).主持记录.notes).toEqual(expect.arrayContaining([privateNote, "担心"].map(line => expect.stringContaining("·主持私记】" + line))));
   const snapshot = run.state();
   const exported = await run.game.exportNovelMarkdown(run.cid, snapshot.branch_id);
   expect(JSON.stringify(snapshot) + exported).not.toMatch(/幕后人物记忆|shared_knowledge|仍怕他失约/u);
@@ -124,7 +124,7 @@ it("T1 keeps what the guard has already heard in the next Writer request", async
     { type: "npc_learned", npc: "guard", source: "heard_from_player", fact: name },
   ])).phase).toBe("committed");
   expect((await run.act("我等他看完。", [narration("守卫把名字记在簿子上。")])).phase).toBe("committed");
-  expect(JSON.parse(run.prompts[2]!.user).幕后人物记忆.当值守卫所知).toContain(name);
+  expect(JSON.parse(run.prompts[2]!.user).幕后人物记忆.当值守卫所知).toContainEqual(expect.stringContaining("·知宥与守卫】" + name));
 });
 
 it.each(["yongding_gate", "observation_ward", "pox_temple", "courtyard"] as const)("T2 keeps the full NPC guidance in %s", async location => {

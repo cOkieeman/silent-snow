@@ -54,7 +54,7 @@ it.runIf(live && !run && picks === "handoff")("returns the entrusted boat and pu
     let given: string[] | undefined;
     const http = { async request(req: HttpRequest) {
       if (req.method !== "POST" || req.url !== endpoint + "/chat/completions") throw new Error("Invalid endpoint");
-      offered ||= req.body?.includes("本轮交出对照") ?? false;
+      offered ||= /本轮交出对照|物#\d{6}/u.test(req.body ?? "");
       const res = await fetch(req.url, { method: req.method, headers: req.headers, body: req.body,
         signal: req.signal, redirect: "error" });
       const text = await res.text();
@@ -180,11 +180,21 @@ it.runIf(!!run && !!picks && !continuation && (live || mode === "offline"))("rep
           if (!key) {
             const user = JSON.parse(writer.user);
             const phaseOne = await buildStoryContext(index, ctx, new Set(), false);
+            const withoutLabels = await buildStoryContext(index, {
+              ...ctx, record_times: false, witness_sources: false, stable_item_refs: false,
+            });
+            const previous = JSON.parse(withoutLabels.writer.user).近期经过;
+            if (user.近期经过.length < previous.length ||
+                JSON.stringify(user.近期经过.slice(user.近期经过.length - previous.length)) !== JSON.stringify(previous) ||
+                JSON.stringify(trace.sources) !== JSON.stringify(withoutLabels.trace.sources)) {
+              throw new Error("Record metadata displaced dialogue or sources");
+            }
             if (stats.betaChars > 180000 || stats.betaOmitted > phaseOne.trace.history_omitted ||
                 user.本轮输入 !== ("text" in ctx.command.payload && ctx.command.payload.text) ||
                 writer.user.includes("白鹤桥") || JSON.parse(phaseOne.writer.user).主持记录摘记 ||
                 JSON.stringify(user.主持记录摘记 ?? {}).length > 700) throw new Error("Budget, action or OOC boundary mismatch");
-            console.log(JSON.stringify({ ...stats, firstOmitted: phaseOne.trace.history_omitted,
+            console.log(JSON.stringify({ ...stats, withoutLabelsOmitted: withoutLabels.trace.history_omitted,
+              firstOmitted: phaseOne.trace.history_omitted,
               excerpts: user.主持记录摘记?.经过.length ?? 0 }));
             continue;
           }

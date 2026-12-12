@@ -65,6 +65,8 @@ async function session(progressReminders?: boolean) {
   return { state, reopen, turn, backTo, here: () => snapshot };
 }
 
+const privateNote = (text: string) => expect.stringContaining("轮末记·主持私记】" + text);
+const sharedNote = (text: string) => expect.stringContaining("轮末记·知宥与翩翩】" + text);
 const narration = (text: string) => [{ kind: "narration" as const, text }];
 
 it("keeps a premise-only handoff, exchanged receipt and final settlement across disk restarts", async () => {
@@ -80,10 +82,10 @@ it("keeps a premise-only handoff, exchanged receipt and final settlement across 
   const pickup = await run.turn("我照说好的办法取回东西。", narration("掌柜接过木牌，原封把青布交还给你。"), {
     items_given: ["木牌"], items_received: ["青布"], notes: [settled],
   });
-  expect(pickup.主持记录).toMatchObject({ 随身物件: ["木牌"], notes: [stored] });
+  expect(pickup.主持记录).toMatchObject({ 随身物件: ["木牌"], notes: [privateNote(stored)] });
   await run.reopen();
   const again = await run.turn("我还能再取一回么？", narration("掌柜指了指你怀里的布，摇摇头。"), {});
-  expect(again.主持记录).toMatchObject({ 随身物件: ["青布"], notes: [stored, settled] });
+  expect(again.主持记录).toMatchObject({ 随身物件: ["青布"], notes: [privateNote(stored), privateNote(settled)] });
   expect(again.主持记录摘记).toBeUndefined();
   expect(await run.state()).toMatchObject({ inventory: ["青布"], host: { notes: [stored, settled] } });
 });
@@ -109,9 +111,9 @@ it("records only an accepted appointment, independently of dialogue history, sug
   await run.turn("我留下看雨。", Array.from({ length: 8 }, () => rain), {});
   const recall = await run.turn("我们说定了什么？", [{ kind: "dialogue", speaker: "pianpian", text: "石桥东头，巳时。" }], {});
   expect(JSON.stringify(recall.近期经过)).not.toContain("纸燕");
-  expect(recall.知宥已知事实).toContain(agreed);
-  expect(recall.前情纪要).toContain(agreed);
-  expect(recall.幕后人物记忆.她已听到或见到).toContain(agreed);
+  expect(recall.知宥已知事实).toContainEqual(expect.stringContaining("轮末记·知宥所知】" + agreed));
+  expect(recall.前情纪要).toContainEqual(sharedNote(agreed));
+  expect(recall.幕后人物记忆.她已听到或见到).toContainEqual(sharedNote(agreed));
   expect(JSON.stringify(recall)).not.toMatch(/槐花铺|假凭据|擅自另约/u);
 });
 
@@ -136,7 +138,7 @@ it("remembers the last revision even when it repeats the first, then drops the a
   await run.reopen();
   const next = await run.turn("我不打算赴约，先在这里看雪。", narration("一片雪落在你的袖上。"), {});
   expect(next.主持记录摘记).toBeUndefined();
-  expect(next.前情纪要).toEqual([a]);
+  expect(next.前情纪要).toEqual([sharedNote(a)]);
   expect(JSON.stringify(next)).not.toMatch(/槐花茶铺|擅自另约/);
   expect((await run.state()).knowledge.pianpian).toEqual([a]);
 });
@@ -147,7 +149,7 @@ it("disables stage two for one runtime without dropping the first stage or chang
   await run.turn("我把布交给掌柜。", narration("掌柜点了点头。"), { notes: [note], items_given: ["青布"] });
   await run.reopen();
   const prompt = await run.turn("我在门口等。", narration("檐角在滴水。"), {});
-  expect(prompt.主持记录.notes).toEqual([note]);
+  expect(prompt.主持记录.notes).toEqual([privateNote(note)]);
   expect(prompt.当前场景.时辰).toBeTruthy();
   expect(prompt.当前场景.时刻换算).toBeUndefined();
   expect(prompt.主持记录摘记).toBeUndefined();

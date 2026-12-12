@@ -23,14 +23,21 @@ export function memoryWindows(state: StoryContext["state"], disclosed: readonly 
 
 // Preserve provenance. Two people knowing identical words does not prove
 // that this was a shared memory, nor does a private note or a transfer.
-export function recordedProgress(events: readonly WorldEvent[]): Pick<Moment, "progress"> {
+export function recordedProgress(events: readonly WorldEvent[], recall = true): Pick<Moment, "progress" | "records"> {
   const progress: NonNullable<Moment["progress"]> = [];
+  const records: NonNullable<Moment["records"]> = [];
   for (const event of events) {
+    if (event.type === "player_observed") records.push({ facts: [event.fact] });
+    if (event.type === "npc_learned") records.push({ memories: [{ npc: event.npc, fact: event.fact,
+      shared: event.source === "heard_from_player" || event.publicly_known }] });
     if (event.type !== "host_recorded") continue;
+    const { facts, memories, notes } = event.change;
+    if (facts?.length || memories?.length || notes?.length) records.push({ facts, memories, notes });
+    if (!recall) continue;
     const witnessed = event.change.memories?.filter(m => m.shared && m.npc === "pianpian").map(m => m.fact);
     if (witnessed?.length) progress.push({ witnessed });
   }
-  return progress.length ? { progress } : {};
+  return { ...(progress.length && { progress }), ...(records.length && { records }) };
 }
 
 // Two nearby, ordered pairs per clause. Names by themselves identify

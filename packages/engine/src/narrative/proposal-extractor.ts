@@ -9,7 +9,8 @@ import {
   canonicalSource, forwardQuestionCorrection, ProposalRejection, validateProposal,
 } from "./proposal-validator.js";
 import { modelRuling, parseWriterDraft, WriterOutputError } from "./writer.js";
-import { inventoryReferences } from "./inventory-references.js";
+import { withoutRecordStamp } from "./record-sources.js";
+import { inventoryReferences, itemToken } from "./inventory-references.js";
 
 export function dialogueReference(blocks: NarrativeProposal["blocks"], fastForward: boolean): string | undefined {
   if (fastForward) return fastForwardQuestion(blocks);
@@ -104,9 +105,34 @@ function repairDraftLanguage(blocks: NarrativeProposal["blocks"], terms: readonl
 /** Only the host may create facts and decide what the player must answer. */
 export function hostProposal(ctx: StoryContext, blocks: NarrativeProposal["blocks"], result: HostRuling, waitedMinutes?: number) {
   const { response_point = { type: "free_action" }, decision, presentation, suggested_actions, ...ruling } = result;
-  if (ruling.items_given?.length) {
-    const refs = inventoryReferences(ctx.state.inventory);
-    if (refs) ruling.items_given = ruling.items_given.map(item => refs.get(item) ?? item);
+  if (ctx.record_times !== false && ctx.history_moments?.some(m => m.records?.length)) {
+    if (ruling.notes) ruling.notes = ruling.notes.map(withoutRecordStamp);
+    if (ruling.facts) ruling.facts = ruling.facts.map(withoutRecordStamp);
+    if (ruling.memories) ruling.memories = ruling.memories.map(m => ({ ...m, fact: withoutRecordStamp(m.fact) }));
+  }
+  if (ruling.items_given?.length || ruling.items_received?.length) {
+    const refs = inventoryReferences(ctx.state.inventory, ctx.stable_item_refs);
+    // Only a complete current key can spend an item. Keep ordinary text intact
+    // for old saves and handoffs established by an opening premise alone.
+    if (refs && ruling.items_given) ruling.items_given = ruling.items_given.map(item => refs.get(item) ?? item);
+    if (ctx.stable_item_refs !== false) {
+      // A stale or ambiguous key isn't a physical object, even on an empty
+      // branch. Preserve literal names already present in legacy inventories.
+      const plain = (item: string) => !itemToken.test(item) || ctx.state.inventory.includes(item);
+      // A wait cannot authorize a handoff. Leave even malformed attempts
+      // visible to the existing command authorization check.
+      if (ruling.items_given && ctx.command.command_type !== "fast_forward") {
+        ruling.items_given = ruling.items_given.filter(plain);
+      }
+      // A host may invent a number before a fully named incoming item. Only
+      // unwrap that exact wire form. A copied current key cannot mint an item.
+      if (ruling.items_received) ruling.items_received = ruling.items_received.flatMap(item => {
+        if (plain(item)) return [item];
+        const prefixed = /^(物#\d{6})[ \t]+(\p{Script=Han}.*)$/u.exec(item);
+        if (!prefixed || refs?.has(prefixed[1]!) || itemToken.test(prefixed[2]!)) return [];
+        return [prefixed[2]!];
+      });
+    }
   }
   // A check may echo the current position without settling anything. Normalize
   // only those exact echoes; changes and private notes still go through approval.

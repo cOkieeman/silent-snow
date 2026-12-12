@@ -28,8 +28,11 @@ export interface RuntimeOptions {
   http: HttpTransport;
   secrets: SecretStore;
   storySource: StorySourceLoader;
-  /** Beta only. Set false for a first-stage-only comparison on this runtime. */
+  /** Independent Beta comparisons. Each defaults to enabled for this runtime only. */
   progressReminders?: boolean;
+  recordTimes?: boolean;
+  witnessSources?: boolean;
+  stableItemRefs?: boolean;
 }
 export interface InternalRuntimeOptions extends RuntimeOptions { narrator?: Narrator }
 const modelConfigView = (settings: PublicModelConfig): PublicModelConfig => ({
@@ -107,7 +110,11 @@ async function initializeRuntime(options: InternalRuntimeOptions, initialState: 
       await tx.put("attempts", context.campaign_id, context.generation_attempt_id, attempt);
     }) : undefined,
     campaignId => transaction(tx => tx.listExposures(campaignId)), options.progressReminders);
-  const jobs = new JobRunner(repo, narrator, options.sqlite, index.banquetAfterword, development, options.progressReminders);
+  const jobs = new JobRunner(repo, narrator, options.sqlite, index.banquetAfterword, development, options.progressReminders, {
+    ...(options.recordTimes === false && { record_times: false }),
+    ...(options.witnessSources === false && { witness_sources: false }),
+    ...(options.stableItemRefs === false && { stable_item_refs: false }),
+  });
   await safe(() => jobs.recover());
 
   async function createCampaign(request: CreateCampaignRequest, state: WorldState, checkpointOpening?: string): Promise<PlayerSnapshot> {

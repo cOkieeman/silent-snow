@@ -10,6 +10,7 @@ import { checkFastForwardBoundary, writerWait } from "./fast-forward-boundary.js
 import { changeForEvent, hostContact } from "./host.js";
 import { illustrations } from "./scene-illustrations.js";
 import { summarizeZodIssues } from "../narrative/diagnostics.js";
+import { inventoryReferences, itemToken } from "../narrative/inventory-references.js";
 
 export class InvalidProposal extends Error {
   constructor(message: string, readonly internalReason = message) { super(message); }
@@ -76,6 +77,10 @@ export function assertCheckpointTextVisible(text: string, state: WorldState): vo
 
 function assertVisible(text: string, context: StoryContext, scope?: PublicScope): void {
   const { state, history, command } = context;
+  if (context.stable_item_refs !== false && itemToken.test(text)) {
+    const refs = inventoryReferences(state.inventory);
+    for (const match of text.matchAll(/物#\d{6}(?!\d)/gu)) if (refs?.has(match[0])) rejectPrivate(scope);
+  }
   const playerWords = "text" in command.payload ? command.payload.text : "";
   const known = history.map((block) => block.text).join("\n") + "\n" + playerWords;
   const shared = new Set([...state.facts, ...(state.shared_knowledge ?? []), ...(context.previously_disclosed ?? [])]);

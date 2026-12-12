@@ -1,5 +1,5 @@
 import type { StoryContext } from "@xueluo/contracts/internal";
-import { compareStoryDates, describeStoryMoment, traditionalTime } from "../domain/story-clock.js";
+import { compareStoryDates, compareStoryMoments, describeStoryMoment, getStoryMoment, traditionalTime } from "../domain/story-clock.js";
 
 const contact = {
   offstage: "不同场", face_to_face: "当面", behind_wall: "隔墙", unknown_voice: "未辨声源",
@@ -19,7 +19,8 @@ export function recordedTime(minute: number) {
 export function historyMarkers(ctx: StoryContext) {
   const labels = new Map<string, string>();
   if (ctx.command.command_type === "ooc_question" || !ctx.history_moments?.length) return labels;
-  const byId = new Map(ctx.history_moments.map(m => [m.candidate_id, m]));
+  const now = getStoryMoment(ctx.state);
+  const byId = new Map(ctx.history_moments.filter(m => compareStoryMoments(m.clock, now) <= 0).map(m => [m.candidate_id, m]));
   let previous: typeof ctx.history_moments[number] | undefined;
   for (const block of ctx.history) {
     if (block.kind === "ooc_question" || block.kind === "ooc_answer") continue;

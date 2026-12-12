@@ -4,12 +4,15 @@ import { maxPlayerActionMinutes } from "../domain/fast-forward.js";
 // The host supplies the changes. A blocks-only legacy reply uses the same
 // vocabulary for transcription. Display annotations never see this instruction.
 const ledger = '{"items_given":[],"items_received":[],"facts":[],"memories":[],"notes":[]}';
-export const continuityInstructions = (useRefs = false) => [
+export const continuityInstructions = (refs?: "stable" | "legacy") => [
   '写完 blocks 后先填 ruling 的五个数组 ' + ledger + '，无变化的填 []，再加 minutes、response_point 等字段。停下等掷骰时例外，只填 decision。',
-  'items_given 记知宥交出、归还或耗用的物件，' + (useRefs
+  'items_given 记知宥交出、归还或耗用的物件，' + (refs === "stable"
+    ? '仅填本轮实际失去的物件编号，仍持有的不要填。没有交出清单内物件就填 []。编号只用于这一栏。'
+    : refs === "legacy"
     ? '沿用完整原名。同名物件也可用「本轮交出对照」左侧短名（编号和物名）。'
     : '沿用随身清单的完整原名。') +
-    'items_received 记新到手的物件，含代管。仅展示不转手。只有这两栏增减物品。拆用整份物料时，items_given 记原来整份，items_received 分列成品和余下部分。',
+    (refs === "stable" ? 'items_received 记本轮新到手、借来或代管的物件，写物名和必要说明，不写编号。' : 'items_received 记新到手的物件，含代管。') +
+    '仅展示不转手。只有这两栏增减物品。拆用整份物料时，items_given 记原来整份，items_received 分列成品和余下部分。',
   'facts 记知宥得知的事实。memories 分人记实际见闻（知宥也知道用 shared:true）。notes 简记保管、履行等进展。未定的提议与已达成的约定分开记，约定只记实际说定的时地、记号和条件。',
 ].join("\n");
 

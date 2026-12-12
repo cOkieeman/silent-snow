@@ -148,11 +148,12 @@ it("never truncates an inventory into a misleading short list", async () => {
   expect(large.主持记录.随身物件).toEqual(ctx.state.inventory);
   ctx.state.inventory[0] = "布包（尚未打开）";
   expect((await prompt()).本轮交出对照).toBeUndefined();
+  expect(Object.values((await prompt()).主持记录.随身物件)).toEqual(ctx.state.inventory);
   ctx.state.inventory = ["布包（尚未打开）", "布包（已打开）", "物1·布包"];
   expect((await prompt()).本轮交出对照).toBeUndefined();
   ctx.state.inventory = Array.from({ length: 8 }, (_, i) => "布包（" + "蓝".repeat(72) + i + "）");
   expect((await prompt()).本轮交出对照).toBeUndefined();
-  expect((await prompt()).主持记录.随身物件).toEqual(ctx.state.inventory);
+  expect(Object.values((await prompt()).主持记录.随身物件)).toEqual(ctx.state.inventory);
 });
 
 function record(ctx: StoryContext, change: HostChange) {
@@ -169,6 +170,8 @@ const cue = "我问翩翩，还记得石桥纸燕上的字么？";
 
 function distant(facts: string[] = [boat]) {
   const ctx = context();
+  // Measure recall alone. Request-local labels have a separate budget test.
+  ctx.record_times = ctx.witness_sources = false;
   ctx.command = { ...ctx.command, command_type: "player_action", payload: { text: cue } };
   for (const fact of facts) record(ctx, { memories: [shared(fact)] });
   const newer = Array.from({ length: 72 }, (_, i) => "第" + i + "页记的是" + "清晨的河水涨了些。".repeat(6));
@@ -229,7 +232,9 @@ it("never repeats private or transfer notes as joint evidence, even if the same 
     memories: [{ npc: "guard", shared: true, fact: boat }, { npc: "pianpian", fact: boat }],
     notes: [boat], items_received: [boat], items_given: [boat],
   } }]);
-  expect(witness).toEqual({});
+  expect(witness.progress).toBeUndefined();
+  expect(witness.records).toEqual([{ memories: [{ npc: "guard", shared: true, fact: boat },
+    { npc: "pianpian", fact: boat }], notes: [boat] }]);
   delete ctx.history_moments![0]!.progress;
   expect((await prompted(ctx)).主持记录摘记).toBeUndefined();
   ctx.history_moments![0]!.progress = [{ witnessed: [boat] }];
