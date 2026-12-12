@@ -33,7 +33,7 @@ describe("ordinary response points", () => {
     const response = blocks[0]!.kind === "dialogue" ? { ...stop, asker_display_name: "守卫" } : stop;
     expect(approved.response).toEqual(response);
     expect(approved.proposal.blocks).toEqual(blocks);
-    expect(approved.events).toEqual([{ type: "response_point_set", response_point: response }]);
+    expect(approved.events).toEqual([{ type: "host_recorded", change: {} }, { type: "response_point_set", response_point: response }]);
   });
 
   it("retains ordinary time and a paraphrased public observation", () => {
@@ -41,7 +41,8 @@ describe("ordinary response points", () => {
     const draft = { ...proposal([narration("他把官簿摊在案面，捻住一页空白。")]),
       events: [{ type: "time_elapsed", minutes: 3 } as const, observed] };
     expect(approveNarrative(ctx, draft).events).toEqual([
-      { type: "story_time_advanced", minutes: 3 }, observed, { type: "response_point_set", response_point: stop },
+      { type: "host_recorded", change: { minutes: 3 } }, { type: "host_recorded", change: { facts: [observed.fact] } },
+      { type: "response_point_set", response_point: stop },
     ]);
   });
 
@@ -54,7 +55,7 @@ describe("ordinary response points", () => {
   });
 
   it.each(["behind_wall", "unknown_voice"] as const)("still checks facial descriptions under %s", visibility => {
-    const concealed: StoryContext = { ...ctx, state: { ...ctx.state, visibility } };
+    const concealed: StoryContext = { ...ctx, state: { ...ctx.state, visibility, identity_known: visibility === "behind_wall" } };
     const voice = { kind: "dialogue", speaker: "unknown", text: question } as const;
     expect(() => approveNarrative(concealed, proposal([voice, narration("她抬起眼，望着你。")]))).toThrow("Face is out of sight");
     expect(() => approveNarrative(concealed, proposal([voice, narration("积雪从窗沿簌簌落下，她的嘴角跟着翘起来。")]))).toThrow("Face is out of sight");
@@ -93,7 +94,7 @@ describe("fast-forward dialogue stops", () => {
       dialogue("那边的人都查过了？"), narration("半晌后檐下的灯才亮起来。")];
     const draft = { ...proposal(blocks, free), events: [{ type: "time_elapsed" as const, minutes: 3 }] };
     expect(approveNarrative(forward, draft)).toMatchObject({ proposal: { blocks }, response: free, events: [
-      { type: "story_time_advanced", minutes: 3 }, { type: "response_point_set", response_point: free },
+      { type: "host_recorded", change: { minutes: 3 } }, { type: "response_point_set", response_point: free },
     ] });
   });
 
@@ -105,13 +106,17 @@ describe("fast-forward dialogue stops", () => {
   it.each([
     proposal([dialogue(), narration("灯下又静了一阵。")]),
     proposal([dialogue(), dialogue("你这便跟我走。")]),
-    proposal([dialogue(`${question}你报了姓名。`)]),
     proposal([narration(`守卫开口：「${question}」`)]),
     proposal([dialogue()], { ...stop, question: "你从哪里来" }),
     proposal([dialogue("姓名，哪里人氏。"), narration("灯下又静了一阵。")], { ...stop, question: "姓名，哪里人氏。" }),
     proposal([{ kind: "dialogue", text: "明日或可去东街。" }], { ...stop, question: "明日或可去东街。" }),
-  ])("rejects an unanchored or overrun player question (%j)", draft => {
-    expect(() => approveNarrative(forward, draft)).toThrow(/continued past a player choice|end at the pending question/);
+  ])("retains the host's stop without requiring a literal final line (%j)", draft => {
+    expect(approveNarrative(forward, draft).response).toMatchObject(draft.response_point);
+  });
+
+  it("still forbids writing the player's answer", () => {
+    expect(() => approveNarrative(forward, proposal([dialogue(`${question}你报了姓名。`)])))
+      .toThrow("Waiting did not authorize a decision on the player's behalf");
   });
 
   it("blocks a decision taken for the player even during a question-free wait", () => {

@@ -1,4 +1,4 @@
-import type { EndingEvent, EndingOutcome, EndingState, WorldState } from "@xueluo/contracts/internal";
+import type { EndingEvent, EndingState, WorldState } from "@xueluo/contracts/internal";
 import { fateRollEligible } from "./rules.js";
 
 export function endingFor(state: WorldState): EndingState {
@@ -9,7 +9,7 @@ export function endingFor(state: WorldState): EndingState {
   };
 }
 
-export function unresolvedDepartureRisk(state: WorldState): boolean {
+function unresolvedDepartureRisk(state: WorldState): boolean {
   const e = endingFor(state);
   return fateRollEligible({
     symptomsEstablished:e.health === "ill_at_risk", actuallyDeparted:e.left_estate && e.departed_via !== null,
@@ -19,31 +19,14 @@ export function unresolvedDepartureRisk(state: WorldState): boolean {
 }
 
 export function shouldRollFate(state: WorldState): boolean {
-  // Older departures already offered the die. Its saved choice/lock remains valid.
-  return unresolvedDepartureRisk(state) && state.ending?.departure_care_window !== "open";
+  if (state.host) return state.host.fate_requested === true && state.host.fate_survived === undefined;
+  // Historical checkpoints without a host ledger may already have offered the die.
+  // Restore their old pending choice when replaying that exact checkpoint.
+  const window = state.ending?.departure_care_window;
+  return unresolvedDepartureRisk(state) && (window === undefined || window === "spent");
 }
 
-export function classifyEnding(state: WorldState): EndingOutcome | null {
-  const e = endingFor(state);
-  if (e.outcome) return e.outcome;
-  if (e.health === "dead") return "BE";
-  if (e.health === "ill_at_risk") return null;
-  if (!e.left_estate || !e.departed_via) return e.closure_ready ? "NE" : null;
-  if (state.banquet_wine?.joint_deaths && e.together) return "PE";
-  if (!e.duoduo_news_known) return null;
-  switch (e.duoduo) {
-    case "illness": return "HE";
-    case "by_zhiyou": return "PE";
-    case "other_death": return "OTHER";
-    case "alive_confirmed": return e.closure_ready ? "UNNAMED" : null;
-    case "unknown": return null;
-  }
-}
-
-export function canReconcile(e: EndingState): boolean {
-  return e.left_estate && e.zhiyou_alive && e.health !== "dead" && e.safe_reunion && e.reconciliation !== "spoken";
-}
-
+// Pre-host events are only applied when replaying a recorded history.
 export function reduceEnding(state: WorldState, event: EndingEvent): WorldState {
   const e = { ...endingFor(state) };
   switch (event.type) {
@@ -51,6 +34,7 @@ export function reduceEnding(state: WorldState, event: EndingEvent): WorldState 
       e.care_received = true;
       if (e.health === "ill_at_risk") e.health = "care_secured";
       break;
+    case "pianpian_settled_after_departure": e.departure_care_window = "open"; break;
     case "departure_care_window": e.departure_care_window = event.status; break;
     case "pianpian_health_observed":
       e.health = event.health === "ill_at_risk" && e.care_received ? "care_secured" : event.health;

@@ -19,6 +19,7 @@ const writerStageLocations = [
 ] as const;
 
 function currentWriterStage(state: StoryContext["state"]): WriterStage {
+  if (state.host?.supplement_stage) return state.host.supplement_stage;
   const { visibility, ending } = state;
   const location = writerStageLocations.find(([, label]) => label.test(state.scene.location_label))?.[0] ?? state.location;
   const { date } = getStoryMoment(state);
@@ -27,6 +28,7 @@ function currentWriterStage(state: StoryContext["state"]): WriterStage {
   if (ending?.left_estate || ending?.departed_via || location === "road" || location === "outside_beijing") {
     return "W10_DEPARTURE_FERRY_FATE";
   }
+  if (location === "qianhai_shore" || location === "qianhai_banquet") return "W06_DAY15_BANQUET";
   if (location === "huode_temple") return "W04_HUODE_OLD_LIN";
   if (["clothing_shop", "theater", "city_street", "lumberyard"].includes(location)) return "W05_CITY_SHOP_INVESTIGATION";
   if (location === "prince_residence_grooming" || (month === 2 && day === 15)) return "W06_DAY15_BANQUET";

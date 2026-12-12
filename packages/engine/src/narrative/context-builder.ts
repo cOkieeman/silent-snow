@@ -1,16 +1,12 @@
 import { StoryContextSchema, type StoryContext } from "@xueluo/contracts/internal";
-import { calendarNarrativeContext, currentScene, isTempleRearHall } from "../domain/calendar.js";
-import { endingFor } from "../domain/ending.js";
-import {
-  fastForwardBudget, maxPlayerActionMinutes, minutesUntilDawn, playerSleepAuthorization,
-} from "../domain/fast-forward.js";
+import { currentScene, getStoryMoment, isTempleRearHall } from "../domain/calendar.js";
+import { fastForwardBudget, maxPlayerActionMinutes } from "../domain/fast-forward.js";
 import { illustrations } from "../domain/scene-illustrations.js";
 import { charactersPath, manualPath, supplementRulesPath, type StoryIndex } from "../retrieval/index.js";
 import { illustrationsForRequest } from "../retrieval/scene-chapters.js";
 import type { TurnRepairAttempt } from "../runtime/development-checkpoints.js";
-import { buildExtractorInstructions } from "./prompt-instructions.js";
+import { extractionInstructions } from "./prompt-instructions.js";
 import { scopedSupplement } from "./supplement-scope.js";
-import { buildTurnPreset } from "./turn-preset.js";
 import { buildWriterPrompt, storyHistoryCharacters } from "./writer.js";
 
 export interface NarrativeTrace {
@@ -50,7 +46,8 @@ export async function buildStoryContext(index: StoryIndex, input: StoryContext, 
   }
   const chapter = addChapter(excerpts);
   const ooc = ctx.command.command_type === "ooc_question";
-  const playerText = "text" in ctx.command.payload ? ctx.command.payload.text : "";
+  const playerText = "text" in ctx.command.payload ? ctx.command.payload.text
+    : ctx.command.command_type === "fast_forward" ? ctx.command.payload.until ?? "" : "";
   if (ooc) {
     // Read only player-facing references needed to answer this question.
     if (/判定|掷骰|骰点|难度|加值/u.test(playerText)) await chapter(manualPath, "2.2 一颗骰子，两种结果", 950);
@@ -106,6 +103,7 @@ export async function buildStoryContext(index: StoryIndex, input: StoryContext, 
   const history: { kind: string; text: string; speaker?: string }[] = [];
   for (let i = ctx.history.length - 1; i >= 0 && remaining > 0; i--) {
     const item = ctx.history[i]!;
+    if (item.kind === "ooc_answer" || item.kind === "ooc_question") continue;
     if (item.text.length > remaining) break;
     history.unshift({ kind: item.kind, text: item.text, speaker: item.speaker?.display_name });
     remaining -= item.text.length;
@@ -114,7 +112,7 @@ export async function buildStoryContext(index: StoryIndex, input: StoryContext, 
     const lore = [...turnExcerpts];
     const oocSources = [...excerpts];
     const build = (first: number) => buildWriterPrompt(ctx, { history: history.slice(first), standing,
-      excerpts: oocSources, turnExcerpts: lore, supplement, corrections });
+      excerpts: oocSources, turnExcerpts: lore, illustrations: cgOptions, supplement, corrections });
     const size = (writer: ReturnType<typeof buildWriterPrompt>) => writer.system.length + writer.user.length;
     let first = 0;
     let writer = build(first);
@@ -156,40 +154,17 @@ export async function buildStoryContext(index: StoryIndex, input: StoryContext, 
   const initial = writerPrompt();
   const { writer, trace } = initial;
   const state = ctx.state;
-  const ending = endingFor(state);
-  const preset = buildTurnPreset(ctx);
-  const calendar = calendarNarrativeContext(state);
-  const openingGate = state.location === "yongding_gate" && ctx.command.command_type === "player_action" &&
-    calendar.clock.date.month === 2 && calendar.clock.date.day === 10 && !calendar.first_entry &&
-    Object.keys(calendar.established).length === 0 && !state.ending;
-  const localCalendar = openingGate || ooc ? {
-    clock: calendar.clock,
-    scene_locations: calendar.scene_locations,
-  } : { ...calendar, inquiry: calendar.inquiry?.basis.kind ?? null };
+  // Only legacy drafts consisting of blocks alone need a second-stage transcript.
+  // Send no private memory, future calendar or conditional candidate menu.
   const extractContext = {
-    location: state.location, visibility: state.visibility,
-    identity_known: state.identity_known, gate_queue: state.gate_queue, gate_tutorial_used: state.gate_tutorial_used,
-    player_specialty: state.player_specialty, relationship: state.relationships,
-    facts: state.facts.slice(-12),
-    ...(!ooc && state.banquet_wine ? { banquet_wine: state.banquet_wine } : {}),
-    ...(!openingGate ? { ending: { left_estate: ending.left_estate, departed_via: ending.departed_via,
-      health: ending.health, outcome: ending.outcome, phase: ending.phase,
-      ...(!ooc && ending.care_received ? { care_received: true } : {}),
-      ...(!ooc && ending.departure_care_window ? { departure_care_window: ending.departure_care_window } : {}),
-      ...(ending.phase === "reconciliation" ? { reconciliation: ending.reconciliation, safe_reunion: ending.safe_reunion } : {}) } } : {}),
-    illustration_options: cgOptions,
-    source_refs: trace.sources.map(source => source.ref),
-    scene: state.scene, response_point: state.response_point,
+    location: state.location, visibility: state.visibility, identity_known: state.identity_known,
+    illustration_options: cgOptions, source_refs: trace.sources.map(source => source.ref),
+    scene: state.scene, response_point: state.response_point, calendar: { clock: getStoryMoment(state) },
     ...(ctx.command.command_type === "fast_forward" ? { fast_forward_limit_minutes: fastForwardBudget(state, ctx.command.payload.minutes) } : {}),
-    ...(ctx.command.command_type === "player_action" ? {
-      action_time_limit_minutes: maxPlayerActionMinutes,
-      ...(playerSleepAuthorization(ctx.command.payload.text, calendar.clock.minute_of_day) === "overnight" ? {
-        minutes_until_next_dawn: minutesUntilDawn(calendar.clock.minute_of_day),
-      } : {}),
-    } : {}),
-    decision: ctx.decision, calendar: localCalendar, turn_preset: preset,
+    ...(ctx.command.command_type === "player_action" ? { action_time_limit_minutes: maxPlayerActionMinutes } : {}),
+    decision: ctx.decision,
     command: { type: ctx.command.command_type, payload: ctx.command.payload },
   };
   return { writer, writerPrompt, trace, chapterRefs, repair_attempts: initial.repair_attempts,
-    extractor: { system: buildExtractorInstructions(ctx, preset, cgOptions.length > 0), context: extractContext } };
+    extractor: { system: extractionInstructions, context: extractContext } };
 }

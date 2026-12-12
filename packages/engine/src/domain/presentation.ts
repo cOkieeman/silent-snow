@@ -1,9 +1,7 @@
 import { PresentationCueSchema } from "@xueluo/contracts";
 import type { PresentationCue, StoryBlock } from "@xueluo/contracts";
 import type { NarrativeProposal, StoryContext, WorldState } from "@xueluo/contracts/internal";
-import { illustrationAssetId, illustrationBlockReason, illustrations, isAfterword, type IllustrationApproval } from "./scene-illustrations.js";
-
-const expressions = new Set([1, 3, 6, 7, 8, 9, 10, 11, 14, 15]);
+import { illustrationAssetId, illustrationBlockReason, illustrations, type IllustrationApproval } from "./scene-illustrations.js";
 
 export function approveCues(proposal: NarrativeProposal, context: StoryContext, blocks: StoryBlock[], version: number, state: WorldState,
   exposed: ReadonlySet<string> = new Set(), report?: (approval: IllustrationApproval) => void): PresentationCue[] {
@@ -14,9 +12,9 @@ export function approveCues(proposal: NarrativeProposal, context: StoryContext, 
   const ooc = context.command.command_type === "ooc_question";
   for (const id of selected) {
     const reason = ooc ? "ooc_question" : context.state.intro_pending ? "intro_pending"
-      : illustrationBlockReason(id, state, exposed) ?? (id === "cg07" && !isAfterword(context.state) ? "story_phase" : undefined);
+      : illustrationBlockReason(id, state, exposed);
     if (reason) approval.blocked.push({ id, reason });
-    // The extractor lists the closest supported view last if it returns more than one.
+    // Older replies may include several views. Keep just the last eligible one.
     else if (anchor) approval.approved = id;
   }
   report?.(approval);
@@ -26,7 +24,8 @@ export function approveCues(proposal: NarrativeProposal, context: StoryContext, 
   };
   const output: PresentationCue[] = [];
   const expression = proposal.presentation?.find((suggestion) => suggestion.kind === "pianpian_expression" &&
-    suggestion.expression !== undefined && expressions.has(suggestion.expression))?.expression;
+    suggestion.expression !== undefined && Number.isInteger(suggestion.expression) &&
+    suggestion.expression >= 1 && suggestion.expression <= 15)?.expression;
   if (state.visibility === "face_to_face" && state.identity_known && expression !== undefined) {
     output.push(PresentationCueSchema.parse({
       ...base, cue_id: `${anchor.block_id}_stage`, channel: "character_stage",

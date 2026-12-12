@@ -2,11 +2,12 @@ import { PlayerCommandSchema } from "@xueluo/contracts";
 import type { CommandResult, PlayerCommand, ResponsePoint } from "@xueluo/contracts";
 import type { WorldEvent } from "@xueluo/contracts/internal";
 import { reduceEvent, reduceEvents } from "../domain/reducer.js";
-import { lockRoll, makeDecision, usefulOrdinaryRoll } from "../domain/rules.js";
+import { lockRoll, makeDecision } from "../domain/rules.js";
 import { gateOpening } from "../retrieval/index.js";
 import { fastForwardBudget } from "../domain/fast-forward.js";
 import { displayBlocks } from "../domain/expression.js";
 import type { SqliteRepository, StoryTransaction } from "../storage/index.js";
+import { replaySavedCandidate } from "../storage/archive.js";
 import { canNarrate, canRegenerateTurn, canReplacePendingTurn, failure, GameRuntimeError, isGenerating,
   loadBranch, loadCampaign, loadCandidate, loadDecision, loadTurn, snapshot } from "./projection.js";
 import type { BranchRow, CampaignRow, CandidateRow, JobRow, OperationRow, TurnRow } from "./records.js";
@@ -106,12 +107,6 @@ async function dispatch(tx: StoryTransaction, campaign: CampaignRow, branch: Bra
       await tx.put("turns", cid, pending.turn_id, pending);
       await updateBranch(tx, campaign, branch);
       await writeDomainEvents(tx, branch, pending, null, [event]);
-      if (decision.proposal.kind === "ordinary" && !usefulOrdinaryRoll(decision.proposal, state.player_specialty)) {
-        await cancelUnrolled(tx, campaign, branch, pending, updated);
-        const turn = await commitDirect(tx, campaign, branch, command, "narration",
-          updated.difficulty_dc <= 1 + updated.bonus ? "这件事足有把握，无须掷骰。" : "按眼下的办法办不成。你可以换个办法。", []);
-        return { turn };
-      }
       await emit(tx, campaign, branch, "turn_status", pending);
       return { turn: pending };
     }
@@ -219,17 +214,27 @@ async function dispatch(tx: StoryTransaction, campaign: CampaignRow, branch: Bra
       if (prefix.candidate.candidate_id === candidate.candidate_id) return { turn: await loadTurn(tx, cid, candidate.turn_id) };
       const turn = await loadTurn(tx, cid, candidate.turn_id);
       const oldHistory = prefix.history.slice(0, -1);
+      // A cancelled first check can leave a committed choice after this head.
+      // Carry it across prose changes only, never back to an earlier turn.
+      const specialty = branch.state.player_specialty;
+      const setup: WorldEvent[] = branch.head_turn_id === candidate.turn_id && specialty && !candidate.result_state.player_specialty
+        ? [{ type: "specialty_selected", specialty }] : [];
       candidate.ever_adopted = true;
       await tx.put("candidates", cid, candidate.candidate_id, candidate);
       if (branch.head_turn_id !== candidate.turn_id || turn.branch_id !== branch.branch_id) {
         const target = await fork(tx, branch, candidate, [...oldHistory, candidate.candidate_id]);
-        const activeTurn = await activate(tx, campaign, target);
         await writeDomainEvents(tx, target, turn, candidate, candidate.events);
-        return { turn: activeTurn };
+        if (setup.length) {
+          // An inherited head forks on adoption. The new branch needs its own control record.
+          target.state = reduceEvents(target.state, setup);
+          target.state_version++;
+          await writeDomainEvents(tx, target, turn, null, setup);
+        }
+        return { turn: await activate(tx, campaign, target) };
       }
       branch.history = [...oldHistory, candidate.candidate_id];
       await relocateCursors(tx, branch, prefix.candidate, candidate);
-      branch.state = replayCandidate(turn, candidate);
+      branch.state = reduceEvents(replayCandidate(turn, candidate), setup);
       branch.state_version++;
       campaign.session_revision++;
       turn.adopted_id = candidate.candidate_id;
@@ -306,8 +311,8 @@ async function relocateCursors(tx: StoryTransaction, branch: BranchRow, previous
 }
 
 function replayCandidate(turn: TurnRow, candidate: CandidateRow) {
-  const restored = reduceEvents(turn.parent_state, candidate.events);
-  if (canonicalJson(restored) !== canonicalJson(candidate.result_state)) throw new GameRuntimeError(failure("STORAGE_ERROR"));
+  const restored = replaySavedCandidate(turn.parent_state, candidate.events, candidate.result_state);
+  if (!restored) throw new GameRuntimeError(failure("STORAGE_ERROR"));
   return restored;
 }
 

@@ -160,9 +160,9 @@ describe("local stage and whitelisted development checkpoints", () => {
     expect(first.cues.find((cue) => cue.channel === "character_stage")?.asset_id).toBe(first.stage.character_asset_id);
     const next = await action(runtime, first, "我点点头。");
     expect(next.stage.character_asset_id).toBe("char_pianpian_exp_07");
-    const unapproved = await action(runtime, next, "我仍站在原处。");
-    expect(unapproved.stage.character_asset_id).toBe("char_pianpian_exp_07");
-    expect(unapproved.cues.some((cue) => cue.channel === "character_stage")).toBe(false);
+    const changed = await action(runtime, next, "我仍站在原处。");
+    expect(changed.stage.character_asset_id).toBe("char_pianpian_exp_02");
+    expect(changed.cues.find((cue) => cue.channel === "character_stage")?.asset_id).toBe(changed.stage.character_asset_id);
 
     const heardUnknown = await action(runtime, unknown, "我隔着墙说：有人吗？");
     expect(heardUnknown.stage.character_asset_id).toBeNull();

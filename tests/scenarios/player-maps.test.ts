@@ -17,12 +17,12 @@ it("projects only maps witnessed on the active route, including after a fork and
       type: "scene_moved", method: "city_admitted", location: "city_street", location_label: "豫王府西侧外墙南段",
     });
     const responses: NarrativeProposal[] = [
-      { blocks: [{ kind: "narration", text: "你在墙外停步，脚下的土路通向南边。" }], events: [],
+      { blocks: [{ kind: "narration", text: "你在墙外停步，两个孩子正谈着墙上的裂缝。" }], events: [], ruling: {},
         sources: [], response_point: { type: "free_action" } },
       { blocks: [{ kind: "narration", text: "你绕到西侧外墙南段，看见两块砖之间有一道裂缝。" }],
-        events: [{ type: "wall_discovered", place: "west_wall_south" }], sources: [], response_point: { type: "free_action" } },
+        events: [], ruling: { maps: ["map_mansion_perimeter"] }, sources: [], response_point: { type: "free_action" } },
       { blocks: [{ kind: "narration", text: "门房点了头，你跨进府门，站在前院。" }],
-        events: [{ type: "scene_moved", method: "residence_authorized", location: "prince_residence", location_label: "豫王府前院" }],
+        events: [], ruling: { location: "prince_residence", location_label: "豫王府前院", maps: ["map_mansion_courtyard"] },
         sources: [], response_point: { type: "free_action" } },
     ];
     const options = { sqlite: sandbox.open(), storySource, http: offlineHttp, secrets: memorySecrets() };

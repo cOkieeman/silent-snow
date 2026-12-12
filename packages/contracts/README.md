@@ -2,6 +2,8 @@
 
 `@xueluo/contracts` 与 `@xueluo/contracts/public` 提供公开类型及其 Zod 校验。界面使用 `@xueluo/contracts/fixtures` 回放公开的 S01–S04。`@xueluo/contracts/ports` 是宿主四个驱动的类型。主持提案、领域事件和私有剧情状态由引擎使用 `@xueluo/contracts/internal`。
 
+主持的 `HostRulingSchema`、记录单次变化的 `HostChangeSchema`、`host_recorded` 事件与可选的 `WorldState.host` 仅在内部使用。旧档可以没有这些字段。骰值、专长、版本号、分支和事件编号由运行时管理。公开契约仍为 `0.3.0`，客户端按快照、待答点、待确认骰和演出指令读取结果。
+
 公共夹具由内部夹具中的已批准投影生成。修改夹具后，在项目根目录运行 `node packages/contracts/scripts/generate-public-fixtures.mjs` 和 `npm run test:contracts`。绝对 ID 和预期快照为回放样例，执行真实场景时使用运行时返回的 ID 与版本。
 
 本版本将操作 ID 限定在局内。分支事实变更递增 `state_version`，当前分支或游玩控制变更递增 `session_revision`。场外问答、阅读游标和 CG 回执各自保持对应的故事时间边界。

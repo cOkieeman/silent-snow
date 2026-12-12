@@ -124,7 +124,7 @@ function buildCheckpoint(seed: CheckpointSeed) {
     },
     ...(seed.ending && { ending: { ...endingFor(initial), ...seed.ending } }),
   });
-  const situated = atFrontCourtyard(state, "") ? reduceEvent(state, { type: "mansion_front_entered" }) : state;
+  const situated = atFrontCourtyard(state) ? reduceEvent(state, { type: "mansion_front_entered" }) : state;
   return { state: situated, title: seed.title, opening: seed.opening };
 }
 

@@ -1,16 +1,14 @@
 import { StoryContextSchema, type NarrativeProposal, type Narrator, type StoryContext } from "@xueluo/contracts/internal";
 import { ZodError } from "zod";
 import { fastForwardBudget } from "../domain/fast-forward.js";
-import { canRecordNpcKnowledge, trackedKnowledgeNpcs, UnavailableNpcKnowledge } from "../domain/narrative.js";
 import { ModelError, type ModelService, type ModelSettings } from "../providers/index.js";
 import type { StoryIndex } from "../retrieval/index.js";
 import type { TurnPromptUsage, TurnSourceTrace } from "../runtime/development-checkpoints.js";
 import { buildStoryContext, type NarrativeTrace } from "./context-builder.js";
 import { summarizeZodIssues } from "./diagnostics.js";
-import { buildEventChoices } from "./event-choices.js";
-import { missingGateRiskDecision, missingTeachingDecision, missingWallDiscovery } from "./extraction-check.js";
-import { dialogueReference, extractProposal, languageRepairInstruction } from "./proposal-extractor.js";
-import { ProposalRejection, validateProposal, WriterReviewRejection } from "./proposal-validator.js";
+import { annotationInstructions } from "./prompt-instructions.js";
+import { annotateProposal, dialogueReference, extractProposal, hostProposal, languageRepairInstruction } from "./proposal-extractor.js";
+import { validateProposal } from "./proposal-validator.js";
 import { retryableRejection, writerCorrection } from "./retry-feedback.js";
 import {
   estimatePromptTokens, parseWriterDraft, trimWriterSignoff, WriterOutputError,
@@ -81,6 +79,7 @@ export function createModelNarrator(
       const mode = command.command_type === "ooc_question" ? "ooc" : command.command_type === "fast_forward" ? "wait" : "story";
       const waitLimit = command.command_type === "fast_forward" ? fastForwardBudget(ctx.state, command.payload.minutes) : 0;
       const attempts = { writer: 0, extractor: 0 };
+      cg.candidates = prompt.extractor.context.illustration_options.map(({ kind }) => kind);
       const corrections = { writer: new Set<string>(), extractor: new Set<string>() };
       let blocks: NarrativeProposal["blocks"] | undefined;
       let waitedMinutes: number | undefined;
@@ -94,8 +93,6 @@ export function createModelNarrator(
         const dialogue = blocks ? dialogueReference(blocks, ctx.command.command_type === "fast_forward") : undefined;
         const stageCorrections = corrections[stage];
         const notes = prompt.extractor.context;
-        if (stage === "extractor") cg.candidates = notes.illustration_options.map(({ kind }) => kind);
-        const choices = blocks ? buildEventChoices(notes.turn_preset, notes.calendar.scene_locations) : [];
         const draftPrompt = blocks ? undefined : stageCorrections.size ? prompt.writerPrompt([...stageCorrections]) : prompt;
         const system = draftPrompt?.writer.system ?? (languageWords.length
           ? prompt.extractor.system + "\n" + languageRepairInstruction : prompt.extractor.system);
@@ -104,9 +101,6 @@ export function createModelNarrator(
             fast_forward_question_option: dialogue ? { block: blocks?.length, question: dialogue } : null,
             ...(waitedMinutes === undefined ? {} : { waited_minutes: waitedMinutes }),
           } : {}),
-          event_choices: choices.map(({ choice, meaning }) => ({ choice, meaning })),
-          npc_knowledge_options: trackedKnowledgeNpcs.filter(npc => canRecordNpcKnowledge(ctx.state, npc) ||
-            npc === "pianpian" && blocks?.some(block => block.speaker === "pianpian")),
           ...(languageWords.length ? { latin_words: languageWords } : {}),
           ...(stageCorrections.size ? { 上一份回复未通过校验: [...stageCorrections] } : {}) });
         if (draftPrompt) {
@@ -148,28 +142,11 @@ export function createModelNarrator(
           const approve = (candidate: NarrativeProposal) => {
             validating = true;
             validate?.(candidate, warn);
-            if (mode !== "ooc") {
-              const missing = missingTeachingDecision(candidate, ctx, notes.turn_preset) ?? missingGateRiskDecision(candidate, notes.turn_preset) ??
-                missingWallDiscovery(candidate, ctx);
-              if (missing) throw new ProposalRejection(missing.reason, missing.correction);
-            }
-          };
-          const approveExtracted = (candidate: NarrativeProposal) => {
-            for (;;) {
-              try {
-                approve(candidate);
-                return candidate;
-              } catch (error) {
-                if (ctx.command.command_type !== "player_action" || !(error instanceof UnavailableNpcKnowledge) ||
-                    candidate.events[error.eventIndex]?.type !== "npc_learned") throw error;
-                candidate = { ...candidate, events: candidate.events.filter((_, index) => index !== error.eventIndex) };
-                warn("省略在场或地点条件未成立的知悉事件，保留正文。");
-              }
-            }
+            return candidate;
           };
           if (stage === "writer") {
             const draft = parseWriterDraft(text, mode);
-            waitedMinutes = draft.waited_minutes;
+            waitedMinutes = mode === "wait" ? draft.waited_minutes ?? draft.ruling?.minutes : undefined;
             if (waitedMinutes !== undefined && waitedMinutes > waitLimit) {
               throw new WriterOutputError("writer wait exceeds authorized interval");
             }
@@ -183,36 +160,61 @@ export function createModelNarrator(
             }
             viewport.assistant_blocks = blocks;
             await flush();
-            if (mode !== "ooc") continue;
-            proposal = validateProposal({ blocks, events: [], response_point: { type: "free_action" }, sources: [] }, ctx);
             checkCancelled();
-            approve(proposal);
+            if (mode === "ooc") {
+              proposal = approve(validateProposal({ blocks, events: [], response_point: { type: "free_action" }, sources: [] }, ctx));
+            } else if (draft.ruling) {
+              const host = hostProposal(ctx, blocks, draft.ruling, waitedMinutes);
+              const suggest = host.suggested_actions === undefined && !host.decision && !host.ruling?.request_fate &&
+                !ctx.fate && host.ruling?.ending?.phase !== "finished";
+              // Validate before sending any prose to an optional, possibly separate endpoint.
+              // It never receives the ruling, private notes, previous turns or source books.
+              proposal = approve(suggest ? { ...host, suggested_actions: [] } : host);
+              if (suggest || languageWords.length) {
+                validating = false;
+                onStage?.("extracting");
+                try {
+                  const auxiliary = await models.generate(settings,
+                    annotationInstructions + (languageWords.length ? "\n" + languageRepairInstruction : ""),
+                    JSON.stringify({ blocks, ...(languageWords.length ? { latin_words: languageWords } : {}) }),
+                    signal, "json", "extractor", onTrace ? { usage: addUsage, answer: text => { viewport.extractor_raw_output = text; } } : undefined);
+                  checkCancelled();
+                  viewport.extractor_raw_output = auxiliary;
+                  const enriched = annotateProposal(auxiliary, host, ctx, languageWords);
+                  proposal = approve(validateProposal(enriched, ctx));
+                } catch {
+                  checkCancelled();
+                  warn("可选的建议或译词不可用，保留主持原文与裁定。");
+                }
+              }
+            } else continue;
           } else {
             const refs = [...viewport.sources.map(source => source.ref), ...prompt.chapterRefs];
             const extract = (words: readonly string[]) => extractProposal(text, blocks!, ctx, refs,
-              choices, notes.illustration_options.some(({ kind }) => kind === "cg07"), words, waitedMinutes, warn);
+              notes.illustration_options.some(({ kind }) => kind === "cg07"), words, waitedMinutes, warn);
             try {
               proposal = await extract(languageWords);
-              cg.selected = (proposal.presentation ?? []).flatMap(({ kind }) => kind === "pianpian_expression" ? [] : [kind]);
               checkCancelled();
-              proposal = approveExtracted(proposal);
+              proposal = approve(proposal);
             } catch (error) {
               checkCancelled();
-              if (!languageWords.length || error instanceof WriterReviewRejection ||
+              if (!languageWords.length ||
                   !retryableRejection(error, ctx) || (proposal && proposal.blocks.every((b, i) => b.text === blocks![i]?.text))) throw error;
               // A doubtful translation cannot force a retry. The untranslated draft still needs full approval.
               try {
                 const original = await extract([]);
                 checkCancelled();
-                proposal = approveExtracted(original);
+                proposal = approve(original);
                 warn("译词未通过正文复核，使用仍合规的原句。");
               } catch {
                 throw error;
               }
             }
-            viewport.assistant_blocks = proposal.blocks;
           }
+          cg.selected = (proposal.presentation ?? []).flatMap(({ kind }) => kind === "pianpian_expression" ? [] : [kind]);
+          viewport.assistant_blocks = proposal.blocks;
           await flush();
+          checkCancelled();
           return proposal;
         } catch (error) {
           checkCancelled();

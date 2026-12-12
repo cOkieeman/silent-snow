@@ -68,17 +68,17 @@ async function run(replies: Reply[]) {
   return {sqlite,game,cid,turn,snapshot,opened,diagnostic,attemptId:attempt.id,request};
 }
 
-it("records the location prerequisite privately while preserving the original guard scene and the public error", async () => {
+it("records invalid contact data privately while preserving the original guard scene and the public error", async () => {
   const writer = { content: JSON.stringify({ blocks: [{ kind: "narration", text: "官差打量你，等着你回话。" + rawMarker }] }) };
   const output = {
-    events:[{type:"scene_moved",location:"prince_residence",method:"residence_authorized"}],
+    events:[{type:"scene_contact",mode:"unknown_voice",identified:true}],
     response_point:{type:"free_action"},sources:[]};
   const content = JSON.stringify(output);
   const {sqlite,game,cid,turn,snapshot,opened,diagnostic,attemptId,request} = await run([writer, {content}, {content}, {content}]);
   expect(turn.error?.code).toBe("INVALID_PROPOSAL");
   expect(turn.candidates).toHaveLength(0);
   expect(request).toHaveBeenCalledTimes(4);
-  const rule = "Residence admission must start outside";
+  const rule = "Conflicting identity and visibility";
   expect(diagnostic).toContain(rule);
   expect(logs.some(line => line.includes(attemptId) && line.includes(rule))).toBe(true);
   expect(snapshot.scene_meta).toEqual(opened.snapshot.scene_meta);

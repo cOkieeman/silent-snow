@@ -23,6 +23,10 @@ export type { ArchiveData, StorageTable };
 
 const latestMigration = 12;
 const pendingMigrations = new WeakMap<SqliteDriver, Promise<void>>();
+// Both directions use deferred foreign keys. Inserting candidates last makes SQLite
+// re-read every turn's growing parent_history twice for every candidate.
+const importOrder: StorageTable[] = ["branches", "candidates",
+  ...storageTables.filter(table => table !== "branches" && table !== "candidates")];
 
 async function verifyLegacyRelease(db: SqliteTx, version: keyof typeof legacyStoryReleases): Promise<void> {
   const [release] = await db.query<{ content_hash: string }>(
@@ -218,7 +222,7 @@ export class SqliteRepository {
       const expectedHash = fromLegacy ? legacyStoryReleases[sourceStoryVersion] : await tx.contentHash();
       if (data.content_hash !== expectedHash) throw new Error("Save belongs to different story content");
       await tx.putCampaign(newCampaignId, { ...data.campaign, campaign_id: newCampaignId, updated_at: await tx.activityTime() });
-      for (const table of storageTables) {
+      for (const table of importOrder) {
         for (const row of data.tables[table]) {
           await tx.put(table, newCampaignId, row.id, remap(row.value));
         }

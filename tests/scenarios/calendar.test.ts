@@ -16,14 +16,14 @@ const proposal = (text: string, events: NarrativeProposal["events"]): NarrativeP
 });
 
 it.each([
-  { label: "after day twelve's fever-only check", day: 12, hour: 6, inspectionDay: 12, finding: "fever_only", allowed: false },
-  { label: "before day thirteen's morning check", day: 13, hour: 5, inspectionDay: 12, finding: "fever_only", allowed: false },
-  { label: "without a fresh day thirteen check", day: 13, hour: 8, inspectionDay: 12, finding: "fever_only", allowed: false },
-  { label: "after day thirteen's fever-only check", day: 13, hour: 8, inspectionDay: 13, finding: "fever_only", allowed: false },
-  { label: "after day thirteen's rash check", day: 13, hour: 8, inspectionDay: 13, finding: "rash", allowed: true },
-  { label: "after a delayed rash check", day: 15, hour: 9, inspectionDay: 15, finding: "rash", allowed: true },
-  { label: "after yesterday's rash check", day: 15, hour: 9, inspectionDay: 14, finding: "rash", allowed: false },
-] as const)("handles shelter transfer $label", async ({ day, hour, inspectionDay, finding, allowed }) => {
+  { label: "after day twelve's fever-only check", day: 12, hour: 6, inspectionDay: 12, finding: "fever_only" },
+  { label: "before day thirteen's morning check", day: 13, hour: 5, inspectionDay: 12, finding: "fever_only" },
+  { label: "without a fresh day thirteen check", day: 13, hour: 8, inspectionDay: 12, finding: "fever_only" },
+  { label: "after day thirteen's fever-only check", day: 13, hour: 8, inspectionDay: 13, finding: "fever_only" },
+  { label: "after day thirteen's rash check", day: 13, hour: 8, inspectionDay: 13, finding: "rash" },
+  { label: "after a delayed rash check", day: 15, hour: 9, inspectionDay: 15, finding: "rash" },
+  { label: "after yesterday's rash check", day: 15, hour: 9, inspectionDay: 14, finding: "rash" },
+] as const)("accepts the host's shelter transfer $label", async ({ day, hour, inspectionDay, finding }) => {
   const sqlite = await createSqliteSandbox();
   try {
     const ward = reduceEvent({ ...openingState(), intro_pending: false }, {
@@ -47,14 +47,8 @@ it.each([
     const settled = await waitTurn(runtime, initial.campaign_id, result.turn_id!,
       ({ phase }) => phase === "committed" || phase === "failed");
     const current = await runtime.getPlayerState(initial.campaign_id);
-    if (allowed) {
-      expect(settled).toMatchObject({ phase: "committed", error: null });
-      expect(current.scene_meta.location_label).toBe("永定门外收容场院");
-    } else {
-      expect(settled).toMatchObject({ phase: "failed", error: { code: "INVALID_PROPOSAL" } });
-      expect(current.scene_meta).toEqual(initial.scene_meta);
-      expect(current.state_version).toBe(initial.state_version);
-    }
+    expect(settled).toMatchObject({ phase: "committed", error: null });
+    expect(current.scene_meta.location_label).toBe("永定门外收容场院");
   } finally {
     await sqlite.dispose();
   }
@@ -90,8 +84,8 @@ describe("R25 persisted calendar and reachable locations", () => {
       }
       expect(current.scene_meta).toEqual({ lunar_date: "顺治六年二月十二", time_of_day: "正午", location_label: "痘神庙后殿" });
       const rows = await sqlite.query<{ payload: string }>("SELECT payload FROM xl_events WHERE campaign_id=? ORDER BY rowid", [current.campaign_id]);
-      expect(rows.map(row => JSON.parse(row.payload).event).filter(event => event.milestone === inspection.milestone))
-        .toEqual([inspection, inspection]);
+      expect(rows.map(row => JSON.parse(row.payload).event.change).filter(change => change?.milestones?.includes(inspection.milestone)))
+        .toEqual(Array(2).fill({ milestones: [inspection.milestone], inspection_result: "fever_only" }));
     } finally {
       await database.dispose();
     }
@@ -164,7 +158,7 @@ describe("R25 persisted calendar and reachable locations", () => {
         visibility_mode: "face_to_face", background_asset_id: null, character_asset_id: null,
       });
       const recorded = await sqlite.query<{ payload: string }>("SELECT payload FROM xl_events WHERE campaign_id=? ORDER BY rowid", [cid]);
-      expect(recorded.map(({ payload }) => JSON.parse(payload).event.type)).toContain("story_time_advanced");
+      expect(recorded.map(({ payload }) => JSON.parse(payload).event.change?.minutes)).toContain(720);
       expect(recorded.map(({ payload }) => JSON.parse(payload).event.type)).not.toContain("time_elapsed");
       await sqlite.close();
 
@@ -178,7 +172,7 @@ describe("R25 persisted calendar and reachable locations", () => {
     }
   });
 
-  it("moves the date across the historical short month, preserves actual dispatch, and resists fabricated receipt", async () => {
+  it("moves the date across the historical short month, preserves actual dispatch, and accepts the host's earlier receipt", async () => {
     const database = await createSqliteSandbox();
     try {
       const sqlite = database.open();
@@ -194,7 +188,7 @@ describe("R25 persisted calendar and reachable locations", () => {
           { type: "time_elapsed", minutes: 1440 },
           { type: "calendar_milestone", milestone: "report_sent" },
         ]),
-        proposal("你仍等在原地。", [{ type: "calendar_milestone", milestone: "report_received" }]),
+        proposal("送信人已把信交到了。", [{ type: "calendar_milestone", milestone: "report_received" }]),
       ];
       const runtime = await createFixtureRuntime({
         sqlite, storySource, http: offlineHttp, secrets: memorySecrets(),
@@ -215,12 +209,13 @@ describe("R25 persisted calendar and reachable locations", () => {
       expect(calendar.milestones.report_sent).toEqual(storyMoment(4, 1, 18));
       expect(calendar.milestones.report_received).toBeUndefined();
 
-      const forged = await submit(runtime, current, { command_type: "player_action", payload: { text: "我继续等一等。" } });
-      const rejected = await waitTurn(runtime, cid, forged.turn_id!, ({ phase }) => phase === "failed");
-      expect(rejected.error?.code).toBe("INVALID_PROPOSAL");
+      const reply = await submit(runtime, current, { command_type: "player_action", payload: { text: "我继续等一等。" } });
+      const received = await waitTurn(runtime, cid, reply.turn_id!, ({ phase }) => phase === "committed" || phase === "failed");
+      expect(received.phase).toBe("committed");
       expect((await runtime.getPlayerState(cid)).scene_meta).toEqual(current.scene_meta);
       const actual = await sqlite.query<{ payload: string }>("SELECT payload FROM xl_branches WHERE campaign_id=? AND id=?", [cid, current.branch_id]);
-      expect(calendarFor((JSON.parse(actual[0]!.payload) as { state: WorldState }).state).milestones.report_received).toBeUndefined();
+      expect(calendarFor((JSON.parse(actual[0]!.payload) as { state: WorldState }).state).milestones.report_received)
+        .toEqual(storyMoment(4, 1, 18));
     } finally {
       await database.dispose();
     }
@@ -228,22 +223,22 @@ describe("R25 persisted calendar and reachable locations", () => {
 
   it.each([
     {
-      label: "a festival before its date", input: "我在街角看看。", text: "街上还很安静。",
+      label: "a festival before its date", input: "我在街角看看。", text: "花朝宴改在今日，铺前已搭起席棚。",
       event: { type: "calendar_milestone", milestone: "flower_festival_feast" },
     },
     {
-      label: "an invented illness report", input: "我看看街面的情形。", text: "街面照常开着铺子。",
+      label: "an early illness report", input: "我看看街面的情形。", text: "报病的信已递了进去。",
       event: { type: "calendar_milestone", milestone: "pianpian_illness_reported" },
     },
     {
-      label: "courtyard admission with no established approach", input: "我去问能否进府。", text: "门房朝墙那头看去。",
+      label: "courtyard admission with no established approach", input: "我去问能否进府。", text: "门房把你引进了偏院。",
       event: { type: "scene_moved", location: "courtyard", method: "courtyard_authorized" },
     },
     {
-      label: "an intermediary who does not hold the sachet", input: "我向老林头打听香囊。", text: "老林头抚了抚袖口。",
+      label: "a handoff through an unexpected intermediary", input: "我向老林头打听香囊。", text: "老林头从袖中取出香囊递给你。",
       event: { type: "sachet_transfer", from: "laolintou", to: "player", intent: "deliver_to_player" },
     },
-  ] as const)("rejects $label without replacing the committed state", async ({ input, text, event }) => {
+  ] as const)("accepts a host departure from the old route for $label", async ({ input, text, event }) => {
     const database = await createSqliteSandbox();
     try {
       const clock = storyMoment(2, 14, 12);
@@ -255,13 +250,13 @@ describe("R25 persisted calendar and reachable locations", () => {
       }, seed);
       const initial = await runtime.createCampaign({});
       const result = await submit(runtime, initial, { command_type: "player_action", payload: { text: input } });
-      const refused = await waitTurn(runtime, initial.campaign_id, result.turn_id!,
+      const recorded = await waitTurn(runtime, initial.campaign_id, result.turn_id!,
         ({ phase }) => phase === "committed" || phase === "failed");
-      expect(refused).toMatchObject({ phase: "failed", error: { code: "INVALID_PROPOSAL" } });
+      expect(recorded.phase).toBe("committed");
       const current = await runtime.getPlayerState(initial.campaign_id);
-      expect(current.scene_meta).toEqual(initial.scene_meta);
-      expect(current.state_version).toBe(initial.state_version);
-      expect((await runtime.getHistory(initial.campaign_id, current.branch_id)).blocks).toEqual([]);
+      expect(current.state_version).toBe(initial.state_version + 1);
+      expect(current.latest_blocks.at(-1)?.text).toBe(text);
+      expect(JSON.stringify(current)).not.toContain("host_recorded");
     } finally {
       await database.dispose();
     }

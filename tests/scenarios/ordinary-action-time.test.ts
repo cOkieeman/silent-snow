@@ -61,7 +61,7 @@ describe("ordinary action time authorization", () => {
         type: "player_action", events: [{ type, minutes: 3 }],
       });
       expect(settled).toMatchObject({ phase: "committed", error: null });
-      expect(recorded).toContainEqual({ type: "story_time_advanced", minutes: 3 });
+      expect(recorded).toContainEqual({ type: "host_recorded", change: { minutes: 3 } });
       expect(recorded.some((event) => event.type === "time_elapsed")).toBe(false);
       expect(after.scene_meta).toEqual(before.scene_meta);
       expect(after.response_point).toEqual({ type: "npc_question_pending", question, asker_display_name: "守卫" });
@@ -81,24 +81,32 @@ describe("ordinary action time authorization", () => {
   ] satisfies (Omit<TimingCase, "type"> & { label: string })[])("allows $label", async (timing) => {
     const { after, settled, recorded } = await runTurn({ ...timing, type: "player_action" });
     expect(settled).toMatchObject({ phase: "committed", error: null });
-    expect(recorded.filter((event) => event.type === "story_time_advanced")).toEqual(timing.events);
+    expect(recorded.filter(e => e.type === "host_recorded").map(e => e.change.minutes))
+      .toEqual(timing.events.map(e => e.minutes));
     expect(after.scene_meta.time_of_day).toBe("夜里");
     expect(after.response_point).toEqual({ type: "npc_question_pending", question, asker_display_name: "守卫" });
+  });
+  it("allows the host to advance time during authorized continuation", async () => {
+    const { after, settled, recorded } = await runTurn({ type: "continue_narration",
+      events: [{ type: "story_time_advanced", minutes: 1500 }] });
+    expect(settled.phase).toBe("committed");
+    expect(recorded).toContainEqual({ type: "host_recorded", change: { minutes: 1500 } });
+    expect(after.scene_meta.lunar_date).toContain("十一");
   });
   it.each([
     {
       label: "a single event above the ordinary action maximum",
-      type: "player_action", events: [{ type: "story_time_advanced", minutes: 1441 }],
+      type: "player_action", events: [{ type: "story_time_advanced", minutes: 10081 }],
     },
     {
       label: "two individually valid durations that exceed the maximum together",
       type: "player_action", events: [
-        { type: "time_elapsed", minutes: 720 }, { type: "story_time_advanced", minutes: 721 },
+        { type: "time_elapsed", minutes: 5040 }, { type: "story_time_advanced", minutes: 5041 },
       ],
     },
     {
-      label: "even one minute during ordinary continuation",
-      type: "continue_narration", events: [{ type: "story_time_advanced", minutes: 1 }],
+      label: "negative elapsed time during continuation",
+      type: "continue_narration", events: [{ type: "story_time_advanced", minutes: -1 }],
     },
   ] satisfies (TimingCase & { label: string })[])("rejects $label atomically", async (timing) => {
     const { before, after, settled, recorded } = await runTurn(timing);

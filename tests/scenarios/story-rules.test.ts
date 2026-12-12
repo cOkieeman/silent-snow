@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from "vitest";
 
-import type { GameRuntimePort, PlayerSnapshot } from "@xueluo/contracts";
+import type { GameRuntimePort, PlayerSnapshot, Specialty } from "@xueluo/contracts";
 import type { Narrator, NarrativeProposal, StoryContext, WorldState } from "@xueluo/contracts/internal";
 import { openingState } from "../../packages/engine/src/domain/reducer.js";
 import { createFixedNarrator } from "../../packages/engine/src/narrative/index.js";
@@ -121,6 +121,67 @@ describe("S01 Yongding Gate entry and deterministic rolls", () => {
     expect(turn.decision?.raw_roll).toBeLessThanOrEqual(20);
   });
 
+  it("keeps the independently chosen specialty across candidate switches, including after a save round trip", async () => {
+    const first = outcome("雪落在前面那人的肩头。");
+    const second = outcome("门洞里透出一线灯火。");
+    const { runtime, initial, sqlite } = await boot(fixed(first, second, hearing, hearing, hearing), gate.initial_state);
+    const cid = initial.campaign_id;
+    const { turn_id } = await submit(runtime, initial, { command_type: "player_action", payload: { text: "我站在队中，四下看看。" } });
+    const observed = await waitState(runtime, cid, state => state.turn_id === turn_id && state.turn_phase === "committed");
+    await submit(runtime, observed, { command_type: "regenerate_latest", payload: { turn_id: lastTurn(observed) } });
+    const versions = await waitTurn(runtime, cid, lastTurn(observed), turn => turn.phase === "committed" && turn.candidates.length === 2);
+    const original = versions.candidates.find(candidate => candidate.adopted)!;
+    const alternate = versions.candidates.find(candidate => !candidate.adopted)!;
+
+    async function selectThenCancel(from: PlayerSnapshot, specialty: Specialty) {
+      await submit(runtime, from, {
+        command_type: "player_action", payload: { text: "我侧耳，想细听前面两个人说什么。" },
+      });
+      const setup = await waitState(runtime, cid, state => state.turn_phase === "needs_character_setup");
+      const selected = await submit(runtime, setup, { command_type: "select_specialty", payload: { specialty_key: specialty } });
+      const cancelled = await submit(runtime, selected.snapshot, {
+        command_type: "cancel_decision", payload: { decision_id: pending(selected.snapshot).decision_id },
+      });
+      expect(cancelled.snapshot.specialty).toBe(specialty);
+      return cancelled.snapshot;
+    }
+    let current = await selectThenCancel(await runtime.getPlayerState(cid), "cunning");
+    for (const candidate of [alternate, original, alternate]) {
+      current = (await submit(runtime, current, { command_type: "adopt_candidate", payload: { candidate_id: candidate.candidate_id } })).snapshot;
+      expect(current.branch_id).toBe(initial.branch_id);
+      expect(current.latest_blocks).toEqual(candidate.blocks);
+      expect(current.specialty).toBe("cunning");
+    }
+    expect(await sqlite.query("SELECT COUNT(*) AS n FROM xl_events WHERE campaign_id=? AND json_extract(payload, '$.event.type')='specialty_selected'", [cid]))
+      .toEqual([{ n: 1 }]);
+
+    const restored = await runtime.importSaveArchive(await runtime.exportSaveArchive(cid));
+    if (!restored.ok) throw new Error(restored.error.code);
+    const loaded = await runtime.getPlayerState(restored.campaign_id);
+    expect(loaded.specialty).toBe("cunning");
+    expect(loaded.latest_blocks).toEqual(alternate.blocks);
+    const next = await proposeHearing(runtime, loaded);
+    expect(pending(next).bonus).toBe(2);
+
+    const earlier = await submit(runtime, current, { command_type: "backtrack_to_turn", payload: { turn_id: lastTurn(observed) } });
+    expect(earlier.snapshot.branch_id).not.toBe(current.branch_id);
+    expect(earlier.snapshot.specialty).toBeNull();
+    const returned = await submit(runtime, earlier.snapshot, { command_type: "activate_branch", payload: { branch_id: current.branch_id } });
+    expect(returned.snapshot.specialty).toBe("cunning");
+
+    // The same turn can also be the head of a branch inherited through backtracking.
+    const inherited = await submit(runtime, returned.snapshot, { command_type: "activate_branch", payload: { branch_id: earlier.snapshot.branch_id } });
+    const stopped = await selectThenCancel(inherited.snapshot, "physique");
+    const swapped = await submit(runtime, stopped, { command_type: "adopt_candidate", payload: { candidate_id: original.candidate_id } });
+    expect(swapped.snapshot.specialty).toBe("physique");
+    const copy = await runtime.importSaveArchive(await runtime.exportSaveArchive(cid));
+    if (!copy.ok) throw new Error(copy.error.code);
+    const fork = await runtime.getPlayerState(copy.campaign_id);
+    expect(fork.specialty).toBe("physique");
+    const parent = await submit(runtime, fork, { command_type: "activate_branch", payload: { branch_id: current.branch_id } });
+    expect(parent.snapshot.specialty).toBe("cunning");
+  });
+
   it("defers specialty selection to the first roll and discloses the original tutorial roll", async () => {
     const { runtime, initial } = await boot(fixed(hearing, outcome(hearingText)), gate.initial_state);
     await submit(runtime, initial, { command_type: "player_action", payload: { text: "我想细听前面两个人在说什么。" } });
@@ -148,8 +209,12 @@ describe("S01 Yongding Gate entry and deterministic rolls", () => {
     { raw: 10, specialty: "writing", bonus: 0, succeeds: true },
     { raw: 8, specialty: "cunning", bonus: 2, succeeds: true },
   ] as const)("uses the reported d20 result $raw with bonus $bonus", async ({ raw, specialty, bonus, succeeds }) => {
-    // Deliberately use the success clues as the model's draft even in the failed case.
-    const { runtime, initial } = await boot(fixed(hearing, outcome(hearingText)), { ...gate.initial_state, player_specialty: specialty });
+    const calls: StoryContext[] = [];
+    const { runtime, initial } = await boot(createFixedNarrator(ctx => {
+      calls.push(ctx);
+      if (!ctx.decision) return hearing;
+      return outcome(ctx.decision.succeeded ? hearingText : "檐角的铃铛忽然响起来，你没听清后半句。");
+    }), { ...gate.initial_state, player_specialty: specialty });
     const proposed = await proposeHearing(runtime, initial);
     const decision = pending(proposed).decision_id;
     await submit(runtime, proposed, { command_type: "choose_player_self_roll", payload: { decision_id: decision } });
@@ -160,6 +225,8 @@ describe("S01 Yongding Gate entry and deterministic rolls", () => {
     expect(committed.decision).toMatchObject({
       roll_source: "player_self_report", raw_roll: raw, bonus, total: raw + bonus, succeeded: succeeds,
     });
+    expect(calls).toHaveLength(2);
+    expect(calls[1]?.decision).toMatchObject({ raw_roll: raw, bonus, total: raw + bonus, succeeded: succeeds });
     const visible = (await runtime.getPlayerState(initial.campaign_id)).latest_blocks.map((block) => block.text).join("\n");
     if (succeeds) {
       expect(visible).toContain("八九");
@@ -167,7 +234,7 @@ describe("S01 Yongding Gate entry and deterministic rolls", () => {
       expect(visible).toContain("查验");
     } else {
       expect(visible).not.toMatch(/八九|三四/u);
-      expect(visible).toMatch(/风声|没听清/u);
+      expect(visible).toContain("檐角的铃铛");
     }
   });
 
@@ -212,16 +279,20 @@ describe("ordinary decision feasibility and candidate failures", () => {
   it.each([
     { dc: 22, specialty: "writing" },
     { dc: 2, specialty: "cunning" },
-  ] as const)("rejects ordinary DC $dc when its result is already certain", async ({ dc, specialty }) => {
+  ] as const)("honors the host's DC $dc and keeps confirmation even if the specialty makes the result certain", async ({ dc, specialty }) => {
     const forced = {
       ...hearing, decision: { ...hearing.decision!, kind: "ordinary", difficulty_dc: dc },
     } satisfies NarrativeProposal;
-    const { runtime, initial, sqlite } = await boot(fixed(forced), { ...gate.initial_state, player_specialty: specialty });
+    const { runtime, initial, sqlite } = await boot(fixed(forced, outcome("守卫朝你点了点头。")), gate.initial_state);
     const request = await submit(runtime, initial, { command_type: "player_action", payload: { text: "我向守卫打听城门的事。" } });
-    const refused = await waitTurn(runtime, initial.campaign_id, request.turn_id!, ({ phase }) => phase === "failed");
-    expect(refused.error?.code).toBe("INVALID_PROPOSAL");
-    expect(refused.decision).toBeNull();
-    expect(await sqlite.query("SELECT COUNT(*) AS quantity FROM xl_decisions WHERE campaign_id=?", [initial.campaign_id])).toEqual([{ quantity: 0 }]);
+    const setup = await waitState(runtime, initial.campaign_id, s => s.turn_phase === "needs_character_setup");
+    const chosen = await submit(runtime, setup, { command_type: "select_specialty", payload: { specialty_key: specialty } });
+    const decision = pending(chosen.snapshot);
+    expect(decision).toMatchObject({ difficulty_dc: dc, raw_roll: null, status: "proposed" });
+    await submit(runtime, chosen.snapshot, { command_type: "submit_player_roll", payload: { decision_id: decision.decision_id, raw_roll: 10 } });
+    const settled = await waitTurn(runtime, initial.campaign_id, request.turn_id!, t => t.phase === "committed");
+    expect(settled.decision).toMatchObject({ difficulty_dc: dc, raw_roll: 10, succeeded: dc === 2 });
+    expect(await sqlite.query("SELECT COUNT(*) AS quantity FROM xl_decisions WHERE campaign_id=?", [initial.campaign_id])).toEqual([{ quantity: 1 }]);
   });
 
   it("keeps the adopted text and die when a replacement attempts a second roll", async () => {
@@ -332,10 +403,10 @@ describe("S02–S03 narrative and presentation", () => {
     expect(await sqlite.query("SELECT asset_id FROM xl_exposures WHERE campaign_id=?", [runtimeId])).toEqual([{ asset_id: "cg_06" }]);
   });
 
-  it.each(["forged departure", "private narration"] as const)("rejects a %s proposal without committing it", async (invalidity) => {
+  it.each(["forged specialty", "private narration"] as const)("rejects a %s proposal without committing it", async (invalidity) => {
     const marker = "PRIVATE_NPC_MEMORY_SENTINEL";
-    const invalid = invalidity === "forged departure"
-      ? { ...court.proposals[0]!, events: [{ type: "departure_completed" }] } satisfies NarrativeProposal
+    const invalid = invalidity === "forged specialty"
+      ? { ...court.proposals[0]!, events: [{ type: "specialty_selected", specialty: "writing" }] } satisfies NarrativeProposal
       : outcome(`旁白不应提及 ${marker}。`);
     const { runtime, initial } = await boot(fixed(invalid), { ...court.initial_state, reflection: [marker] });
     const request = await submit(runtime, initial, {

@@ -5,6 +5,7 @@ import { PlayerSnapshotSchema, STORY_VERSION, type StoryBlock } from "@xueluo/co
 import type { NarrativeProposal, StoryContext, WorldState } from "@xueluo/contracts/internal";
 import { openingState } from "../../packages/engine/src/domain/reducer.js";
 import { approveCues } from "../../packages/engine/src/domain/presentation.js";
+import { projectStage } from "../../packages/engine/src/domain/stage.js";
 import { illustrations, type IllustrationId } from "../../packages/engine/src/domain/scene-illustrations.js";
 import { calendarFor, describeStoryMoment, storyMoment } from "../../packages/engine/src/domain/calendar.js";
 import { endingFor } from "../../packages/engine/src/domain/ending.js";
@@ -27,23 +28,24 @@ function at(location: WorldState["location"], day: number, hour = 14): WorldStat
 }
 const palace = at("prince_residence", 15, 16.5);
 const outside = at("outside_beijing", 27);
-const escaped: WorldState = { ...outside, visibility: "offstage", ending: { ...endingFor(outside), left_estate: true, departed_via: "gate",
+const escaped: WorldState = { ...outside, visibility: "offstage", response_point: { type: "continue_allowed" },
+  ending: { ...endingFor(outside), left_estate: true, departed_via: "gate",
   together: true, zhiyou_alive: true, health: "risk_resolved", outcome: "HE", phase: "afterword" } };
-const samples: Record<IllustrationId, { state: WorldState; text: string; evidence: string; blocked: WorldState }> = {
+const samples: Record<IllustrationId, { state: WorldState; text: string; evidence: string; alternate: WorldState }> = {
   cg01: { state: at("observation_ward", 11), text: "她把青布衫叠在臂上。衣架上的布摆了一下，她的眼睛正迎上你的。",
-    evidence: "她拾衣时和知宥互相看见。", blocked: at("pox_temple", 18) },
+    evidence: "她拾衣时和知宥互相看见。", alternate: at("pox_temple", 18) },
   cg02: { state: at("observation_ward", 11), text: "供案前一袭衣裾拖在地上。你在远处，只见那人朝佛俯身时背脊缓缓弯下。",
-    evidence: "隔着殿望见她在神像前跪拜的背影。", blocked: at("courtyard", 11) },
+    evidence: "隔着殿望见她在神像前跪拜的背影。", alternate: at("courtyard", 11) },
   cg03: { state: at("pox_temple_laundry", 13), text: "香烟只隔着一步。两掌拢住了火光，你从她半偏的眉梢看见那道影。",
-    evidence: "眼前是女子合掌礼拜的近处侧影。", blocked: at("pox_temple_laundry", 18) },
+    evidence: "眼前是女子合掌礼拜的近处侧影。", alternate: at("pox_temple_laundry", 18) },
   cg04: { state: palace, text: "你挂着道士的腰牌跟进去。两领锦袍一错开，她恰在那点空隙里。",
-    evidence: "乔装入府后，在人丛中亲眼望见翩翩。", blocked: at("city_street", 15) },
+    evidence: "乔装入府后，在人丛中亲眼望见翩翩。", alternate: at("city_street", 15) },
   cg05: { state: palace, text: "她坐在铜镜前，侍女替她挽好一缕发。门外的鼓试了两声，舞衣还摊在膝上。",
-    evidence: "知宥亲眼看见她为登场献舞理妆。", blocked: at("prince_residence", 11) },
+    evidence: "知宥亲眼看见她为登场献舞理妆。", alternate: at("prince_residence", 11) },
   cg06: { state: at("courtyard", 25), text: "她坐在你面前，迟迟不提去留。灯芯一晃，双眼像要滴下水来。",
-    evidence: "当面看见翩翩含泪默然思量去留。", blocked: { ...at("courtyard", 25), identity_known: false } },
+    evidence: "当面看见翩翩含泪默然思量去留。", alternate: at("road", 11) },
   cg07: { state: escaped, text: "檐下晒着两双鞋。她替你挪了凳儿，你把粥碗端到她面前。",
-    evidence: "出京后两人在新住处一起用饭。", blocked: { ...escaped, ending: { ...escaped.ending!, phase: "announced" } } },
+    evidence: "出京后两人在新住处一起用饭。", alternate: { ...outside, ending: { ...endingFor(outside), phase: "finished", outcome: "HE" } } },
 };
 function context(state:WorldState): StoryContext {
   return { story_version:STORY_VERSION,campaign_id:"c",branch_id:"b",turn_id:"t",generation_attempt_id:"g",state_version:4,session_revision:2,
@@ -69,7 +71,7 @@ function cues(id: IllustrationId, state: WorldState, options: {
 
 describe("seven formal illustrations", () => {
   it.each(Object.keys(samples) as IllustrationId[])("accepts an AI-selected %s and paraphrased evidence across blocks", async id => {
-    const { state, text, evidence, blocked } = samples[id];
+    const { state, text, evidence, alternate } = samples[id];
     expect(text.includes(evidence)).toBe(false);
     const [cg] = cues(id, state);
     const bytes = await readFile(resolve(root, "CG", id.slice(2) + ".png"));
@@ -79,7 +81,8 @@ describe("seven formal illustrations", () => {
       media_meta: { width, height, orientation: width > height ? "landscape" : "portrait", label_hidden: true } });
     expect(cg).not.toHaveProperty("observed");
     expect(cg).not.toHaveProperty("evidence");
-    expect(cues(id, blocked)).toEqual([]);
+    expect(cues(id, alternate)).toHaveLength(1);
+    expect(cues(id, { ...alternate, visibility: "unknown_voice" })).toEqual([]);
     const prompt = await buildStoryContext(index, context(state));
     expect(prompt.trace.sources.some(item => item.ref.endsWith("#" + id))).toBe(true);
     expect(prompt.extractor.context.illustration_options).toContainEqual({
@@ -88,12 +91,14 @@ describe("seven formal illustrations", () => {
     expect(prompt.writer.user).not.toContain("#" + id);
   });
 
-  it("gives the extractor all early views for an ordinary action and lets it choose the current one", async () => {
+  it("offers all unexposed non-epilogue views regardless of the original calendar", async () => {
     const state = at("pox_temple", 12);
-    const { extractor } = await buildStoryContext(index, context(state), new Set(["cg_01"]));
-    expect(extractor.context.illustration_options.map(option => option.kind)).toEqual(["cg02", "cg03"]);
-    expect(extractor.system).toContain("不限单句");
-    expect(extractor.system).toContain("仅在对白提及、回忆、想象、道听途说、只隔墙听声或尚未发生时都不要选");
+    const { extractor, writer } = await buildStoryContext(index, context(state), new Set(["cg_01"]));
+    expect(extractor.context.illustration_options.map(option => option.kind)).toEqual(["cg02", "cg03", "cg04", "cg05", "cg06"]);
+    expect(writer.system).toContain("亲眼目睹");
+    expect(writer.system).toContain("提及、回忆、想象、隔墙听闻或将来打算不选");
+    expect(JSON.parse(writer.user).插图候选.map(({ kind }: { kind: string }) => kind))
+      .toEqual(extractor.context.illustration_options.map(option => option.kind));
 
     const text = samples.cg02.text + samples.cg03.text;
     const block: StoryBlock = { block_id: "one", candidate_id: "p", turn_id: "t", seq: 0, kind: "narration", text };
@@ -111,6 +116,8 @@ describe("seven formal illustrations", () => {
     expect(cues("cg06", state, { command })).toEqual([]);
     expect((await buildStoryContext(index, { ...context(state), command })).extractor.context.illustration_options).toEqual([]);
     expect(cues("cg06", { ...state, intro_pending: true })).toEqual([]);
+    expect(cues("cg06", { ...state, identity_known: false })).toEqual([]);
+    expect(cues("cg06", state, { before: { ...state, visibility: "unknown_voice", identity_known: false } })).toHaveLength(1);
     for (const visibility of ["behind_wall", "unknown_voice", "offstage"] as const) {
       expect(cues("cg06", { ...state, visibility })).toEqual([]);
       expect(cues("cg02", { ...samples.cg02.state, visibility })).toEqual([]);
@@ -120,14 +127,52 @@ describe("seven formal illustrations", () => {
     }
   });
 
-  it("restricts CG07 to an actual shared safe afterword, including its final turn", async () => {
-    expect(cues("cg07", { ...escaped, ending: { ...escaped.ending!, phase: "finished" } })).toHaveLength(1);
-    expect(cues("cg07", escaped, { before: { ...escaped, ending: { ...escaped.ending!, phase: "reconciliation" } } })).toEqual([]);
-    for (const change of [{ together: false }, { health: "ill_at_risk" }, { departed_via: null }, { zhiyou_alive: false }] as const) {
-      expect(cues("cg07", { ...escaped, ending: { ...escaped.ending!, ...change } })).toEqual([]);
+  it("accepts every available expression on arrival and hides the full stage on loss of identity or sight", () => {
+    const before: WorldState = { ...palace, visibility: "unknown_voice", identity_known: false };
+    const block: StoryBlock = { block_id: "b1", candidate_id: "p", turn_id: "t", seq: 0, kind: "narration", text: "你一眼便认出了她。" };
+    const select = (expression: number, state: WorldState) => approveCues({
+      blocks: [{ kind: "narration", text: block.text }], response_point: { type: "free_action" }, events: [], sources: [],
+      presentation: [{ kind: "pianpian_expression", expression }],
+    }, context(before), [block], 5, state);
+    for (let i = 1; i <= 15; i++) {
+      const approved = select(i, palace);
+      expect(projectStage(palace, approved).character_asset_id).toBe("char_pianpian_exp_" + String(i).padStart(2, "0"));
     }
-    expect((await buildStoryContext(index, context(samples.cg07.blocked))).extractor.context.illustration_options)
-      .not.toEqual(expect.arrayContaining([expect.objectContaining({ kind: "cg07" })]));
+    for (const value of [-1, 0, 1.2, 16]) expect(select(value, palace)).toEqual([]);
+    for (const state of [before, { ...palace, identity_known: false }, { ...palace, visibility: "behind_wall" as const }]) {
+      expect(select(2, state)).toEqual([]);
+      expect(projectStage({ ...state, active_stage: "char_pianpian_exp_01" }, select(2, palace)).character_asset_id).toBeNull();
+    }
+  });
+
+  it("merges host-granted maps with a legacy unlock and keeps private notes outside snapshots on a save round trip", async () => {
+    const db = await createSqliteSandbox();
+    try {
+      const start: WorldState = {
+        ...at("road", 11), mansion: { front_courtyard_seen: true },
+        host: { notes: ["只供主持确认的入府旧事"], maps: ["map_mansion_perimeter", "map_mansion_courtyard"] },
+      };
+      const runtime = await createFixtureRuntime({ sqlite: db.open(), secrets: memorySecrets(), http: offlineHttp, storySource }, start);
+      const snapshot = await runtime.createCampaign({});
+      expect(snapshot.unlocked_map_asset_ids).toEqual(["map_mansion_courtyard", "map_mansion_perimeter"]);
+      expect(JSON.stringify(snapshot)).not.toContain(start.host!.notes[0]);
+      const restored = await runtime.importSaveArchive(await runtime.exportSaveArchive(snapshot.campaign_id));
+      if (!restored.ok) throw new Error(restored.error.code);
+      const copy = await runtime.getPlayerState(restored.campaign_id);
+      expect(copy.unlocked_map_asset_ids).toEqual(snapshot.unlocked_map_asset_ids);
+      expect(JSON.stringify(copy)).not.toContain(start.host!.notes[0]);
+    } finally { await db.dispose(); }
+  });
+
+  it("keeps CG07 private until the host opens the afterword, including a transition during this turn", async () => {
+    expect(cues("cg07", { ...escaped, ending: { ...escaped.ending!, phase: "finished" } })).toHaveLength(1);
+    for (const phase of ["playing", "announced", "reconciliation"] as const) {
+      const before = { ...escaped, ending: { ...escaped.ending!, phase } };
+      expect(cues("cg07", before)).toEqual([]);
+      expect(cues("cg07", escaped, { before })).toHaveLength(1);
+      expect((await buildStoryContext(index, context(before))).extractor.context.illustration_options)
+        .not.toEqual(expect.arrayContaining([expect.objectContaining({ kind: "cg07" })]));
+    }
   });
   it.each(Object.keys(samples) as IllustrationId[])("commits %s through the runtime and requires actual exposure receipt", async id => {
     const db = await createSqliteSandbox();
@@ -169,6 +214,48 @@ describe("seven formal illustrations", () => {
       expect((await runtime.getPlayerState(start.campaign_id)).cues.map(c => c.asset_id)).toEqual(["cg_01"]);
     } finally { await db.dispose(); }
   });
+  it("uses the host's final sight line on arrival and departure without leaking the private illustration candidates", async () => {
+    const db = await createSqliteSandbox();
+    try {
+      const calls: string[][] = [];
+      const runtime = await createDevelopmentGameRuntime({ sqlite: db.open(), secrets: memorySecrets(), storySource, http: {
+        request: async request => {
+          const { messages } = JSON.parse(request.body!);
+          const options: { kind: string }[] = JSON.parse(messages[1].content).插图候选;
+          calls.push(options.map(option => option.kind));
+          const arrived = calls.length === 1;
+          const reply = {
+            blocks: [{ kind: "narration", text: arrived ? samples.cg06.text : "隔墙传来一声轻叹。" }],
+            ruling: {
+              visibility: arrived ? "face_to_face" : "behind_wall", identified: true,
+              location_label: arrived ? "旧戏台边的小屋" : "旧戏台院墙外",
+              presentation: [{ kind: "pianpian_expression", expression: 2 }, { kind: "cg06" }],
+              suggested_actions: ["我再等一等", "我往外走去"],
+            },
+          };
+          return { status: 200, headers: {}, text: JSON.stringify({ choices: [{ message: { content: JSON.stringify(reply) } }] }) };
+        },
+      } });
+      await runtime.saveModelConfig({ provider: "openai_compatible", model: "fixture", base_url: "https://example.test", api_key: "local-test-only" });
+      let current = await runtime.createCheckpointCampaign("S03");
+      for (const [i, input] of ["我进去辨认是谁。", "我走到院墙外。"].entries()) {
+        const result = await submit(runtime, current, { command_type: "player_action", payload: { text: input } });
+        const turn = await waitTurn(runtime, current.campaign_id, result.turn_id!, t => t.phase === "committed" || t.phase === "failed");
+        expect(turn.phase).toBe("committed");
+        current = await runtime.getPlayerState(current.campaign_id);
+        expect(calls[i]).toEqual(["cg01", "cg02", "cg03", "cg04", "cg05", "cg06"]);
+        expect(current.cues.map(c => c.asset_id)).toEqual(i === 0 ? ["char_pianpian_exp_02", "cg_06"] : []);
+        expect(current.stage.character_asset_id).toBe(i === 0 ? "char_pianpian_exp_02" : null);
+        expect((await runtime.getLastTurnTrace(current.campaign_id))?.cg).toMatchObject({
+          candidates: calls[i], selected: ["cg06"], approved: i === 0 ? "cg06" : null,
+          blocked: i === 0 ? [] : [{ id: "cg06", reason: "visibility" }],
+        });
+        expect(JSON.stringify([turn, current])).not.toContain(illustrations.cg06.view);
+      }
+      expect(calls).toHaveLength(2);
+    } finally { await db.dispose(); }
+  });
+
   it("reaches the first original CG from an ordinary new campaign when the Extractor returns a single suggestion", async () => {
     const db = await createSqliteSandbox();
     try {

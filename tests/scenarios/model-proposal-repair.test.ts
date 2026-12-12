@@ -17,15 +17,13 @@ const guard: NarrativeProposal = {
   events:[{type:"story_time_advanced",minutes:3}],
   response_point:{type:"npc_question_pending",question},sources:[],
 };
-const guardContact: NarrativeProposal = {
-  ...guard,events:[...guard.events,{type:"scene_contact",mode:"face_to_face"}],
-};
+const guardContact = { ...guard,events:[...guard.events,{type:"scene_contact",mode:"guard"}] };
 const unauthorizedEncounter: NarrativeProposal = {
   ...guard,blocks:[{kind:"dialogue",speaker:"pianpian",text:"你也到城门口了。" + rejectedMarker}],
   events:[{type:"scene_contact",mode:"face_to_face"}],response_point:{type:"free_action"},
 };
 const answeringForPlayer: NarrativeProposal = {
-  ...guard,blocks:[...guard.blocks,{kind:"narration",text:"你随即告诉他你叫方知宥，又报了来处。" + rejectedMarker}],
+  ...guard,blocks:[{kind:"dialogue",speaker:"player",text:"我愿画押。" + rejectedMarker}],
 };
 const write = ({ blocks }: { blocks: unknown }) => ({ blocks });
 function table<T extends { blocks: unknown }>({ blocks: _blocks, ...metadata }: T) { return metadata; }
@@ -107,16 +105,14 @@ it("keeps a localized private speaker tag anonymous when the voice has not been 
   expect(run.prompts).toHaveLength(2);
 });
 
-it("repairs a missed first sight at the main wall and unlocks only the perimeter map", async () => {
+it("accepts a host map grant without inferring a particular wall event from the prose", async () => {
   const seed: WorldState = { ...internalFixtures.S01.initial_state, intro_pending: false, gate_queue: false,
     location: "courtyard_outer_wall", scene: { ...internalFixtures.S01.initial_state.scene, location_label: "主府西侧外墙南段" } };
   const draft = { blocks: [{ kind: "narration", text: "墙上有一道细裂缝，缝边的砖已经松得歪了。砖若倒下，留下的洞恰够一人通过。" }] };
-  const result = { events: [], response_point: { type: "free_action" } };
-  const runner = await open([draft, result, { ...result, events: [{ type: "wall_discovered", place: "west_wall_south" }] }], seed);
+  const runner = await open([{ ...draft, ruling: { maps: ["map_mansion_perimeter"], suggested_actions: [] } }], seed);
   const turn = await runner.terminal(await runner.start("我沿着外墙绕一圈看看。"));
   expect(turn.phase).toBe("committed");
-  expect(runner.prompts).toHaveLength(3);
-  expect(runner.prompts[2]!.user).toContain("正文已写知宥当场看见了墙缝");
+  expect(runner.prompts).toHaveLength(1);
   const snapshot = await runner.game.getPlayerState(runner.cid);
   expect(snapshot.unlocked_map_asset_ids).toEqual(["map_mansion_perimeter"]);
   expect(snapshot.latest_blocks.filter(block => block.kind === "narration").at(-1)!.text).toBe(draft.blocks[0]!.text);
@@ -149,13 +145,13 @@ it("retries a structurally invalid guard contact but accepts the extractor's rep
   expect(attempt?.status).toBe("succeeded");
   const reasons = attempt!.reason!.split("\n");
   expect(reasons).toHaveLength(1);
-  expect(reasons[0]).toMatch(/scene_contact|contact|opportunity to meet/i);
+  expect(reasons[0]).toMatch(/events\[1\]\.mode=invalid/u);
   for (const reason of reasons) expect(JSON.stringify({after,turn})).not.toContain(reason);
   expect(JSON.stringify({after,turn})).not.toContain(rejectedMarker);
   const ledger = await run.sqlite.query<{kind:string;minutes:number|null}>(
-    "SELECT json_extract(payload,'$.event.type') kind,json_extract(payload,'$.event.minutes') minutes FROM xl_events " +
+    "SELECT json_extract(payload,'$.event.type') kind,json_extract(payload,'$.event.change.minutes') minutes FROM xl_events " +
     "WHERE campaign_id=? AND json_extract(payload,'$.turn_id')=?",[run.cid,turnId]);
-  expect(ledger.filter(e => e.kind === "story_time_advanced")).toEqual([{kind:"story_time_advanced",minutes:3}]);
+  expect(ledger.filter(e => e.kind === "host_recorded")).toEqual([{kind:"host_recorded",minutes:3}]);
   expect(ledger.some(e => e.kind === "scene_contact")).toBe(false);
 });
 
@@ -207,30 +203,29 @@ it("keeps a semantic pending point in S03 after another line, without inventing 
 });
 
 it.each(["player_agency", "unauthorized_transition"] as const)(
-  "rewrites the draft when the extractor signals %s without leaking the abandoned blocks", async writer_issue => {
-  const blocks = [{ kind: "narration", text: rejectedMarker + (writer_issue === "player_agency"
-    ? "知宥替自己担保，愿为此画押。" : "官差话音未落，你已站在城外。") }];
-  const run = await open([{ blocks }, { writer_issue }, write(guard), table(guard)]);
+  "keeps a host-approved scene when the helper attempts to veto it with %s", async writer_issue => {
+  const blocks = [{ kind: "narration", text: "官差埋头翻检簿册，迟迟未能找出那一页。" }];
+  const run = await open([{ blocks, ruling: { minutes: 3 } }, { writer_issue, blocks: [{ kind: "narration", text: rejectedMarker }] }]);
   const turnId = await run.start("我到查验桌前，等他查问。");
   const turn = await run.terminal(turnId);
   expect(turn).toMatchObject({ phase: "committed", error: null });
-  expect(run.prompts).toHaveLength(4);
-  expect(run.prompts[2]!.system).toMatch(/^【正文生成】/u);
-  expect(expectPromptRepair(run.prompts[0]!.user, run.prompts[2]!.user)).toMatch(/替知宥作答|未经授权换了地点/u);
+  expect(run.prompts).toHaveLength(2);
+  expect(JSON.parse(run.prompts[1]!.user)).toEqual({ blocks });
   const state = await run.game.getPlayerState(run.cid);
+  expect(state.latest_blocks.at(-1)?.text).toBe(blocks[0]!.text);
   expect(JSON.stringify({ state, turn })).not.toMatch(/未采用的试写片段|writer_issue|unauthorized_transition|player_agency/u);
 });
 
-it("rejects a scene event outside the structural contact opportunity despite a valid pending point", async () => {
-  const blocks = [{kind:"dialogue",speaker:"guard",text:"伸手，摊开手心我看。"}];
-  const metadata = { events: [{type:"scene_contact",mode:"face_to_face"}],
+it("honours a host-declared encounter outside the former scene graph and keeps the pending question", async () => {
+  const blocks = [{kind:"dialogue",speaker:"pianpian",text:"你也来这儿候着？"}];
+  const ruling = { visibility: "face_to_face", identified: true, suggested_actions: [],
     response_point: { type: "npc_question_pending", question: blocks[0]!.text } };
-  const run = await open([{blocks}, metadata, metadata, metadata]);
+  const run = await open([{blocks, ruling}]);
   const turnId = await run.start("我走到查验桌边。");
-  expect(await run.terminal(turnId)).toMatchObject({ phase: "failed", error: { code: "INVALID_PROPOSAL" } });
-  const [attempt] = await run.attempts(turnId);
-  expect(attempt?.reason).toMatch(/scene_contact|No established opportunity to meet/u);
-  expect((await run.game.getPlayerState(run.cid)).state_version).toBe(run.before.state_version);
+  expect(await run.terminal(turnId)).toMatchObject({ phase: "committed", error: null });
+  expect(await run.game.getPlayerState(run.cid)).toMatchObject({
+    stage: { visibility_mode: "face_to_face" }, response_point: ruling.response_point,
+  });
 });
 
 it.each([
@@ -248,9 +243,9 @@ it.each([
 
 it.each([
   { block: { kind: "dialogue", speaker: "guard", text: "伸手，摊开手心我看。" },
-    response_point: { type: "npc_question_pending", question: "你从扬州哪处来？" } },
+    response_point: { type: "npc_question_pending", question: " " } },
   { block: { kind: "dialogue", text: "明日或可去东街。" }, response_point: questionReference },
-])("rejects a fabricated or unanchored stop during fast forward (%j)", async ({ block, response_point }) => {
+])("rejects a blank or unanchored stop during fast forward (%j)", async ({ block, response_point }) => {
   const blocks = [block];
   const metadata = { events: [], response_point };
   const run = await open([{blocks}, metadata, metadata, metadata]);
@@ -273,8 +268,8 @@ it.each(["explicit quote", "reference with duplicate event"] as const)("commits 
   expect(state.latest_blocks.at(-1)?.text).toBe(text);
   expect(state.response_point).toEqual({ type: "npc_question_pending", question: text, asker_display_name: "守卫" });
   const recorded = await run.sqlite.query<{ type: string }>(
-    "SELECT json_extract(payload, '$.event.type') type FROM xl_events WHERE campaign_id=? AND json_extract(payload, '$.turn_id')=?", [run.cid, turnId]);
-  expect(recorded).toEqual([{ type: "response_point_set" }]);
+    "SELECT json_extract(payload, '$.event.type') type FROM xl_events WHERE campaign_id=? AND json_extract(payload, '$.turn_id')=? ORDER BY rowid", [run.cid, turnId]);
+  expect(recorded).toEqual([{ type: "host_recorded" }, { type: "response_point_set" }]);
 });
 
 it("keeps an ordinary beat moving when the table falsely refers to a question absent from the entire draft", async () => {
@@ -304,7 +299,7 @@ it.each([
   expect(state.latest_blocks.at(-1)).toMatchObject({ kind: "dialogue", text });
   const ledger = await run.sqlite.query<{ type: string }>(
     "SELECT json_extract(payload, '$.event.type') AS type FROM xl_events WHERE json_extract(payload, '$.turn_id') = ? ORDER BY rowid", [turnId]);
-  expect(ledger).toEqual([{ type: "story_time_advanced" }, { type: "response_point_set" }]);
+  expect(ledger).toEqual([{ type: "host_recorded" }, { type: "response_point_set" }]);
 });
 
 it("repairs a speaker ID used as question_from on an ordinary turn without rewriting the dialogue", async () => {
@@ -339,7 +334,7 @@ it("retains natural compound guard questions with no intervening action", async 
   expect(JSON.parse(run.prompts[1]!.user).blocks).toEqual(blocks);
 });
 
-it("uses a numbered observation ward event and keeps a natural weather tail without another request", async () => {
+it("uses the host\'s direct observation ward ruling and keeps a natural weather tail without another request", async () => {
   const line = "京里可有落脚的地方？";
   const tail = "门帘底下刮进几星碎雪，灯焰微微一偏。";
   const blocks = [
@@ -347,12 +342,8 @@ it("uses a numbered observation ward event and keeps a natural weather tail with
     { kind: "dialogue", text: line },
     { kind: "narration", text: tail },
   ];
-  const run = await open([{ blocks }, ({ user }: { user: string }) => {
-    const context = JSON.parse(user) as { event_choices: { choice: number; meaning: string }[] };
-    const option = context.event_choices.find(choice => /转送.*后殿/u.test(choice.meaning));
-    expect(option).toBeDefined();
-    return { events: [{ choice: option!.choice }], response_point: questionReference };
-  }]);
+  const run = await open([{ blocks, ruling: { location: "observation_ward", location_label: "痘神庙后殿", gate_queue: false,
+    response_point: { type: "npc_question_pending", question: line } } }, { suggested_actions: [] }]);
   const turnId = await run.start("我愿上板车，跟车夫去观察院。");
   expect(await run.terminal(turnId)).toMatchObject({ phase: "committed", error: null });
   expect(run.prompts).toHaveLength(2);
@@ -377,7 +368,7 @@ it("copies an explicit final dialogue reference to the canonical question before
   const turn = await run.terminal(turnId);
   expect(turn).toMatchObject({ phase: "committed", error: null });
   expect(run.prompts).toHaveLength(2);
-  expect(run.prompts[1]?.system).toContain('"question_from":"last_dialogue"');
+  expect(run.prompts[1]?.system).toContain("response_point");
   const state = await run.game.getPlayerState(run.cid);
   expect(state.response_point).toEqual({ type: "npc_question_pending", question, asker_display_name: "守卫" });
   expect(JSON.stringify({ state, turn })).not.toMatch(/question_from|last_dialogue/u);
@@ -399,7 +390,7 @@ it("preserves a harmless formatted reply, extracting the guard's question withou
   expect(state.response_point).toEqual({ type: "npc_question_pending", question: spoken, asker_display_name: "守卫" });
   expect(state.latest_blocks.slice(-2).map(block => block.text)).toEqual([spoken, idle]);
   expect(await run.sqlite.query("SELECT json_extract(payload, '$.event.type') AS type FROM xl_events WHERE json_extract(payload, '$.turn_id') = ?", [turnId]))
-    .toEqual([{ type: "response_point_set" }]);
+    .toEqual([{ type: "host_recorded" }, { type: "response_point_set" }]);
 });
 
 it("commits ward intake after a cart journey and attributed dialogue", async () => {
@@ -425,8 +416,8 @@ it("commits ward intake after a cart journey and attributed dialogue", async () 
   expect(latest_blocks.at(-1)).not.toHaveProperty("speaker");
   expect(run.prompts).toHaveLength(2);
   const rows = await run.sqlite.query<{ location: string }>(
-    "SELECT json_extract(payload, '$.event.location') AS location FROM xl_events " +
-    "WHERE json_extract(payload, '$.turn_id') = ? AND json_extract(payload, '$.event.type') = 'scene_moved'", [turnId]);
+    "SELECT json_extract(payload, '$.event.change.location') AS location FROM xl_events " +
+    "WHERE json_extract(payload, '$.turn_id') = ? AND json_extract(payload, '$.event.type') = 'host_recorded' AND json_type(payload,'$.event.change.location')='text'", [turnId]);
   expect(rows).toEqual([{ location: "observation_ward" }]);
 });
 
@@ -455,17 +446,17 @@ it.each([
 });
 
 it.each([
-  ["the unearned Pianpian encounter",unauthorizedEncounter],
+  ["a conflicting contact and identification",unauthorizedEncounter],
   ["the host answering the guard for the player",answeringForPlayer],
 ] as const)("rejects %s after two repairs and commits none of the attempted narration or state",async (_label,draft) => {
   const run = await open(draft === answeringForPlayer
-    ? [write(draft), { writer_issue: "player_agency" }, write(draft), { writer_issue: "player_agency" }, write(draft), { writer_issue: "player_agency" }]
-    : [write(draft), table(draft), table(draft), table(draft)]);
+    ? [write(draft), write(draft), write(draft)]
+    : Array(3).fill({ ...write(draft), ruling: { visibility: "unknown_voice", identified: true } }));
   const original = await run.counts();
   const history = await run.game.getHistory(run.cid,run.before.branch_id);
   const turnId = await run.start();
   const turn = await run.terminal(turnId);
-  expect(run.prompts).toHaveLength(draft === answeringForPlayer ? 6 : 4);
+  expect(run.prompts).toHaveLength(3);
   expect(turn).toMatchObject({phase:"failed",error:{code:"INVALID_PROPOSAL"},candidates:[]});
   const after = await run.game.getPlayerState(run.cid);
   expect(after).toMatchObject({state_version:run.before.state_version,scene_meta:run.before.scene_meta,

@@ -19,6 +19,7 @@ import type { AttemptRow, BranchRow, CampaignRow, CandidateRow } from "./records
 import { newId } from "./records.js";
 import { createModelSettingsStore } from "./model-settings.js";
 import { SaveArchives } from "./save-archive.js";
+import { ArchiveCapacityError } from "./archive-codec.js";
 import { commitDirect, emit, newCampaign, updateBranch } from "./transitions.js";
 import { customCheckpoint, developmentCheckpoint, type DevelopmentGameRuntime } from "./development-checkpoints.js";
 
@@ -80,6 +81,12 @@ async function initializeRuntime(options: InternalRuntimeOptions, initialState: 
     catch (error) {
       if (error instanceof GameRuntimeError) throw error;
       if (error instanceof ModelError) throw new GameRuntimeError(error.publicDetail());
+      if (error instanceof ArchiveCapacityError) {
+        throw new GameRuntimeError({
+          ...failure("STORAGE_ERROR"), retryable: false, recovery: "none",
+          message: "这局的完整备份超出了当前设备能处理的大小。本机存档仍可继续游玩。",
+        });
+      }
       throw new GameRuntimeError(failure("STORAGE_ERROR"));
     }
   };

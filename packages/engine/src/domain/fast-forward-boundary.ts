@@ -33,20 +33,7 @@ export function fastForwardQuestion(blocks: NarrativeProposal["blocks"], blockNu
 }
 
 export function checkFastForwardBoundary(proposal: NarrativeProposal): string | undefined {
-  const { blocks, response_point } = proposal;
-  if (response_point.type === "npc_question_pending") {
-    const question = dialogueText(response_point.question);
-    const matches = (line: string | undefined) => {
-      const normalized = line ? dialogueText(line) : undefined;
-      return normalized === question || (terminalQuestionMark.test(question) && normalized?.endsWith(question));
-    };
-    if (!matches(fastForwardQuestion(blocks))) {
-      if (blocks.slice(0, -1).some((_, index) => matches(fastForwardQuestion(blocks, index + 1)))) {
-        return "Fast forward continued past a player choice";
-      }
-      return "Narration must end at the pending question";
-    }
-  }
+  const { blocks } = proposal;
   if (blocks.some(block => (block.kind === "narration" || block.kind === "dialogue") &&
       (playerDecisionDuringWait.test(block.text) || playerReplyDuringWait.test(block.text)))) {
     return "Waiting did not authorize a decision on the player's behalf";

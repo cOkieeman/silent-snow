@@ -157,6 +157,11 @@ export function decodeModelOutput(text: string, normalizeProposalFields = true):
     }
   }
   if (record(result)) {
+    if (record(result.ruling)) {
+      if (result.ruling.decision === null) delete result.ruling.decision;
+      if (result.ruling.presentation === null) delete result.ruling.presentation;
+      else if (Object.hasOwn(result.ruling, "presentation")) result.ruling.presentation = normalizePresentation(result.ruling.presentation);
+    }
     if (normalizeProposalFields) {
       if (result.decision === null) delete result.decision;
       if (result.presentation === null) delete result.presentation;

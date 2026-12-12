@@ -3,11 +3,9 @@ import { describe, expect, it } from "vitest";
 import { StoryDateSchema } from "@xueluo/contracts/internal";
 import type { CalendarMilestone, WorldEvent, WorldState } from "@xueluo/contracts/internal";
 import {
-  addStoryDays, advanceStoryClock, assertCurrentCalendarEvent, calendarDue, calendarFor, calendarHas, compareStoryMoments,
-  defaultSceneWeather, getStoryMoment, mayMeetPianpian, nextCalendarDeadline, shelterTransferWindowOpen, storyDate, storyMoment,
+  addStoryDays, advanceStoryClock, calendarFor, calendarHas, compareStoryMoments, getStoryMoment, storyDate, storyMoment,
 } from "../../packages/engine/src/domain/calendar.js";
 import { openingState, reduceEvent, reduceEvents } from "../../packages/engine/src/domain/reducer.js";
-import { storyTimeMismatch } from "../../packages/engine/src/domain/story-clock.js";
 
 function at(month: number, day: number, hour: number, state: WorldState = openingState()): WorldState {
   const target = storyMoment(month, day, hour);
@@ -22,49 +20,42 @@ function onset(month = 3, day = 6): WorldState {
 }
 
 describe("R25 actual story dates and transitions", () => {
-  it.each([13, 14])("places Old Lin's greeting at the actual rite on February %i", day => {
+  it.each([13, 14])("replays Old Lin's greeting at the recorded rite on February %i", day => {
     const state = at(2, day, 10);
-    const meeting = { type: "calendar_milestone", milestone: "laolintou_met_pianpian" } as const;
-    expect(() => assertCurrentCalendarEvent(state, meeting)).toThrow();
-    const during = reduceEvent(state, happened("huode_rite", storyMoment(2, day, 9)));
-    expect(calendarDue(during).some(e => e.milestone === meeting.milestone)).toBe(true);
-    expect(() => assertCurrentCalendarEvent(during, meeting)).not.toThrow();
-    const met = reduceEvent(during, meeting);
+    const rite = happened("huode_rite", storyMoment(2, day, 9));
+    const meeting = happened("laolintou_met_pianpian", storyMoment(2, day, 10));
+    expect(() => reduceEvent(state, meeting)).toThrow();
+    const met = reduceEvents(state, [rite, meeting]);
     expect(calendarFor(met).milestones.laolintou_met_pianpian).toEqual(storyMoment(2, day, 10));
     expect(met.knowledge).toEqual(state.knowledge);
     expect(met.facts).toEqual(state.facts);
-    const tomorrow = at(2, day + 1, 10, during);
-    expect(() => assertCurrentCalendarEvent(tomorrow, meeting)).toThrow();
-    expect(() => assertCurrentCalendarEvent(tomorrow, { ...meeting, occurred_at: getStoryMoment(during) })).not.toThrow();
+    const delayed = reduceEvents(at(2, day + 1, 10), [rite, meeting]);
+    expect(calendarFor(delayed).milestones).toEqual(calendarFor(met).milestones);
   });
+
   it.each([
-    [1349, "ahead"], [1350, undefined], [1380, undefined], [1381, "overshot"],
-  ] as const)("checks 将近子时 against the 23:00 boundary at minute %i", (minute_of_day, mismatch) => {
-    const from = storyMoment(2, 10, 22);
-    expect(storyTimeMismatch([{ kind: "narration", text: "将近子时，巷口静了。" }],
-      from, { date: from.date, minute_of_day })).toBe(mismatch);
+    [2, 10, 22, 60, 2, 10, 23, "深夜"],
+    [2, 10, 23.5, 30, 2, 11, 0, "凌晨"],
+    [2, 30, 23.5, 90, 3, 1, 1, "凌晨"],
+    [3, 29, 23.5, 390, 4, 1, 6, "清晨"],
+    [3, 29, 23.5, 750, 4, 1, 12, "正午"],
+  ] as const)("advances the host clock from %i/%i at %s by %i minutes", (m, d, h, minutes, month, day, hour, period) => {
+    const start = at(m, d, h);
+    const next = reduceEvent(start, { type: "host_recorded", change: { minutes } });
+    expect(getStoryMoment(next)).toEqual(storyMoment(month, day, hour));
+    expect(next.scene.time_of_day).toBe(period);
+    expect(next.elapsed_minutes - start.elapsed_minutes).toBe(minutes);
+    expect(calendarFor(next).milestones).toEqual({});
+    expect(getStoryMoment(start)).toEqual(storyMoment(m, d, h));
   });
 
-  it("places the approaching 丑 hour after midnight and checks the recorded advance", () => {
-    const from = storyMoment(2, 30, 23.5);
-    const blocks = [{ kind: "narration", text: "约莫丑时将到，更夫经过巷口。" }];
-    expect(storyTimeMismatch(blocks, from, from)).toBe("ahead");
-    expect(storyTimeMismatch(blocks, from, storyMoment(3, 1, 0.5))).toBeUndefined();
-    expect(storyTimeMismatch(blocks, from, storyMoment(3, 1, 1.5))).toBe("overshot");
-    expect(storyTimeMismatch([{ kind: "narration", text: "次日将近丑时，巷口静了。" }],
-      from, storyMoment(3, 1, 0.5))).toBeUndefined();
-  });
-
-  it("rejects an earlier same-evening hour or an explicitly dated morning", () => {
-    const from = storyMoment(2, 10, 23.5);
-    const dusk = [{ kind: "narration", text: "将近戌时，巷口静了。" }];
-    expect(storyTimeMismatch(dusk, from, from)).toBe("backward");
-    expect(storyTimeMismatch(dusk, from, storyMoment(2, 11, 0))).toBe("backward");
-    expect(storyTimeMismatch(dusk, from, storyMoment(2, 11, 18.75))).toBeUndefined();
-    expect(storyTimeMismatch([{ kind: "narration", text: "二月初十清晨，巷口静了。" }],
-      from, storyMoment(2, 11, 7))).toBe("backward");
-    expect(storyTimeMismatch([{ kind: "narration", text: "二月初十，将近戌时，巷口静了。" }],
-      from, storyMoment(2, 11, 18.75))).toBe("backward");
+  it("keeps the current clock on a zero-minute host change and rejects negative elapsed time and year overflow", () => {
+    const last = at(12, 30, 23);
+    const still = reduceEvent(last, { type: "host_recorded", change: { minutes: 0 } });
+    expect(getStoryMoment(still)).toEqual(getStoryMoment(last));
+    expect(() => advanceStoryClock(last, -1)).toThrow("Invalid story duration");
+    expect(() => reduceEvent(last, { type: "host_recorded", change: { minutes: 60 } })).toThrow(RangeError);
+    expect(getStoryMoment(last)).toEqual(storyMoment(12, 30, 23));
   });
 
   it("uses the 1649 Qing lunar month lengths, including the short third month", () => {
@@ -87,26 +78,21 @@ describe("R25 actual story dates and transitions", () => {
     expect(getStoryMoment(reduceEvent(next, { type: "story_time_advanced", minutes: 60 }))).toEqual(storyMoment(2, 11, 3));
   });
 
-  it("keeps default dates as candidates and preserves clear snow and encounter windows", () => {
-    const pending = nextCalendarDeadline(openingState());
-    expect(pending?.milestone).toBe("player_first_sleep");
-    const beforeD0 = at(3, 6, 17);
-    expect(calendarHas(beforeD0, "doduo_onset")).toBe(false);
-    expect(calendarDue(beforeD0).some(({ milestone }) => milestone === "report_sent")).toBe(false);
-    expect(defaultSceneWeather(at(2, 13, 19))).toBe("snowing");
-    expect(defaultSceneWeather(at(2, 14, 12))).toBe("snowing");
-    expect(defaultSceneWeather(at(2, 15, 6))).toBe("snow_on_ground");
-    const temple = { ...at(2, 11, 10), location: "pox_temple" as const };
-    expect(mayMeetPianpian(temple)).toBe(true);
-    expect(mayMeetPianpian(at(2, 13, 10, temple))).toBe(false);
-    expect(mayMeetPianpian(at(2, 11, 10))).toBe(false);
+  it("records host encounters and milestones only on request, without imposing default encounter windows", () => {
+    const temple = { ...at(2, 13, 10), location: "pox_temple" as const };
+    const met = reduceEvent(temple, { type: "host_recorded", change: { visibility: "face_to_face", identified: true } });
+    expect(met).toMatchObject({ location: "pox_temple", visibility: "face_to_face", identity_known: true });
+    const next = reduceEvent(met, { type: "host_recorded", change: { minutes: 5 * 1440 } });
+    expect(getStoryMoment(next)).toEqual(storyMoment(2, 18, 10));
+    expect(calendarFor(next).milestones).toEqual({});
+    expect(next.visibility).toBe("face_to_face");
+    expect(next.facts).toEqual(temple.facts);
   });
 
   it("recalculates the chain from the actual onset and separates sending, receiving, and execution", () => {
     const start = onset(3, 27);
     expect(calendarFor(start).milestones.doduo_onset).toEqual(storyMoment(3, 27, 8));
     const dayOne = at(3, 28, 18, start);
-    expect(calendarDue(dayOne).some(({ milestone }) => milestone === "report_sent")).toBe(true);
     expect(calendarHas(dayOne, "report_sent")).toBe(false);
     expect(() => reduceEvent(dayOne, happened("report_received"))).toThrow();
     const sent = reduceEvent(dayOne, happened("report_sent"));
@@ -121,30 +107,30 @@ describe("R25 actual story dates and transitions", () => {
     expect(calendarHas(received, "courtyard_notified")).toBe(false);
     expect(() => reduceEvent(received, happened("courtyard_rules_enforced"))).toThrow();
     const eighth = at(4, 6, 9, received);
-    expect(calendarDue(eighth).some(({ milestone }) => milestone === "chunxing_questioned")).toBe(false);
     expect(() => reduceEvent(eighth, happened("chunxing_questioned"))).toThrow();
     expect(calendarHas(eighth, "courtyard_rules_enforced")).toBe(false);
     expect(() => reduceEvent(eighth, happened("chunxing_statement"))).toThrow();
   });
 
-  it.each([15, 16, 20, 25, 26])("checks current D0 on lunar February %i without losing replayed dates", day => {
+  it.each([15, 16, 20, 25, 26])("retains actual D0 on lunar February %i in both legacy and host records", day => {
     const state = at(2, day, 23);
     const actual = { type: "calendar_milestone", milestone: "doduo_onset", basis: "independent_onset" } as const;
-    if (day >= 16 && day <= 25) expect(() => assertCurrentCalendarEvent(state, actual)).not.toThrow();
-    else expect(() => assertCurrentCalendarEvent(state, actual)).toThrow("New D0");
-    expect(calendarFor(reduceEvent(state, actual)).milestones.doduo_onset).toEqual(storyMoment(2, day, 23));
+    const replayed = reduceEvent(state, actual);
+    const host = reduceEvent(state, { type: "host_recorded", change: { milestones: ["doduo_onset"] } });
+    expect(calendarFor(replayed).milestones.doduo_onset).toEqual(storyMoment(2, day, 23));
+    expect(calendarFor(host).milestones).toEqual(calendarFor(replayed).milestones);
+    expect(host.knowledge).toEqual(state.knowledge);
+    expect(host.facts).toEqual(state.facts);
   });
 
-  it("offers February 25 as the D0 default and keeps the actual D0 and D+7 endpoints for recovered entry", () => {
+  it("preserves old recovered entries at the recorded D0 and D+7 endpoints", () => {
     const midway = at(2, 24, 20);
     const prepared = { ...midway, calendar: { ...calendarFor(midway), milestones: {
       pianpian_original_action_completed: storyMoment(2, 15, 21),
     } } };
-    expect(calendarDue(prepared).some(({ milestone }) => milestone === "doduo_onset")).toBe(false);
-    expect(nextCalendarDeadline(prepared)).toEqual({ milestone: "doduo_onset", due: storyMoment(2, 25, 8) });
     const day25 = at(2, 25, 23, prepared);
+    expect(calendarHas(day25, "doduo_onset")).toBe(false);
     const onsetEvent = { type: "calendar_milestone", milestone: "doduo_onset" } as const;
-    assertCurrentCalendarEvent(day25, onsetEvent);
     const confirmed = reduceEvent(day25, onsetEvent);
     const enter = { type: "scene_moved", method: "recovered_entry", location: "city_street" } as const;
     expect(calendarFor(reduceEvent(confirmed, enter)).first_entry?.occurred_at).toEqual(storyMoment(2, 25, 23));
@@ -153,41 +139,36 @@ describe("R25 actual story dates and transitions", () => {
     expect(() => reduceEvent(at(3, 3, 7, day7), enter)).toThrow("outside D0 to D+7");
   });
 
-  it("offers inspection only with the player actually in the ward and allows an actual return", () => {
+  it("records a host's inspection without inventing a finding or forcing a departure upon return", () => {
     const away = { ...at(2, 11, 6), location: "city_street" as const };
-    const inspection = { type: "calendar_milestone", milestone: "observation_inspected" } as const;
-    expect(calendarDue(away).some(({ milestone }) => milestone === inspection.milestone)).toBe(false);
-    expect(() => assertCurrentCalendarEvent(away, inspection)).toThrow("player to be present");
-    const returned = reduceEvent(away, { type: "scene_moved", method: "travel", location: "observation_ward" });
-    expect(calendarDue(returned)).toContainEqual({ milestone: inspection.milestone, due: storyMoment(2, 11, 6) });
-    expect(() => assertCurrentCalendarEvent(returned, inspection)).not.toThrow();
+    const returned = reduceEvent(away, { type: "host_recorded", change: { location: "observation_ward" } });
+    expect(calendarHas(returned, "observation_inspected")).toBe(false);
+    const inspected = reduceEvent(returned, {
+      type: "host_recorded", change: { milestones: ["observation_inspected"], inspection_result: "fever_only" },
+    });
+    expect(calendarFor(inspected).milestones.observation_inspected).toEqual(storyMoment(2, 11, 6));
+    const following = reduceEvent(inspected, {
+      type: "host_recorded", change: { minutes: 1440, milestones: ["observation_inspected"], inspection_result: "rash" },
+    });
+    expect(calendarFor(following).inspection_result).toBe("rash");
+    expect(calendarFor(following).milestones.observation_inspected).toEqual(storyMoment(2, 12, 6));
+    expect(following.location).toBe("observation_ward");
+    expect(calendarFor(inspected).inspection_result).toBe("fever_only");
   });
 
-  it("keeps day-eleven fever-only morning, records day-twelve actual finding, and closes the disposition on departure", () => {
+  it("replays old ward findings exactly and clears the disposition on departure", () => {
     const check = { type: "calendar_milestone", milestone: "observation_inspected", inspection_result: "fever_only" } as const;
     const fever = { ...at(2, 11, 7), location: "pox_temple_laundry" as const };
-    let state: WorldState = fever;
-    expect(calendarDue(state)).toContainEqual({ milestone: check.milestone, due: storyMoment(2, 11, 6) });
-    expect(() => assertCurrentCalendarEvent(state, { ...check, inspection_result: "rash" })).toThrow("without a rash");
-    assertCurrentCalendarEvent(state, check);
-    state = reduceEvent(state, check);
+    const state = reduceEvent(fever, check);
     expect(calendarFor(state).inspection_result).toBe("fever_only");
     expect(() => reduceEvent(state, check)).toThrow();
-    expect(shelterTransferWindowOpen(state)).toBe(false);
-    expect(calendarDue(state).some(({ milestone }) => milestone === check.milestone)).toBe(false);
-    const night = at(2, 11, 21, state);
-    expect(() => assertCurrentCalendarEvent(night, check)).toThrow("morning");
-    expect(nextCalendarDeadline(night)).toEqual({ milestone: check.milestone, due: storyMoment(2, 12, 6) });
-    const next = at(2, 12, 7, night);
-    expect(shelterTransferWindowOpen(next)).toBe(false);
-    expect(() => assertCurrentCalendarEvent(next, { type: "calendar_milestone", milestone: "observation_inspected" })).toThrow("actual");
-    assertCurrentCalendarEvent(next, { ...check, inspection_result: "rash" });
+    const next = at(2, 12, 7, state);
     const found = reduceEvent(next, { ...check, inspection_result: "rash" });
-    expect(shelterTransferWindowOpen(found)).toBe(true);
+    expect(calendarFor(found).inspection_result).toBe("rash");
     const left = reduceEvent(found, { type: "scene_moved", location: "city_street", method: "travel" });
     const returned = reduceEvent(left, { type: "scene_moved", location: "observation_ward", method: "travel" });
-    expect(shelterTransferWindowOpen(returned)).toBe(false);
-    expect(calendarDue(returned).some(({ milestone }) => milestone === check.milestone)).toBe(false);
+    expect(calendarFor(returned).inspection_result).toBeNull();
+    expect(calendarFor(returned).milestones.observation_inspected).toEqual(storyMoment(2, 12, 7));
   });
 
   it("replays an old inspection verbatim and fills its missing finding just once without changing its time", () => {
@@ -196,16 +177,12 @@ describe("R25 actual story dates and transitions", () => {
     const legacy = reduceEvent(ward, oldEvent);
     expect(Object.hasOwn(calendarFor(legacy), "inspection_result")).toBe(false);
     const afternoon = at(2, 13, 15, legacy);
-    expect(calendarDue(afternoon)).toContainEqual({ milestone: oldEvent.milestone, due: storyMoment(2, 13, 7) });
-    expect(shelterTransferWindowOpen(afternoon)).toBe(false);
     const finding = { ...oldEvent, inspection_result: "rash" } as const;
-    assertCurrentCalendarEvent(afternoon, finding);
     const confirmed = reduceEvent(afternoon, finding);
+    expect(calendarFor(confirmed).inspection_result).toBe("rash");
     expect(calendarFor(confirmed).milestones.observation_inspected).toEqual(storyMoment(2, 13, 7));
-    expect(shelterTransferWindowOpen(confirmed)).toBe(true);
     expect(() => reduceEvent(confirmed, { ...finding, inspection_result: "recovered" })).toThrow();
     expect(() => reduceEvent(afternoon, { ...finding, occurred_at: storyMoment(2, 13, 8) })).toThrow();
-    expect(shelterTransferWindowOpen(at(2, 14, 7, confirmed))).toBe(false);
     const replayed = reduceEvent(at(2, 14, 7, confirmed), oldEvent);
     expect(Object.hasOwn(calendarFor(replayed), "inspection_result")).toBe(false);
   });
@@ -215,9 +192,7 @@ describe("R25 actual story dates and transitions", () => {
     const sent = reduceEvent(at(3, 11, 18, started), happened("report_sent"));
     const early = at(3, 12, 12, sent);
     expect(() => reduceEvent(early, happened("report_received"))).toThrow();
-    expect(calendarDue(early).some(({ milestone }) => milestone === "report_received")).toBe(false);
     const delivered = at(3, 14, 11, early);
-    expect(calendarDue(delivered).some(({ milestone }) => milestone === "report_received")).toBe(true);
     expect(calendarHas(reduceEvent(delivered, happened("report_received")), "report_received")).toBe(true);
   });
 
@@ -250,7 +225,6 @@ describe("R25 actual story dates and transitions", () => {
     const dayEleven = reduceEvent(at(2, 11, 9), happened("pianpian_old_clothes_obtained"));
     const paused = reduceEvent(at(2, 13, 16, dayEleven), happened("pianpian_plan_paused"));
     const dusk = at(2, 13, 18, paused);
-    expect(calendarDue(dusk).some(({ milestone }) => milestone === "pianpian_cost_taken")).toBe(false);
     expect(() => reduceEvent(dusk, happened("pianpian_cost_taken"))).toThrow();
 
     const action = reduceEvent(at(2, 13, 18, dayEleven), happened("pianpian_cost_taken"));

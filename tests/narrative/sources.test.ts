@@ -3,12 +3,12 @@ import { readFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { describe, it, expect, vi } from "vitest";
 import { internalFixtures } from "../../packages/contracts/src/fixtures/internal.js";
-import { WorldEventSchema, type StoryContext } from "@xueluo/contracts/internal";
+import type { StoryContext } from "@xueluo/contracts/internal";
 import { buildStoryContext, createFixedNarrator, validateProposal } from "../../packages/engine/src/narrative/index.js";
 import { canonicalSource } from "../../packages/engine/src/narrative/proposal-validator.js";
-import { buildTurnPreset } from "../../packages/engine/src/narrative/turn-preset.js";
 import { charactersPath, createStoryIndex, legacyStoryReleases, manualPath, originalPath, ruleSources, sourceInventory, storyVersion, supplementRulesPath, worldbookPath } from "../../packages/engine/src/retrieval/index.js";
 import { calendarFor, storyMoment } from "../../packages/engine/src/domain/calendar.js";
+import { reduceEvent } from "../../packages/engine/src/domain/reducer.js";
 import { developmentCheckpoint } from "../../packages/engine/src/runtime/development-checkpoints.js";
 
 const root = resolve(`哀鸿·雪落无声_${storyVersion}`);
@@ -296,7 +296,7 @@ describe("v25.1 author materials", () => {
     expect(prompt.writer.user).toContain("你还记得那天吗？");
     expect(prompt.trace.sources.some(s => s.ref === charactersPath && !s.truncated)).toBe(true);
   });
-  it("only matches selected sections for OOC and skips CG candidates when continuing across a wall", async () => {
+  it("only matches selected sections for OOC and lets the host resolve changes of visibility during a turn", async () => {
     const index = createStoryIndex({ readText });
     const lookup = vi.spyOn(index, "section");
     const gate = context("S01");
@@ -311,7 +311,7 @@ describe("v25.1 author materials", () => {
     talk.state = { ...talk.state, location: "courtyard_outer_wall", visibility: "behind_wall" };
     talk.command = { ...talk.command, command_type: "continue_narration", payload: {} };
     const hidden = await buildStoryContext(index, talk);
-    expect(hidden.extractor.context.illustration_options.some(option => option.kind === "cg06")).toBe(false);
+    expect(hidden.extractor.context.illustration_options).toEqual(visible.extractor.context.illustration_options);
     expect(hidden.writer.system === visible.writer.system).toBe(true);
     expect(lookup).not.toHaveBeenCalled();
   });
@@ -337,68 +337,49 @@ describe("v25.1 author materials", () => {
     expect(track).toHaveBeenCalledWith(charactersPath);
   });
 
-  it("retains the gate source while answering and provides exact transfer events on authorized movement", async () => {
+  it("keeps the same open host contract for a reply, a transfer and a freely chosen destination", async () => {
     const ctx = context("S01");
     ctx.state = { ...ctx.state, response_point: { type: "npc_question_pending", question: "路上发热没有？" } };
-    ctx.command = { ...ctx.command, command_type: "player_action", payload: { text: "方，方知宥。秀才。路上冻的。" } };
     const index = createStoryIndex({ readText });
-    const reply = await buildStoryContext(index, ctx);
-    expect(reply.writer.system.includes("第四段 临到城门")).toBe(true);
-    expect(reply.extractor.context.turn_preset).toMatchObject({ scene_contacts: [] });
-    expect(reply.extractor.context.turn_preset).not.toHaveProperty("eavesdropping_decision");
-
-    ctx.command = { ...ctx.command, payload: { text: "我同意转送，跟车夫去观察院。" } };
-    const transfer = await buildStoryContext(index, ctx);
-    expect(transfer.writer.system === reply.writer.system).toBe(true);
-    const options = transfer.extractor.context.turn_preset.scene_moves;
-    expect(options).toContainEqual({ type: "scene_moved", location: "observation_ward", method: "observation_transfer" });
-    expect(options).not.toContainEqual({ type: "scene_moved", location: "courtyard", method: "courtyard_authorized" });
-    for (const event of options) expect(WorldEventSchema.safeParse(event).success).toBe(true);
+    let system: string | undefined;
+    for (const text of ["方，方知宥。秀才。路上冻的。", "我同意转送，跟车夫去观察院。", "我回到旧日同窗的宅子。"]) {
+      const { writer, extractor } = await buildStoryContext(index, { ...ctx,
+        command: { ...ctx.command, command_type: "player_action", payload: { text } },
+      });
+      system ??= writer.system;
+      expect(writer.system === system).toBe(true);
+      expect(writer.system).toContain("第四段 临到城门");
+      expect(writer.system).toContain("location_label");
+      expect(writer.user).toContain(text);
+      expect(writer.user).toContain("路上发热没有？");
+      expect(JSON.stringify(extractor)).not.toMatch(/turn_preset|event_choices|scene_moves|calendar_focus/u);
+    }
   });
 
-  it("uses compact gate instructions and sends late rules only where the current scene can use them", async () => {
+  it("supplies clock limits without deciding whether an action needs a check", async () => {
     const index = createStoryIndex({ readText });
     const gate = context("S01");
     gate.command = { ...gate.command, command_type: "player_action", payload: { text: "我走到官差面前。" } };
     const opening = await buildStoryContext(index, gate);
-    expect(opening.extractor.system).toContain("scene_moved");
-    expect(opening.extractor.system).toContain("action_time_limit_minutes");
-    expect(opening.extractor.context.action_time_limit_minutes).toBe(1440);
-    const openingContext = opening.extractor.context;
-    expect(openingContext.calendar).toMatchObject({ clock: expect.any(Object), scene_locations: { yongding_gate: "永定门外" } });
-    expect(openingContext.calendar).not.toHaveProperty("milestone_ids");
-    expect(openingContext).not.toHaveProperty("ending");
-    for (const lateRule of ["gate_eavesdropping", "inquiry_verified", "sachet_transfer", "pianpian_departed"]) {
-      expect(opening.extractor.system).not.toContain(lateRule);
-    }
-    expect(opening.writer.user).not.toMatch(/events|scene_moved|calendar_milestone|turn_preset|evidence_from_block/u);
-
+    expect(opening.extractor.context.action_time_limit_minutes).toBe(10_080);
+    expect(opening.extractor.context.calendar).toEqual({ clock: expect.any(Object) });
+    expect(opening.extractor.context).not.toHaveProperty("ending");
+    expect(opening.writer.system).toContain("gate_eavesdropping");
     gate.command = { ...gate.command, payload: { text: "我侧耳细听前面两人说话。" } };
-    expect((await buildStoryContext(index, gate)).extractor.system).toContain("gate_eavesdropping");
-
-    const court = context("S02");
-    court.command = { ...court.command, command_type: "player_action", payload: { text: "我去院门边问问她。" } };
-    court.state = { ...court.state, calendar: { ...calendarFor(court.state), clock: storyMoment(3, 13, 14),
-      milestones: { doduo_onset: storyMoment(3, 6, 8) } } };
-    const later = await buildStoryContext(index, court);
-    expect(later.extractor.context).toHaveProperty("ending");
-    for (const relevant of ["scene_contact", "inquiry_verified", "sachet_transfer", "pianpian_departed"]) {
-      expect(later.extractor.system).toContain(relevant);
-    }
+    const next = await buildStoryContext(index, gate);
+    expect(next.writer.system === opening.writer.system).toBe(true);
+    expect(next.extractor.system).toBe(opening.extractor.system);
+    expect(next.extractor.context).not.toHaveProperty("eavesdropping_decision");
   });
 
-  it("omits offstage appearance, movement and tutorial options when the command or state cannot support them", () => {
+  it("leaves same-turn contact up to the host and keeps voice identity in the current state", async () => {
     const ctx = context("S03");
     ctx.command = { ...ctx.command, command_type: "continue_narration", payload: {} };
-    expect(buildTurnPreset(ctx)).toMatchObject({ scene_moves: [] });
-    expect(buildTurnPreset(ctx)).not.toHaveProperty("eavesdropping_decision");
-    expect(buildTurnPreset(ctx).scene_contacts).not.toContainEqual({ type: "scene_contact", mode: "face_to_face" });
-
-    const gate = context("S01");
-    gate.command = { ...gate.command, command_type: "player_action", payload: { text: "我侧耳细听前面两人说话。" } };
-    expect(buildTurnPreset(gate)).toHaveProperty("eavesdropping_decision", {
-      kind: "gate_eavesdropping", difficulty_dc: 10, specialty_key: "cunning",
-    });
+    const result = await buildStoryContext(createStoryIndex({ readText }), ctx);
+    expect(result.extractor.context.visibility).toBe(ctx.state.visibility);
+    expect(result.extractor.context.identity_known).toBe(ctx.state.identity_known);
+    expect(result.extractor.context).not.toHaveProperty("scene_contacts");
+    expect(result.writer.system).toContain("unknown_voice");
   });
 
   it("keeps the full prefix across actual D0 and orders while supplying only current calendar facts", async () => {
@@ -408,23 +389,23 @@ describe("v25.1 author materials", () => {
     const at = storyMoment(3,12,14);
     ctx.state = { ...ctx.state,calendar:{ ...calendar,clock:at,milestones:{ doduo_onset:storyMoment(3,8,9) } } };
     const first = await buildStoryContext(index,ctx);
-    const actual = first.extractor.context.calendar;
-    expect(actual).toHaveProperty("established", { doduo_onset: storyMoment(3,8,9) });
-    expect(actual.scene_locations).toHaveProperty("courtyard","偏院门边");
+    const actual = JSON.parse(first.writer.user).主持记录.历次记载;
+    expect(actual).toHaveProperty("milestones", { doduo_onset: storyMoment(3,8,9) });
+    expect(first.extractor.context.calendar).toEqual({ clock: at });
     ctx.state = { ...ctx.state,calendar:{...ctx.state.calendar!,milestones:{
       ...ctx.state.calendar!.milestones,return_order_received:at,
     }} };
     const ordinary = await buildStoryContext(index,ctx);
-    expect(ordinary.extractor.context.calendar).toHaveProperty("milestone_ids", expect.arrayContaining([
-      "pianpian_plan_paused", "pianpian_plan_resumed", "laolintou_received_funds", "inquiry_order_received",
-    ]));
+    expect(JSON.parse(ordinary.writer.user).主持记录.历次记载.milestones).toMatchObject({ return_order_received: at });
+    expect(ordinary.extractor.context.calendar).not.toHaveProperty("milestone_ids");
     ctx.state = { ...ctx.state, calendar:{ ...ctx.state.calendar!,
       inquiry: { basis: { kind: "original" }, verified_at: at },
       milestones:{ ...ctx.state.calendar!.milestones, inquiry_order_received: at },
     } };
     const ordered = await buildStoryContext(index,ctx);
     expect(ordered.writer.system === first.writer.system && ordinary.writer.system === first.writer.system).toBe(true);
-    expect(ordered.extractor.context.calendar).toMatchObject({ established: { inquiry_order_received: at } });
+    expect(JSON.parse(ordered.writer.user).主持记录.历次记载.milestones).toMatchObject({ inquiry_order_received: at });
+    expect(JSON.stringify(ordered.extractor)).not.toContain("inquiry_order_received");
   });
   it("uses this branch's threshold, visits, wall and message state only in the GM prompt", async () => {
     const index = createStoryIndex({ readText });
@@ -437,20 +418,14 @@ describe("v25.1 author materials", () => {
       mansion: { doorway_side: "inside", day_visits: [{ at, scene: "dance" }], gate_reports: [{ at, participant: "zhiyou", word: "求见", address: "东巷" }],
         messages: [{ at, report_index: 0, outcome: "entrusted", word: "本分支尚未送到的口信" }] } };
     let result = await buildStoryContext(index, ctx);
-    const record = JSON.parse(result.writer.user).主持用王府记录;
-    expect(record.当前兽视).toContain("海成呈黑熊");
-    expect(record.裂缝).toEqual(ctx.state.calendar!.wall);
-    expect(record.来访与传话).toEqual(ctx.state.mansion);
-    for (const key of ["mansion_side", "wall_opened", "mansion_private_talk", "mansion_chase_step", "mansion_message"]) {
-      expect(result.extractor.system).toContain(key);
-    }
-    expect(result.extractor.system).toContain("question 和 question_from 二选一");
-    expect(result.extractor.system).toContain("已托付的同一句 word");
-    expect(result.extractor.system).toContain("calendar.mansion.messages");
-    expect(record.现场结果).toContain("未收到不能提前听见原话");
+    const record = JSON.parse(result.writer.user).主持记录;
+    expect(record.历次记载.wall).toEqual(ctx.state.calendar!.wall);
+    expect(record.王府).toEqual(ctx.state.mansion);
+    expect(record.王府.doorway_side).toBe("inside");
+    expect(JSON.stringify(result.extractor)).not.toMatch(/本分支尚未送到的口信|west_wall_south|palace-chase|王府图\/主持用/u);
     ctx.state.mansion!.doorway_side = "outside";
     result = await buildStoryContext(index, ctx);
-    expect(JSON.parse(result.writer.user).主持用王府记录.当前兽视).toContain("人形如常");
+    expect(JSON.parse(result.writer.user).主持记录.王府.doorway_side).toBe("outside");
     ctx.command = { ...ctx.command, command_type: "ooc_question", payload: { text: "此刻我看得见什么？" } };
     result = await buildStoryContext(index, ctx);
     expect(result.writer.user + result.writer.system + JSON.stringify(result.extractor)).not.toMatch(/本分支尚未送到的口信|west_wall_south|palace-chase|王府图\/主持用/u);
@@ -488,7 +463,13 @@ describe("v25.1 author materials", () => {
       await assertScope(state, id);
     }
     const court = developmentCheckpoint("W07_COURTYARD_DAILY").state;
+    const chosen = reduceEvent(court, { type: "host_recorded", change: { supplement_stage: "W06_DAY15_BANQUET" } });
+    expect(chosen.scene).toEqual(court.scene);
+    await assertScope(chosen, "W06_DAY15_BANQUET");
+    await assertScope(reduceEvent(chosen, { type: "host_recorded", change: {} }), "W07_COURTYARD_DAILY");
     const calendar = calendarFor(court);
+    await assertScope({ ...court, location: "qianhai_banquet", scene: { ...court.scene, location_label: "前海席间" },
+      calendar: { ...calendar, clock: storyMoment(2, 16, 0.1) } }, "W06_DAY15_BANQUET");
     await assertScope({ ...court, calendar: { ...calendar, clock: storyMoment(3, 19, 14) } }, "W07_COURTYARD_DAILY");
     const onset = storyMoment(2, 16, 8);
     await assertScope({ ...court, calendar: { ...calendar, clock: storyMoment(2, 23, 14),
@@ -539,8 +520,8 @@ describe("v25.1 author materials", () => {
     const { writer, extractor } = await buildStoryContext(createStoryIndex({ readText }), ctx);
     expect(JSON.parse(writer.user).当前场景.地点).toBe(label);
     expect(extractor.context.location).toBe(anchor);
-    expect(extractor.context.turn_preset.calendar_events?.some(event => event.milestone === "observation_inspected") ?? false)
-      .toBe(anchor === "observation_ward");
+    expect(JSON.parse(writer.user).当前场景.地点锚点).toBe(anchor);
+    expect(extractor.context).not.toHaveProperty("turn_preset");
     expect(ctx.state.scene.location_label).toBe(savedLabel);
     expect(ctx.state.location).toBe("pox_temple");
   });

@@ -30,8 +30,10 @@ function offlineModel(...proposals: NarrativeProposal[]) {
     if (!pending) throw new Error("Unexpected offline request");
     const { blocks, ...extracted } = pending;
     const extracting = system.startsWith("【协议提取】");
-    if (extracting || blocks[0]?.kind === "ooc_answer") proposals.shift();
-    const content = JSON.stringify(extracting ? extracted : { blocks });
+    if (extracting || pending.ruling || blocks[0]?.kind === "ooc_answer") proposals.shift();
+    const content = JSON.stringify(pending.ruling ? { blocks, ruling: {
+      ...pending.ruling, response_point: pending.response_point, presentation: pending.presentation, suggested_actions: [],
+    } } : extracting ? extracted : { blocks });
     return { status: 200, headers: {}, text: JSON.stringify({ choices: [{ finish_reason: "stop", message: { content } }] }) };
   });
   return { request };
@@ -85,7 +87,9 @@ it.each(checkpoints)("creates and plays %s offline", async (id, month, day, minu
   const trace = await runtime.getLastTurnTrace(snapshot.campaign_id);
   expect(trace).toMatchObject({ turn_id: turn.turn_id, status: "completed", context_mode: "full_document" });
   if (id === "W03_POX_TEMPLE_DAY12_TALK") {
-    expect(JSON.parse(trace!.raw_user!).前情纪要).toContain(snapshot.scene_meta.lunar_date + "看院人已晨检，当时仍发热，未见红疹。");
+    expect(JSON.parse(trace!.raw_user!).主持记录.历次记载).toMatchObject({
+      milestones: { observation_inspected: storyMoment(2, 12, 7) }, inspection_result: "fever_only",
+    });
   }
   for (const [kind, path] of [["manual", manualPath], ["characters", charactersPath]] as const) {
     const segment = trace?.segments?.find(item => item.kind === kind);
@@ -142,9 +146,9 @@ it("starts before the ferry die and lets the ending checkpoint actually begin re
   const oldStory = "我那时没有说，是怕你再把我推开。";
   const { runtime, repo } = await boot([
     { ...quiet, blocks: [{ kind: "narration", text: boarding }],
-      events: [{ type: "pianpian_departed", via: "boat", together: true, evidence: boarding }] },
+      ruling: { location_label: "离岸的船上", visibility: "face_to_face", identified: true, notes: ["船已离岸，尚未安顿"] } },
     { ...quiet, blocks: [{ kind: "dialogue", speaker: "pianpian", text: oldStory }],
-      events: [{ type: "reconciliation_spoken", settled: false, note: oldStory }] },
+      ruling: { notes: ["旧话还没有说完"] } },
   ]);
   const ferry = await runtime.createCheckpointCampaign("W10_DEPARTURE_FERRY_FATE");
   expect(ferry.pending_fate).toBeUndefined();
@@ -153,13 +157,15 @@ it("starts before the ferry die and lets the ending checkpoint actually begin re
   const departure = await runtime.getPlayerState(ferry.campaign_id);
   expect(departure.pending_fate).toBeUndefined();
   expect(departure.allowed_commands).toContain("player_action");
-  expect(endingFor(await savedState(repo, ferry.campaign_id, ferry.branch_id)).departure_care_window).toBe("open");
+  expect((await savedState(repo, ferry.campaign_id, ferry.branch_id)).host?.notes).toEqual(["船已离岸，尚未安顿"]);
+  expect(JSON.stringify(departure)).not.toContain("尚未安顿");
   const epilogue = await runtime.createCheckpointCampaign("W11_RECONCILIATION");
   expect(epilogue.ending).toEqual({ outcome: "HE", phase: "reconciliation" });
   const talked = await submit(runtime, epilogue, { command_type: "player_action", payload: { text: "你说吧，我听着。" } });
   await waitTurn(runtime, epilogue.campaign_id, talked.turn_id!, t => t.phase === "committed");
-  const end = endingFor(await savedState(repo, epilogue.campaign_id, epilogue.branch_id));
-  expect(end).toMatchObject({ departed_via: "boat", health: "risk_resolved", reconciliation: "in_progress" });
+  const continued = await savedState(repo, epilogue.campaign_id, epilogue.branch_id);
+  expect(endingFor(continued)).toMatchObject({ departed_via: "boat", health: "risk_resolved", phase: "reconciliation" });
+  expect(continued.host?.notes).toEqual(["旧话还没有说完"]);
   expect((await runtime.getLastTurnTrace(epilogue.campaign_id))?.raw_system?.includes("融化坚冰与和解")).toBe(true);
 });
 
@@ -454,7 +460,7 @@ it("cancels the original worker through the reloaded runtime on the same driver"
 });
 
 
-it("commits a free wall crossing, skips a missing official prerequisite, and reopens with the same stage", async () => {
+it("commits a free wall crossing and an explicit milestone without route prerequisites, then reopens with the same stage", async () => {
   const location_label = "王府偏院·里屋";
   const contact: NarrativeProposal = {
     ...quiet,
@@ -462,14 +468,11 @@ it("commits a free wall crossing, skips a missing official prerequisite, and reo
       { kind: "narration", text: "墙根叠着几块松砖。你踏上去翻进院中，进了里屋，眼前正是林翩翩。" },
       { kind: "dialogue", speaker: "pianpian", text: "小声些。这里倒没有旁人。" },
     ],
-    events: [
-      { type: "scene_moved", method: "travel", location: "courtyard", location_label },
-      { type: "scene_contact", mode: "face_to_face", identified: true },
-      { type: "calendar_milestone", milestone: "return_order_received" },
-      { type: "story_time_advanced", minutes: 5 },
-      { type: "player_observed", fact: "里屋没有旁人。" },
-      { type: "npc_reflected", npc: "pianpian", observation: "他冒险从墙外进来，她并不想惊动外头。" },
-    ],
+    ruling: {
+      location: "courtyard", location_label, visibility: "face_to_face", identified: true,
+      milestones: ["return_order_received"], minutes: 5, facts: ["里屋没有旁人。"],
+      notes: ["他冒险从墙外进来，她并不想惊动外头。"],
+    },
     presentation: [{ kind: "pianpian_expression", expression: 10 }],
   };
   const woodshed: NarrativeProposal = {
@@ -481,15 +484,13 @@ it("commits a free wall crossing, skips a missing official prerequisite, and reo
   const first = await submit(runtime, start, { command_type: "player_action", payload: { text: "我从松砖那里翻进院里，进里屋见她。" } });
   await waitTurn(runtime, start.campaign_id, first.turn_id!, t => t.phase === "committed");
   const trace = await runtime.getLastTurnTrace(start.campaign_id);
-  expect(trace?.repair_attempts).toEqual(expect.arrayContaining([expect.objectContaining({
-    stage: "validating", reason: expect.stringContaining("跳过旧线路里程碑 return_order_received"),
-  })]));
-  expect(http.request).toHaveBeenCalledTimes(2);
+  expect(trace?.repair_attempts).toEqual([]);
+  expect(http.request).toHaveBeenCalledTimes(1);
   const result = await savedState(repo, start.campaign_id, start.branch_id);
   expect(result).toMatchObject({ location: "courtyard", visibility: "face_to_face", scene: { location_label }, elapsed_minutes: 5,
-    facts: expect.arrayContaining(["里屋没有旁人。"]), reflection: expect.arrayContaining(["他冒险从墙外进来，她并不想惊动外头。"]),
+    facts: expect.arrayContaining(["里屋没有旁人。"]), host: { notes: ["他冒险从墙外进来，她并不想惊动外头。"] },
   });
-  expect(result.calendar?.milestones.return_order_received).toBeUndefined();
+  expect(result.calendar?.milestones.return_order_received).toEqual(calendarFor(result).clock);
 
   const follow = await submit(runtime, await runtime.getPlayerState(start.campaign_id), {
     command_type: "player_action", payload: { text: "我听听里屋的动静。" },

@@ -217,8 +217,11 @@ it("protects the fixed introduction and an already resolved fate record against 
   }
   expect(await intro.runtime.listBranches(initial.campaign_id)).toHaveLength(1);
   const exit = "你们一起走出了城门。";
-  const depart: NarrativeProposal = {...observed(exit),events:[{type:"pianpian_departed",via:"gate",together:true,evidence:exit}]};
-  const game = await boot([depart,observed("岸上亮着渔火。")],{...court,ending:{...endingFor(court),left_estate:true,health:"ill_at_risk"}});
+  const rest = "到了岸边，你们一同坐定。";
+  const depart: NarrativeProposal = { ...observed(exit + rest), events: [],
+    ruling: { location: "outside_beijing", notes: ["两人在岸边坐定"] } };
+  const game = await boot([depart, { ...observed("岸上亮着渔火。"), events: [], ruling: { request_fate: true } },
+    observed("她的病渐渐好了。")], { ...court, ending: { ...endingFor(court), left_estate: true, health: "ill_at_risk" } });
   const departed = await act(game.runtime,game.first,"我陪她出城。");
   const pending = await act(game.runtime,departed,"我去看岸上的渔火。");
   const fate = pending.pending_fate!;
@@ -230,12 +233,16 @@ it("protects the fixed introduction and an already resolved fate record against 
   expect(await game.runtime.listBranches(pending.campaign_id)).toHaveLength(1);
 });
 
-it.each([true,false])("reuses a locked check after editing its input only if the action and stakes still match (same=%s)", async same => {
+it.each(["same", "changed", "legacy tag"])("reuses a locked check after editing its input only if the action and stakes still match (%s)", async mode => {
+  const same = mode !== "changed";
   const gate = internalFixtures.S01;
   const ordinary: NarrativeProposal = {...gate.proposals[0]!,decision:{...gate.proposals[0]!.decision!,kind:"ordinary",difficulty_dc:13}};
+  const prior: NarrativeProposal = mode === "legacy tag"
+    ? { ...ordinary, decision: { ...ordinary.decision!, banquet_check: { kind: "street_exit" } } }
+    : ordinary;
   const nextCheck: NarrativeProposal = same ? ordinary : {...ordinary,decision:{...ordinary.decision!,
     action_summary:"辨认碑文上的小字",success_stakes:"看清碑文。",failure_stakes:"字迹仍然模糊。"}};
-  const game = await boot([ordinary,observed("前面的人压低了声音。"),nextCheck,observed("你听清了前面的谈话。")],
+  const game = await boot([prior,observed("前面的人压低了声音。"),nextCheck,observed("你听清了前面的谈话。")],
     gate.initial_state);
   const cid = game.first.campaign_id;
   const opened = await submit(game.runtime,game.first,{command_type:"player_action",payload:{text:"我想听清他们说话。"}});
@@ -256,6 +263,10 @@ it.each([true,false])("reuses a locked check after editing its input only if the
   if (same) {
     const revised = await settled(game.runtime,cid,sent.turn_id!);
     expect(revised.latest_blocks.find(b => b.kind === "decision_result")?.text).toBe(original.latest_blocks.find(b => b.kind === "decision_result")?.text);
+    if (mode === "legacy tag") {
+      expect(game.contexts.at(-1)?.banquet_check).toEqual(prior.decision!.banquet_check);
+      expect((await game.runtime.importSaveArchive(await game.runtime.exportSaveArchive(cid))).ok).toBe(true);
+    }
   } else {
     const newCheck = await waitTurn(game.runtime,cid,sent.turn_id!,t => t.phase === "awaiting_decision_confirmation" || t.phase === "committed");
     expect(newCheck.phase).toBe("awaiting_decision_confirmation");

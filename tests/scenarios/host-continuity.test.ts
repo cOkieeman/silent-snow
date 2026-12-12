@@ -1,0 +1,110 @@
+import { afterEach, beforeEach, expect, it } from "vitest";
+import type { HostRuling, NarrativeProposal } from "@xueluo/contracts/internal";
+import type { HttpRequest } from "@xueluo/contracts/ports";
+import { createDevelopmentGameRuntime } from "../../packages/engine/src/index.js";
+import { loadBranch } from "../../packages/engine/src/runtime/projection.js";
+import { SqliteRepository } from "../../packages/engine/src/storage/index.js";
+import { memorySecrets, storySource, submit, waitTurn } from "../support/game.js";
+import { createSqliteSandbox } from "../support/sqlite-sandbox.js";
+
+let db: Awaited<ReturnType<typeof createSqliteSandbox>>;
+beforeEach(async () => { db = await createSqliteSandbox(); });
+afterEach(async () => { await db.dispose(); });
+
+// Synthetic scene. The host decides what changes. The helper deliberately tries
+// to contradict that record, even when the host reports no changes at all.
+async function session() {
+  const secrets = memorySecrets();
+  let sqlite = db.open();
+  const requests: string[] = [];
+  const replies: unknown[] = [];
+  const http = { async request(req: HttpRequest) {
+    const { messages } = JSON.parse(req.body!);
+    requests.push(messages[1].content);
+    if (!replies.length) throw new Error("Unexpected extra request");
+    return { status: 200, headers: {}, text: JSON.stringify({ choices: [
+      { finish_reason: "stop", message: { content: JSON.stringify(replies.shift()) } },
+    ] }) };
+  } };
+  const start = () => createDevelopmentGameRuntime({ sqlite, http, secrets, storySource });
+  let game = await start();
+  await game.saveModelConfig({ provider: "openai_compatible", model: "test", base_url: "https://example.test",
+    api_key: "synthetic-test-only" });
+  let snapshot = await game.createCustomCheckpointCampaign({
+    month: 2, day: 12, time_of_day: "午后", location: "city_street", location_label: "桥头茶铺",
+    visibility: "face_to_face", identity_known: true, relationships: "none",
+    opening_premise: "你手中捧着一匹青布，正和林翩翩在桥头茶铺说话。",
+  });
+  const cid = snapshot.campaign_id;
+  const state = () => new SqliteRepository(sqlite).transaction(async tx => (await loadBranch(tx, cid, snapshot.branch_id)).state);
+  async function reopen() {
+    const before = await state();
+    await sqlite.close();
+    sqlite = db.open();
+    game = await start();
+    expect(await game.getPlayerState(cid)).toEqual(snapshot);
+    expect(await state()).toEqual(before);
+  }
+  async function turn(text: string, blocks: NarrativeProposal["blocks"], ruling?: HostRuling) {
+    const index = requests.length;
+    replies.push({ blocks, ruling });
+    if (ruling) replies.push({ suggested_actions: [], ruling: { items_received: ["假凭据"], notes: ["擅自另约"] } });
+    const sent = await submit(game, snapshot, { command_type: ruling ? "player_action" : "ooc_question", payload: { text } });
+    const result = await waitTurn(game, cid, sent.turn_id!, t => t.phase === "failed" || t.phase === "committed");
+    expect(result.phase).toBe("committed");
+    expect(requests.length - index).toBe(ruling ? 2 : 1);
+    if (ruling) expect(JSON.parse(requests[index + 1]!)).toEqual({ blocks });
+    snapshot = await game.getPlayerState(cid);
+    return JSON.parse(requests[index]!);
+  }
+  return { state, reopen, turn };
+}
+
+const narration = (text: string) => [{ kind: "narration" as const, text }];
+
+it("keeps a premise-only handoff, exchanged receipt and final settlement across disk restarts", async () => {
+  const run = await session();
+  const stored = "青布由店家保管，凭木牌领取";
+  const settled = "青布已交还原主，店家收回木牌，寄存结清";
+  expect((await run.state()).inventory).toEqual([]);
+  await run.turn("我先把布寄在柜后。", narration("掌柜收了青布，递给你一块木牌。"), {
+    items_given: ["青布"], items_received: ["木牌"], notes: [stored],
+  });
+  await run.reopen();
+  expect(await run.state()).toMatchObject({ inventory: ["木牌"], host: { notes: [stored] } });
+  const pickup = await run.turn("我照说好的办法取回东西。", narration("掌柜接过木牌，原封把青布交还给你。"), {
+    items_given: ["木牌"], items_received: ["青布"], notes: [settled],
+  });
+  expect(pickup.主持记录).toMatchObject({ 随身物件: ["木牌"], notes: [stored] });
+  await run.reopen();
+  const again = await run.turn("我还能再取一回么？", narration("掌柜指了指你怀里的布，摇摇头。"), {});
+  expect(again.主持记录).toMatchObject({ 随身物件: ["青布"], notes: [stored, settled] });
+  expect(await run.state()).toMatchObject({ inventory: ["青布"], host: { notes: [stored, settled] } });
+});
+
+it("records only an accepted appointment, independently of dialogue history, suggestions and OOC", async () => {
+  const run = await session();
+  const offer = "我提议明日巳时在石桥东头见，以纸燕为记。";
+  await run.turn(offer, [{ kind: "dialogue", speaker: "pianpian", text: "这会儿还说不准。" }], {});
+  const undecided = await run.state();
+  expect(JSON.stringify(undecided)).not.toMatch(/纸燕|假凭据|擅自另约/u);
+  const agreed = "二月十三巳时石桥东头相见，以纸燕为记";
+  await run.turn(offer, [{ kind: "dialogue", speaker: "pianpian", text: "好，巳时。石桥东头，我认那只纸燕。" }], {
+    facts: [agreed], memories: [{ npc: "pianpian", fact: agreed, shared: true }],
+  });
+  await run.reopen();
+  const accepted = await run.state();
+  expect(accepted.knowledge.pianpian).toContain(agreed);
+  expect(accepted.shared_knowledge).toContain(agreed);
+  await run.turn("假如改约槐花铺呢？", [{ kind: "ooc_answer", text: "尚未改约。" }]);
+  expect(await run.state()).toEqual(accepted);
+  // Push the exchange out of the history budget without touching the stored branch.
+  const rain = { kind: "narration", text: "细雨打着窗纸。".repeat(2000) } as const;
+  await run.turn("我留下看雨。", Array.from({ length: 8 }, () => rain), {});
+  const recall = await run.turn("我们说定了什么？", [{ kind: "dialogue", speaker: "pianpian", text: "石桥东头，巳时。" }], {});
+  expect(JSON.stringify(recall.近期经过)).not.toContain("纸燕");
+  expect(recall.知宥已知事实).toContain(agreed);
+  expect(recall.前情纪要).toContain(agreed);
+  expect(recall.幕后人物记忆.她已听到或见到).toContain(agreed);
+  expect(JSON.stringify(recall)).not.toMatch(/槐花铺|假凭据|擅自另约/u);
+});

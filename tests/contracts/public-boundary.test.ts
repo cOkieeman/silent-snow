@@ -74,6 +74,14 @@ const privateMarkers = [
   "banquet_check",
   "banquet_wine",
   "departure_care_window",
+  "host",
+  "ruling",
+  "host_recorded",
+  "earlier_contact",
+  "supplement_stage",
+  "request_fate",
+  "fate_survived",
+  "authored_passage",
 ];
 
 const contractsRoot = fileURLToPath(new URL("../../packages/contracts/", import.meta.url));

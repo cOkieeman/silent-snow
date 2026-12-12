@@ -5,6 +5,7 @@ import { reduceCalendarEvent } from "./calendar.js";
 import { reduceMansionEvent } from "./mansion.js";
 import { onBanquetShore, reduceBanquetScene } from "./banquet.js";
 import { reduceWineBeat } from "./banquet-wine.js";
+import { recordHostChange } from "./host.js";
 
 export function openingState(): WorldState {
   return {
@@ -26,6 +27,12 @@ function clearStage(state: WorldState): WorldState {
 
 export function reduceEvent(state: WorldState, event: WorldEvent): WorldState {
   switch (event.type) {
+    case "host_recorded": return recordHostChange(state, event.change);
+    case "fate_resolved": {
+      const next = reduceEnding(state, event);
+      if (!next.host) return next.visibility !== "face_to_face" || !next.identity_known ? clearStage(next) : next;
+      return { ...next, host: { ...next.host, fate_requested: false, fate_survived: event.survived } };
+    }
     case "banquet_opening_offered": case "banquet_opening_declined": case "banquet_entered":
     case "banquet_ice_exit": case "banquet_check_resolved": {
       const next = reduceBanquetScene(state, event);
@@ -35,9 +42,9 @@ export function reduceEvent(state: WorldState, event: WorldEvent): WorldState {
     case "mansion_front_entered": case "wall_opened": case "mansion_day_visit": case "mansion_private_talk": case "mansion_guards_returned":
     case "mansion_gate_report": case "mansion_message": case "mansion_chase_started": case "mansion_chase_step":
       return reduceMansionEvent(state, event);
-    case "pianpian_cared_for": case "departure_care_window": case "pianpian_health_observed":
+    case "pianpian_cared_for": case "pianpian_settled_after_departure": case "departure_care_window": case "pianpian_health_observed":
     case "pianpian_left_estate": case "pianpian_departed": case "zhiyou_died":
-    case "duoduo_outcome_known": case "ending_opportunity": case "reconciliation_spoken": case "fate_resolved":
+    case "duoduo_outcome_known": case "ending_opportunity": case "reconciliation_spoken":
     case "ending_announced": case "ending_phase_changed": {
       const next = reduceEnding(state, event);
       return next.visibility !== "face_to_face" || !next.identity_known ||

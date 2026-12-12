@@ -2,10 +2,14 @@ import { SaveArchiveBundleSchema, STORY_VERSION } from "@xueluo/contracts";
 import type { ArchiveOptions, SaveArchiveBundle } from "@xueluo/contracts";
 import type { SecretStore } from "@xueluo/contracts/ports";
 import type { SqliteRepository } from "../storage/index.js";
+import { decodeArchive, encodeArchive } from "./archive-codec.js";
 
 const deviceSecretId = "xueluo.archive.device.v1";
 const encoder = new TextEncoder();
 const associatedDataFor = (version: string) => encoder.encode(`xueluo/full-save/v1/${version}`);
+const headerBytes = 29;
+const authenticationTagBytes = 16;
+const payloadBytes = Math.floor(SaveArchiveBundleSchema.shape.payload.maxLength! / 4) * 3;
 
 function base64(bytes: Uint8Array): string {
   const chunks: string[] = [];
@@ -48,8 +52,8 @@ export class SaveArchives {
   }
 
   async export(campaignId: string, options?: ArchiveOptions): Promise<SaveArchiveBundle> {
-    const plain = encoder.encode(JSON.stringify(await this.repo.exportData(campaignId)));
-    const header = crypto.getRandomValues(new Uint8Array(29));
+    const plain = await encodeArchive(await this.repo.exportData(campaignId), payloadBytes - headerBytes - authenticationTagBytes);
+    const header = crypto.getRandomValues(new Uint8Array(headerBytes));
     header[0] = options ? 1 : 0;
     const key = await this.key(header.slice(1, 17), options, true);
     const cipher = new Uint8Array(await crypto.subtle.encrypt(
@@ -63,13 +67,13 @@ export class SaveArchives {
   async import(bundle: SaveArchiveBundle, campaignId: string, options?: ArchiveOptions): Promise<void> {
     const valid = SaveArchiveBundleSchema.parse(bundle);
     const packet = fromBase64(valid.payload);
-    if (packet.length < 46 || packet[0] !== (options ? 1 : 0) || await sha256(packet) !== valid.checksum) {
+    if (packet.length <= headerBytes + authenticationTagBytes || packet[0] !== (options ? 1 : 0) || await sha256(packet) !== valid.checksum) {
       throw new Error("Archive verification failed");
     }
     const key = await this.key(packet.slice(1, 17), options, false);
     const plain = await crypto.subtle.decrypt(
-      { name: "AES-GCM", iv: packet.slice(17, 29), additionalData: associatedDataFor(valid.story_version) }, key, packet.slice(29));
-    const data: unknown = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(plain));
+      { name: "AES-GCM", iv: packet.slice(17, headerBytes), additionalData: associatedDataFor(valid.story_version) }, key, packet.slice(headerBytes));
+    const data = await decodeArchive(plain);
     await this.repo.importData(data, campaignId, valid.story_version);
   }
 }

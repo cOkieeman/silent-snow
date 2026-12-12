@@ -15,7 +15,7 @@ const ctx: StoryContext = {
 const material = { history: [{ kind: "player_action", text: "刚回答过来处。" }], excerpts: [{ ref: "人物与图#cg07", text: "内部图案触发" }],
   turnExcerpts: [{ ref: "02#321", text: "守卫抬眼。" }] };
 
-it("supplies visible story material and a stop without forwarding event or presentation forms", () => {
+it("supplies the host with the ruling format, private memory, visible history and the last question", () => {
   const { system, user } = buildWriterPrompt({ ...ctx, state: { ...ctx.state,
     knowledge: { priv: ["密件知情"] }, reflection: ["私下心声"],
     response_point: { type: "npc_question_pending", question: "从哪里来？" },
@@ -36,13 +36,36 @@ it("supplies visible story material and a stop without forwarding event or prese
   expect(system).toContain("unknown 只用于真正未辨的声源");
   expect(user).not.toContain("以当前农历日期、时刻起笔");
   expect(system).not.toContain("最后一块");
-  for (const token of ["scene_moved", "calendar_milestone", "evidence", "events", "turn_preset", "密件知情", "私下心声", "内部图案触发"]) {
+  expect(system).toContain("ruling");
+  expect(system).toContain("自行裁定");
+  expect(user).toContain("密件知情");
+  expect(user).toContain("私下心声");
+  for (const token of ["scene_moved", "calendar_milestone", "evidence", "events", "turn_preset", "内部图案触发"]) {
     expect(system + user).not.toContain(token);
   }
   expect(user).toContain("从哪里来？");
   expect(user).toContain("玩家可选择先不回答上一轮的问题");
   expect(user).toContain("守卫抬眼。");
   expect(user).toContain("玩家原输入");
+});
+
+it("asks for actual custody and agreements without deriving a result from the player's phrasing", () => {
+  const prompt = (text: string) => buildWriterPrompt({ ...ctx, command: {
+    ...ctx.command, command_type: "player_action", payload: { text },
+  } }, material);
+  const one = prompt("我想把寄下的衣裳取回，再约好碰头。");
+  const check = JSON.parse(one.user).本轮存档核对;
+  expect(check).toBe(JSON.parse(prompt("我在檐下看雪。").user).本轮存档核对);
+  const form = JSON.stringify({ items_given: [], items_received: [], facts: [], memories: [], notes: [] });
+  expect(one.system).toContain(form);
+  expect(check).toContain(form);
+  expect(check).toContain("shared:true");
+  expect(check).toContain("未定");
+  expect(JSON.parse(one.user).已成立关系).not.toContain("尚未谈妥约定");
+  const ooc = buildWriterPrompt({ ...ctx, command: { ...ctx.command,
+    command_type: "ooc_question", payload: { text: "若改个日子呢？" },
+  } }, material);
+  expect(ooc.user + ooc.system).not.toMatch(/本轮存档核对|items_given|items_received/u);
 });
 
 it("limits private writer minutes to wait drafts and retains the legacy reader", () => {
@@ -83,13 +106,13 @@ it("removes an attested host signoff only from the trailing narration", () => {
   expect(kept).toEqual([question]);
 });
 
-it("keeps first-night dream narration within the authorized morning without limiting its scope", () => {
+it("passes the authorized morning to the host without prescribing the dream or fixing its duration", () => {
   const sleep = buildWriterPrompt({ ...ctx, command: { ...ctx.command, command_type: "player_action",
     payload: { text: "我回房睡到天亮。" },
   } }, material);
-  expect(sleep.user).toContain("初夜梦境及醒来忆起的旧事依原稿与本局事实展开");
-  expect(sleep.user).toContain("不越过次日清晨");
-  expect(sleep.user).toContain("梦里的话放在梦境旁白里");
+  expect(JSON.parse(sleep.user).本轮输入).toBe("我回房睡到天亮。");
+  expect(sleep.user).not.toContain("不越过次日清晨");
+  expect(sleep.user).not.toContain("梦里的话放在梦境旁白里");
   expect(sleep.user).not.toMatch(/梦里一句话|只落在一个细节|不逐件清点/u);
 });
 
@@ -101,19 +124,21 @@ it("hands off permitted scenes without prescribing camera angles or guard dialog
     return JSON.parse(buildWriterPrompt({ ...ctx, state }, material).user);
   };
   const gatePrompt = supported("yongding_gate", 10);
-  expect(gatePrompt.这一幕的注意处).toContain("未经玩家同意不擅自转送，实际放行或完成交接才记作抵达。");
-  expect(gatePrompt.这一幕的注意处.join("\n")).not.toMatch(/查验桌|红痕|板车|高个|矮个/u);
+  expect(gatePrompt.这一幕的注意处.join("\n")).toContain("勿替玩家决定下一步");
+  expect(gatePrompt.这一幕的注意处.join("\n")).not.toMatch(/查验桌|红痕|板车|高个|矮个|转送|交接/u);
   const temple = supported("pox_temple", 11);
-  expect(temple.前情纪要).toEqual(["知宥尚未通过初夜梦境恢复扬州旧忆，本局尚未相认。"]);
+  expect(temple.主持记录.已相认).toBe(false);
+  expect(temple.主持记录.历次记载.milestones).toEqual({});
   expect(temple.这一幕的注意处.join("\n")).not.toMatch(/远望|背影|侧脸|起身/u);
   expect(supported("observation_ward", 11).这一幕的注意处.join("\n")).not.toMatch(/看院人|问候|转收容/u);
 });
 
-it("keeps the gate tutorial stop even though the manuscript leads the scene", () => {
+it("gives the host a roll protocol but does not force a tutorial based on a keyword", () => {
   const command: StoryContext["command"] = { ...ctx.command, command_type: "player_action",
     payload: { text: "我凑近一点偷听。" } };
-  const { user } = buildWriterPrompt({ ...ctx, command }, material);
-  expect(JSON.parse(user).这一幕的注意处).toContain("玩家主动细听，停在判定之前，不提前交付偷听线索或结果。");
+  const { system, user } = buildWriterPrompt({ ...ctx, command }, material);
+  expect(system).toContain("确需新检定时停在结果出现之前");
+  expect(JSON.parse(user).这一幕的注意处).toEqual(JSON.parse(buildWriterPrompt(ctx, material).user).这一幕的注意处);
 });
 
 it("keeps the actual relationship and history without steering dialogue on departure or a new topic", () => {
@@ -142,7 +167,7 @@ it("leaves the afterword length to the story while preserving the announced endi
   const { system, user } = buildWriterPrompt({ ...ctx, state: { ...state, ending: { ...state.ending!, phase: "afterword" } },
     command: { ...ctx.command, command_type: "continue_narration", payload: {} },
   }, material);
-  expect(user).toContain("依原稿与本局已经发生的事实续写后日谈，不重开原结局");
+  expect(JSON.parse(user).主持记录.结局).toMatchObject({ phase: "afterword", outcome: state.ending!.outcome });
   expect(system + user).not.toContain("三五句");
 });
 

@@ -1,4 +1,4 @@
-import type { BanquetWineEvent, NarrativeProposal, StoryContext, WorldState } from "@xueluo/contracts/internal";
+import type { BanquetWineEvent, WorldState } from "@xueluo/contracts/internal";
 import { endingFor } from "./ending.js";
 import { insideMainMansion, InvalidMansionEvent } from "./mansion.js";
 import { getStoryMoment } from "./story-clock.js";
@@ -12,36 +12,18 @@ function afterFeastDay(state: WorldState) {
   return month > 2 || (month === 2 && day > 15);
 }
 
-export function winePlanEffective(state: WorldState) {
+function winePlanEffective(state: WorldState) {
   const wine = state.banquet_wine;
   const outcome = endingFor(state).duoduo;
   return wine?.plan_completed && !wine.plan_exposed && !wine.plan_blocked && !wine.joint_deaths &&
     (outcome === "unknown" || outcome === "alive_confirmed");
 }
 
-/** The court news need not have reached the player when the offstage evening ends. */
-export function missedWineAftermath(state: WorldState) {
-  return winePlanEffective(state) && afterFeastDay(state);
-}
-
-export function wineReunionAvailable(state: WorldState) {
+function wineReunionAvailable(state: WorldState) {
   return !!state.banquet_wine?.joint_deaths && !endingFor(state).left_estate && afterFeastDay(state);
 }
 
-export function approveWineBeat(event: BanquetWineEvent, ctx: StoryContext, proposal: NarrativeProposal) {
-  if (["prop_received", "plan_completed", "gate_cleared"].includes(event.beat)) {
-    requireBeat(ctx.command.command_type === "player_action" && ctx.decision?.succeeded !== false,
-      "Banquet choice requires a successful authorized action");
-  }
-  if (event.beat === "gate_question") {
-    requireBeat(proposal.response_point.type === "npc_question_pending" &&
-      proposal.blocks.some(block => block.kind === "dialogue" && (block.speaker === "guard" || block.speaker === "门房")),
-      "The gatekeeper is waiting for the player's answer");
-  }
-  if (event.beat === "gate_cleared") requireBeat(ctx.state.banquet_wine?.gate_question &&
-    ctx.state.response_point.type === "npc_question_pending", "The gatekeeper must first put the question to the player");
-}
-
+/** Restore typed wine events from saves created before host rulings. */
 export function reduceWineBeat(state: WorldState, event: BanquetWineEvent): WorldState {
   const wine = state.banquet_wine ?? {};
   const { date, minute_of_day } = getStoryMoment(state);

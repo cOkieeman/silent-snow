@@ -82,14 +82,11 @@ export const canReplacePendingTurn = (turn: TurnRow, decision: DecisionRow | nul
 type NarrationCommand = Extract<CommandType, "player_action" | "ooc_question" | "continue_narration">;
 export function canNarrate(state: WorldState, command: NarrationCommand): boolean {
   if (command === "ooc_question") return true;
-  const ending = state.ending;
-  if (ending?.outcome) {
-    return command === "player_action"
-      ? ending.zhiyou_alive && (ending.phase === "reconciliation" || ending.phase === "announced")
-      : ending.phase === "afterword" || ending.phase === "announced";
-  }
-  if (ending?.zhiyou_alive === false) return command === "continue_narration";
+  if (state.ending?.phase === "finished") return false;
   if (state.intro_pending) return command === "player_action";
+  if (state.response_point.type === "npc_question_pending") return command === "player_action";
+  // Historical endings could advance without an explicit continue response.
+  if (!state.host && (state.ending?.phase === "announced" || state.ending?.phase === "afterword")) return true;
   if (state.response_point.type === "ended_or_epilogue") return false;
   return command === "player_action" || state.response_point.type === "continue_allowed";
 }

@@ -1,0 +1,149 @@
+import { describe, expect, it } from "vitest";
+import { STORY_VERSION } from "@xueluo/contracts";
+import type { StoryContext } from "@xueluo/contracts/internal";
+import { internalFixtures } from "../../packages/contracts/src/fixtures/internal.js";
+import { approveNarrative } from "../../packages/engine/src/domain/narrative.js";
+import { createModelNarrator } from "../../packages/engine/src/narrative/index.js";
+import { parseWriterDraft, WriterOutputError } from "../../packages/engine/src/narrative/writer.js";
+import { createModelService } from "../../packages/engine/src/providers/index.js";
+import { createStoryIndex } from "../../packages/engine/src/retrieval/index.js";
+import type { TurnSourceTrace } from "../../packages/engine/src/runtime/development-checkpoints.js";
+import { memorySecrets, offlineHttp, storySource } from "../support/game.js";
+
+const fixture = internalFixtures.S01;
+const ctx: StoryContext = {
+  campaign_id: "host", branch_id: "main", turn_id: "turn", generation_attempt_id: "attempt",
+  story_version: STORY_VERSION, state_version: 0, session_revision: 0,
+  state: { ...fixture.initial_state, intro_pending: false, player_specialty: "social",
+    host: { notes: ["后台旧账"], maps: ["map_mansion_perimeter"] }, reflection: ["未公开的独白"] },
+  command: { ...fixture.commands[0]!, command_type: "player_action", payload: { text: "我去一趟染坊。" } },
+  history: [
+    { block_id: "old", turn_id: "old", candidate_id: "draft", kind: "narration", text: "巷口有一座染坊。", seq: 0 },
+    { block_id: "ask", turn_id: "ooc", candidate_id: "reply", kind: "ooc_question", text: "上轮的场外问题。", seq: 0 },
+    { block_id: "answer", turn_id: "ooc", candidate_id: "reply", kind: "ooc_answer", text: "上轮的场外答复。", seq: 1 },
+  ],
+};
+const blocks = [{ kind: "narration", text: "染坊的人给你留了一捆线。" }];
+const ruling = { minutes: 17, gate_queue: false, location: "city_street", location_label: "西巷染坊",
+  facts: ["有人留了线。"], notes: ["掌柜另有约定。"], items_received: ["丝线"],
+  memories: [{ npc: "dyer", fact: "客人来过。" }] };
+const index = createStoryIndex(storySource);
+
+function run(draft: unknown, annotation?: unknown, context = ctx, controller = new AbortController()) {
+  const calls: { role: string; user: string }[] = [];
+  const traces: TurnSourceTrace[] = [];
+  const models = createModelService(offlineHttp, memorySecrets());
+  models.generate = async (_settings, _system, user, _signal, _format, role) => {
+    calls.push({ role: role!, user });
+    if (role === "writer") return JSON.stringify(draft);
+    if (annotation instanceof Error) throw annotation;
+    if (typeof annotation === "function") return annotation();
+    return typeof annotation === "string" ? annotation : JSON.stringify(annotation);
+  };
+  const narrator = createModelNarrator(models, index, async () => null, undefined, undefined,
+    async (_, trace) => { traces.push(trace); });
+  const proposal = narrator.propose(context, controller.signal, p => { approveNarrative(context, p); });
+  return { calls, traces, proposal };
+}
+
+describe("host-owned rulings", () => {
+  it("normalizes a single note or fact before validating and keeps non-textual records strict", async () => {
+    const singleton = { notes: "暂时未定。", facts: "染坊尚未开门。" };
+    for (const response of [run({ blocks, ruling: singleton }, {}), run({ blocks }, { ruling: singleton })]) {
+      await expect(response.proposal).resolves.toMatchObject({ ruling: { notes: [singleton.notes], facts: [singleton.facts] } });
+      expect(response.calls.map(c => c.role)).toEqual(["writer", "extractor"]);
+    }
+    for (const invalid of [{ notes: { a: "甲" } }, { items_given: "木牌" }, { facts: "" }, { notes: ["甲"], extra: 1 }]) {
+      expect(() => parseWriterDraft(JSON.stringify({ blocks, ruling: invalid }))).toThrow(WriterOutputError);
+    }
+  });
+
+  it("ignores empty bookkeeping arrays beside a check but never settles before a roll", () => {
+    const decision = { kind: "ordinary", action_summary: "攀树", difficulty_dc: 11, specialty_key: "physique",
+      success_stakes: "攀上树枝", failure_stakes: "没能爬上去" };
+    const draft = (items_received: string[]) => parseWriterDraft(JSON.stringify({ blocks, ruling: {
+      items_given: [], items_received, facts: [], notes: [], memories: [], decision,
+    } }));
+    expect(draft([]).ruling).toEqual({ decision });
+    expect(draft(["木牌"]).ruling).toEqual({ decision, items_received: ["木牌"] });
+    expect(() => approveNarrative(ctx, { blocks, decision, ruling: { items_received: ["木牌"] },
+      events: [], response_point: { type: "free_action" }, sources: [] })).toThrow("Unexpected decision");
+  });
+
+  it("gives the second endpoint only public prose and ignores attempted rewrites and state changes", async () => {
+    const suggested_actions = ["问问是谁留的线", "瞧瞧丝线的成色"];
+    const { calls, proposal } = run({ blocks, ruling }, {
+      blocks: [{ kind: "narration", text: "你又回到城门。" }], ruling: { location: "yongding_gate" },
+      events: [{ type: "tutorial_used" }], response_point: { type: "continue_allowed" },
+      decision: fixture.proposals[0]!.decision, presentation: [{ kind: "cg07" }], writer_issue: "player_agency",
+      suggested_actions,
+    });
+    const approved = await proposal;
+    expect(approved).toMatchObject({ blocks, ruling, suggested_actions, response_point: { type: "free_action" }, events: [] });
+    expect(approved.presentation).toBeUndefined();
+    expect(approved.decision).toBeUndefined();
+    expect(calls.map(c => c.role)).toEqual(["writer", "extractor"]);
+    const writer = JSON.parse(calls[0]!.user);
+    expect(writer.近期经过).toEqual([{ 内容: "巷口有一座染坊。" }]);
+    expect(writer.主持记录).toMatchObject({ ...ctx.state.host, 专长: "social" });
+    expect(JSON.parse(calls[1]!.user)).toEqual({ blocks });
+    expect(approveNarrative(ctx, approved).events[0]).toEqual({ type: "host_recorded", change: ruling });
+  });
+
+  it.each([new Error("unavailable"), "invalid-json", "[]"])("preserves an approved draft when optional metadata fails", async reply => {
+    const { calls, traces, proposal } = run({ blocks, ruling }, reply);
+    await expect(proposal).resolves.toMatchObject({ blocks, ruling, suggested_actions: [] });
+    expect(calls).toHaveLength(2);
+    expect(traces.at(-1)?.repair_attempts?.at(-1)?.reason).toContain("保留主持原文与裁定");
+  });
+
+  it("never lets an optional endpoint turn cancellation into a successful turn", async () => {
+    const controller = new AbortController();
+    const { proposal } = run({ blocks, ruling }, () => { controller.abort(); return "{}"; }, ctx, controller);
+    await expect(proposal).rejects.toMatchObject({ code: "GENERATION_FAILED" });
+  });
+
+  it("limits language repair to the listed words and keeps the host's ordinary elapsed time", async () => {
+    const original = [{ kind: "narration", text: "染坊里还有半 morning 的活。" }];
+    const { calls, proposal } = run({ blocks: original, ruling }, { language_repairs: { morning: "晌", 活: "命" } });
+    expect(await proposal).toMatchObject({ blocks: [{ text: "染坊里还有半晌的活。" }], ruling });
+    expect(JSON.parse(calls[1]!.user)).toEqual({ blocks: original, latin_words: ["morning"] });
+  });
+
+  it("can transcribe a legacy blocks-only reply without sending hidden state or a menu of plot choices", async () => {
+    const { calls, proposal } = run({ blocks }, { ruling });
+    await expect(proposal).resolves.toMatchObject({ blocks, ruling });
+    expect(calls[1]!.user).not.toMatch(/event_choices|turn_preset|后台旧账|未公开的独白/u);
+  });
+
+  it("repairs a missing legacy transcript without ever resubmitting the prose for review", async () => {
+    let incomplete = true;
+    const { calls, proposal } = run({ blocks }, () => {
+      const reply = incomplete ? { writer_issue: "player_agency" } : { writer_issue: "unresolved_risk", ruling };
+      incomplete = false;
+      return JSON.stringify(reply);
+    });
+    await expect(proposal).resolves.toMatchObject({ blocks, ruling });
+    expect(calls.map(c => c.role)).toEqual(["writer", "extractor", "extractor"]);
+    expect(JSON.parse(calls[2]!.user).blocks).toEqual(blocks);
+    expect(calls[2]!.user).not.toContain("player_agency");
+  });
+
+  it("keeps prior OOC text, private notes and model annotations out of an OOC answer", async () => {
+    const answer = { blocks: [{ kind: "ooc_answer", text: "眼下只能看见巷口。" }] };
+    const { calls, proposal } = run(answer, undefined, { ...ctx,
+      command: { ...ctx.command, command_type: "ooc_question", payload: { text: "看得清吗？" } } });
+    await expect(proposal).resolves.toMatchObject(answer);
+    expect(calls).toHaveLength(1);
+    expect(calls[0]!.user).not.toMatch(/后台旧账|未公开的独白|上轮的场外|map_mansion|插图候选/u);
+    expect(() => parseWriterDraft(JSON.stringify({ ...answer, ruling: {} }), "ooc")).toThrow(WriterOutputError);
+  });
+
+  it("accepts nested legacy presentation wrappers but rejects conflicting wait and forged die data", () => {
+    const presentation = { expression: { kind: "pianpian_expression", expression: 2 }, cg: { kind: "cg03" } };
+    const draft = parseWriterDraft(JSON.stringify({ blocks, ruling: { presentation, decision: null } }));
+    expect(draft.ruling?.presentation).toEqual([presentation.expression, presentation.cg]);
+    expect(() => parseWriterDraft(JSON.stringify({ blocks, ruling, waited_minutes: 9 }), "wait")).toThrow(WriterOutputError);
+    expect(() => parseWriterDraft(JSON.stringify({ blocks, ruling: { raw_roll: 20 } }))).toThrow(WriterOutputError);
+  });
+});

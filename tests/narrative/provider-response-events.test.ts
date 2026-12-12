@@ -22,12 +22,12 @@ const pending = { type: "npc_question_pending", question } as const;
 const statement = [{ kind: "narration", text: "官差立在案边。" }] satisfies NarrativeProposal["blocks"];
 const dialogue = [{ kind: "dialogue", speaker: "guard", text: question }] satisfies NarrativeProposal["blocks"];
 
-async function runWriterAndExtractor(blocks: NarrativeProposal["blocks"], forms: unknown[], current = context) {
+async function runWriterAndExtractor(blocks: NarrativeProposal["blocks"], forms: unknown[], current = context, ruling?: unknown) {
   const prompts: { system: string; user: string }[] = [];
   const http = { request: vi.fn(async (req: HttpRequest) => {
     const { messages } = JSON.parse(req.body!) as { messages: { content: string }[] };
     prompts.push({ system: messages[0]!.content, user: messages[1]!.content });
-    const body = prompts.length === 1 ? { blocks } : forms[Math.min(prompts.length - 2, forms.length - 1)];
+    const body = prompts.length === 1 ? { blocks, ruling } : forms[Math.min(prompts.length - 2, forms.length - 1)];
     return { status: 200, headers: {}, text: JSON.stringify({ choices: [{
       finish_reason: "stop", message: { content: JSON.stringify(body) },
     }] }) };
@@ -50,7 +50,23 @@ it("passes the private banquet check from the extractor to the ordinary dice pip
   const { result, prompts } = await runWriterAndExtractor(blocks, [{ events: [], decision, response_point: { type: "free_action" } }], current);
   await expect(result).resolves.toMatchObject({ blocks, decision, events: [] });
   expect(prompts).toHaveLength(2);
-  expect(prompts[1]!.system).toContain("banquet_check");
+  expect(prompts[1]!.system).not.toContain("banquet_check");
+  expect(JSON.parse(prompts[1]!.user)).not.toHaveProperty("event_choices");
+});
+
+it("keeps the writer's shore scene in two offline calls when the extractor invents an entry", async () => {
+  const current: StoryContext = { ...context, state: { ...context.state, location: "qianhai_shore", gate_queue: false,
+    scene: { ...context.state.scene, location_label: "前海岸边" }, banquet_scene: { opportunity: "open" },
+    calendar: { ...calendarFor(context.state), clock: storyMoment(2, 15, 19) } },
+    command: { ...context.command, command_type: "player_action", payload: { text: "我先留在岸边看。" } } };
+  const blocks = [{ kind: "narration", text: "你仍站在岸边，望着水上的灯影。" }] satisfies NarrativeProposal["blocks"];
+  const { result, prompts } = await runWriterAndExtractor(blocks, [{
+    events: [{ type: "banquet_entered" }], response_point: { type: "free_action" },
+  }], current, {});
+  const approved = approveNarrative(current, await result);
+  expect(approved.proposal.blocks).toEqual(blocks);
+  expect(approved.events).toEqual([{ type: "host_recorded", change: {} }, { type: "response_point_set", response_point: { type: "free_action" } }]);
+  expect(prompts).toHaveLength(2);
 });
 
 describe("model response-point copies in the events array", () => {
@@ -91,7 +107,7 @@ describe("model response-point copies in the events array", () => {
     const correction = expectPromptRepair(prompts[1]!.user, prompts[2]!.user);
     expect(prompts[2]!.system).toBe(prompts[1]!.system);
     expect(correction).toContain("npc_question_pending、free_action、continue_allowed 只能放在顶层 response_point");
-    expect(correction).toContain("event_choices");
+    expect(correction).not.toContain("event_choices");
     expect(correction).toContain("events: []");
     expect(correction).not.toContain("UNTRUSTED");
   });

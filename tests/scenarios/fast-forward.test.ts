@@ -15,7 +15,7 @@ const narration = (text: string, events: WorldEvent[]): NarrativeProposal => ({
 });
 
 describe("R24 bounded fast forward", () => {
-  it.each(["bystanders", "indexed", "legacy"])("uses the production narrator with the bounded next opportunity (%s)", async mode => {
+  it.each(["bystanders", "indexed", "legacy"])("uses the production narrator with the full player-authorized limit (%s)", async mode => {
     const database = await createSqliteSandbox();
     try {
       const sqlite = database.open();
@@ -68,7 +68,7 @@ describe("R24 bounded fast forward", () => {
       const outbound = http.request.mock.calls[1]![0];
       const requestBody = JSON.parse(outbound.body!) as { messages: { role: string; content: string }[] };
       const context = JSON.parse(requestBody.messages.find(({ role }) => role === "user")!.content);
-      expect(context.fast_forward_limit_minutes).toBe(120);
+      expect(context.fast_forward_limit_minutes).toBe(600);
       expect(context.command.payload.minutes).toBe(600);
 
       expect(await runtime.submitCommand(start.campaign_id, request)).toEqual(accepted);
@@ -76,8 +76,8 @@ describe("R24 bounded fast forward", () => {
         "SELECT payload FROM xl_events WHERE campaign_id=? ORDER BY rowid", [start.campaign_id],
       );
       const events = stored.map(({ payload }) => JSON.parse(payload).event);
-      expect(events.filter(({ type }) => type === "story_time_advanced")).toEqual([{ type: "story_time_advanced", minutes: 120 }]);
-      expect(events.some(({ milestone }) => milestone === "player_first_sleep")).toBe(false);
+      expect(events.filter(e => e.type === "host_recorded")).toContainEqual({ type: "host_recorded", change: { minutes: 120 } });
+      expect(events.some(e => e.change?.milestones?.includes("player_first_sleep"))).toBe(false);
       await sqlite.close();
       const reopened = await createGameRuntime({ ...shared, sqlite: database.open() });
       expect(await reopened.getPlayerState(start.campaign_id)).toEqual(ended);
@@ -126,8 +126,8 @@ describe("R24 bounded fast forward", () => {
       const rows = await sqlite.query<{ payload: string }>(
         "SELECT payload FROM xl_events WHERE campaign_id=? ORDER BY rowid", [start.campaign_id],
       );
-      expect(rows.map(row => JSON.parse(row.payload).event).filter(event => event.type === "story_time_advanced"))
-        .toEqual(shouldCommit ? [elapsed] : []);
+      expect(rows.map(row => JSON.parse(row.payload).event.change?.minutes).filter(Boolean))
+        .toEqual(shouldCommit ? [elapsed.minutes] : []);
       if (shouldCommit) {
         expect(turn).toMatchObject({ phase: "committed", error: null });
         expect(state.latest_blocks.map(block => block.text)).toEqual(blocks.map(block => block.text));
@@ -148,7 +148,7 @@ describe("R24 bounded fast forward", () => {
       claimed: 30, observed: false, minutes: 0 },
     { label: "a guard question after the stated wait", lead: "你等了 6 分钟，守卫才抬起头。", claimed: 30, observed: false, minutes: 6 },
     { label: "an extractor exceeding the time budget", lead: "你等了 6 分钟，守卫才抬起头。", claimed: 31, observed: false, minutes: null },
-    { label: "an extractor advancing after an observation", lead: "你瞥见守卫立刻抬起头。", claimed: 30, observed: true, minutes: null },
+    { label: "an overlong interval following an observation", lead: "你瞥见守卫立刻抬起头。", claimed: 31, observed: true, minutes: null },
   ])("grounds the elapsed time at $label", async ({ lead, question = "轮到你了，叫什么名字？", claimed, observed, minutes }) => {
     const database = await createSqliteSandbox();
     try {
@@ -198,12 +198,12 @@ describe("R24 bounded fast forward", () => {
       const rows = await sqlite.query<{ payload: string }>(
         "SELECT payload FROM xl_events WHERE campaign_id=? ORDER BY rowid", [start.campaign_id],
       );
-      expect(rows.map(row => JSON.parse(row.payload).event).filter(event => event.type === "story_time_advanced"))
-        .toEqual(minutes ? [{ type: "story_time_advanced", minutes }] : []);
+      expect(rows.map(row => JSON.parse(row.payload).event.change?.minutes).filter(Boolean))
+        .toEqual(minutes ? [minutes] : []);
     } finally { await database.dispose(); }
   });
 
-  it("repairs a bad stop reference and rewrites prose that continued past a real stop", async () => {
+  it("rewrites an unauthorized player answer and uses the host’s actual stop", async () => {
     const database = await createSqliteSandbox();
     try {
       const label = "你等了 3 分钟，前头的人彼此问：「今日还开门么？」";
@@ -211,11 +211,10 @@ describe("R24 bounded fast forward", () => {
       const blocks = [{ kind: "narration", text: label }, { kind: "dialogue", speaker: "guard", text: question }];
       const elapsed = { type: "story_time_advanced", minutes: 3 };
       const answered = "你报了姓名，守卫把名字写在册上。";
-      const extraction = (question_from_block: number) => ({ events: [elapsed],
-        response_point: { type: "npc_question_pending", question_from_block } });
+      const ruling = { minutes: elapsed.minutes, response_point: { type: "npc_question_pending", question }, suggested_actions: [] };
       const replies = [
-        { blocks: [...blocks, { kind: "narration", text: answered }] }, extraction(1), extraction(2),
-        { blocks }, extraction(2),
+        { blocks: [...blocks, { kind: "narration", text: answered }], ruling },
+        { blocks, ruling },
       ];
       const http = { request: vi.fn(async () => ({ status: 200, headers: {}, text: JSON.stringify({
         choices: [{ finish_reason: "stop", message: { content: JSON.stringify(replies.shift()) } }],
@@ -236,17 +235,16 @@ describe("R24 bounded fast forward", () => {
       expect(current.response_point).toEqual({ type: "npc_question_pending", question, asker_display_name: "守卫" });
       expect(current.latest_blocks.map(block => block.text)).toEqual([label, question]);
       expect(JSON.stringify(current)).not.toContain(answered);
-      expect(http.request).toHaveBeenCalledTimes(5);
+      expect(http.request).toHaveBeenCalledTimes(2);
       const rows = await sqlite.query<{ payload: string }>(
         "SELECT payload FROM xl_events WHERE campaign_id=? ORDER BY rowid", [intro.campaign_id]);
-      expect(rows.map(row => JSON.parse(row.payload).event).filter(event => event.type === "story_time_advanced"))
-        .toEqual([elapsed]);
+      expect(rows.map(row => JSON.parse(row.payload).event.change?.minutes).filter(Boolean)).toEqual([elapsed.minutes]);
     } finally { await database.dispose(); }
   });
 
   it.each([
     { label: "going past the user budget in one step", minutes: 30, events: [{ type: "story_time_advanced", minutes: 31 }] },
-    { label: "accumulating time beyond the next opportunity", minutes: 600, events: [
+    { label: "accumulating time beyond the authorized duration", minutes: 120, events: [
       { type: "story_time_advanced", minutes: 60 }, { type: "story_time_advanced", minutes: 61 },
     ] },
     { label: "automatic sleep when only waiting was authorized", minutes: 120, events: [
@@ -275,7 +273,7 @@ describe("R24 bounded fast forward", () => {
     } finally { await database.dispose(); }
   });
 
-  it.each([false, true])("stops at a genuine new question and rejects elapsed time after contact (%s)", async (overshoot) => {
+  it.each([false, true])("stops at a genuine new question and rejects time beyond the requested cap after contact (%s)", async (overshoot) => {
     const database = await createSqliteSandbox();
     try {
       const opening = { ...openingState(), intro_pending: false, location: "pox_temple" as const };
@@ -285,7 +283,7 @@ describe("R24 bounded fast forward", () => {
       const events: WorldEvent[] = [
         { type: "story_time_advanced", minutes: 10 }, { type: "scene_contact", mode: "face_to_face" },
       ];
-      if (overshoot) events.push({ type: "story_time_advanced", minutes: 10 });
+      if (overshoot) events.push({ type: "story_time_advanced", minutes: 21 });
       const narrator = { propose: vi.fn(async (): Promise<NarrativeProposal> => ({
         blocks: [{ kind: "dialogue", speaker: "pianpian", text: question }],
         events, response_point: { type: "npc_question_pending", question }, sources: [],
@@ -337,26 +335,24 @@ describe("R24 bounded fast forward", () => {
     } finally { await database.dispose(); }
   });
 
-  it("does not give routine narration permission to wait or act for the player", async () => {
+  it("allows the host to set elapsed time for continuation without player actions", async () => {
     const database = await createSqliteSandbox();
     try {
       const runtime = await createFixtureRuntime({
         sqlite: database.open(), http: offlineHttp, secrets: memorySecrets(), storySource,
-        narrator: { propose: async () => narration("又等了一天。", [{ type: "time_elapsed", minutes: 1440 }]) },
+        narrator: { propose: async () => narration("一日过去，雨还未停。", [{ type: "time_elapsed", minutes: 1440 }]) },
       }, { ...openingState(), intro_pending: false, response_point: { type: "continue_allowed" } });
       const start = await runtime.createCampaign({});
       const accepted = await submit(runtime, start, { command_type: "continue_narration", payload: {} });
       const turn = await waitTurn(runtime, start.campaign_id, accepted.turn_id!,
         ({ phase }) => phase === "committed" || phase === "failed");
-      expect(turn).toMatchObject({ phase: "failed", error: { code: "INVALID_PROPOSAL" } });
-      expect((await runtime.getPlayerState(start.campaign_id)).scene_meta).toEqual(start.scene_meta);
+      expect(turn.phase).toBe("committed");
+      expect((await runtime.getPlayerState(start.campaign_id)).scene_meta.lunar_date).toContain("十一");
     } finally { await database.dispose(); }
   });
 
   it.each([
-    { label: "the afterword has started", ending: { outcome: "HE", phase: "afterword" } },
-    { label: "Zhiyou died", ending: { zhiyou_alive: false } },
-    { label: "Pianpian died before an ending was announced", ending: { health: "dead" } },
+    { label: "the campaign is finished", ending: { outcome: "HE", phase: "finished" } },
   ] satisfies { label: string; ending: Partial<ReturnType<typeof endingFor>> }[])("rejects a direct request when $label", async ({ ending }) => {
     const database = await createSqliteSandbox();
     try {

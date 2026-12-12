@@ -1,5 +1,4 @@
 import type { PresentationSuggestion, WorldState } from "@xueluo/contracts/internal";
-import { getStoryMoment } from "./calendar.js";
 
 // Private visual descriptions condensed from 00#cg. Only the asset metadata is projected.
 export const illustrations = {
@@ -29,44 +28,26 @@ export interface IllustrationApproval {
 
 export const illustrationAssetId = (id: IllustrationId) => "cg_" + id.slice(2);
 
-export function isAfterword(state: WorldState): boolean {
+function isAfterword(state: WorldState): boolean {
   return state.ending?.phase === "afterword" || state.ending?.phase === "finished";
 }
 
-function allowsStage(id: IllustrationId, state: WorldState, allowArrival: boolean): boolean {
-  const ending = state.ending;
-  if (id === "cg07") {
-    return !!ending && isAfterword(state) && ending.left_estate && !!ending.departed_via && ending.together &&
-      ending.zhiyou_alive && !!ending.outcome && !["BE", "NE"].includes(ending.outcome) &&
-      ending.health !== "ill_at_risk" && ending.health !== "dead";
-  }
-  if (ending?.departed_via || ending?.outcome) return false;
-
-  const { date } = getStoryMoment(state);
-  const { location } = state;
-  if (id === "cg01" || id === "cg02" || id === "cg03") {
-    const templeArea = ["pox_temple", "pox_temple_laundry", "observation_ward", "city_street"].includes(location);
-    return date.month === 2 && date.day >= 10 && date.day < 15 && (templeArea || allowArrival);
-  }
-  const palaceArea = location.startsWith("prince_residence") || location === "courtyard" || location === "courtyard_outer_wall";
-  const palacePhase = date.month > 2 || (date.month === 2 && date.day >= 13);
-  if (id === "cg06") return palaceArea || (allowArrival && palacePhase);
-  return palacePhase && (palaceArea || allowArrival);
-}
-
-export function illustrationBlockReason(id: IllustrationId, state: WorldState, exposed: ReadonlySet<string>,
-  allowArrival = false): IllustrationBlockReason | undefined {
+function unavailable(id: IllustrationId, state: WorldState, exposed: ReadonlySet<string>): IllustrationBlockReason | undefined {
   if (exposed.has(illustrationAssetId(id))) return "already_exposed";
   if (state.intro_pending) return "intro_pending";
-  // Arrival previews consider the scene a player action may reach. Commit checks the actual final state.
-  if (!allowArrival || id === "cg07") {
-    if (state.visibility === "behind_wall" || state.visibility === "unknown_voice" ||
-        (state.visibility === "offstage" && id !== "cg07") ||
-        (id === "cg06" && !state.identity_known)) return "visibility";
-  }
-  if (!allowsStage(id, state, allowArrival)) return "story_phase";
+  // Keep the epilogue image private until the host opens the epilogue.
+  if (id === "cg07" && !isAfterword(state)) return "story_phase";
 }
 
-export function possibleIllustrations(state: WorldState, exposed: ReadonlySet<string> = new Set(), allowArrival = false): IllustrationId[] {
-  return (Object.keys(illustrations) as IllustrationId[]).filter(id => !illustrationBlockReason(id, state, exposed, allowArrival));
+export function illustrationBlockReason(id: IllustrationId, state: WorldState, exposed: ReadonlySet<string>): IllustrationBlockReason | undefined {
+  const reason = unavailable(id, state, exposed);
+  if (reason) return reason;
+  if (state.visibility === "behind_wall" || state.visibility === "unknown_voice" ||
+      (state.visibility === "offstage" && id !== "cg07") ||
+      (id === "cg06" && !state.identity_known)) return "visibility";
+}
+
+export function possibleIllustrations(state: WorldState, exposed: ReadonlySet<string> = new Set()): IllustrationId[] {
+  // The opening view can change during the turn. Only the committed scene controls visibility.
+  return (Object.keys(illustrations) as IllustrationId[]).filter(id => !unavailable(id, state, exposed));
 }

@@ -4,12 +4,11 @@ import type { GameRuntimePort, StreamEvent } from "@xueluo/contracts";
 import type { GenerationStage, NarrativeProposal, StoryContext, Narrator, WorldEvent } from "@xueluo/contracts/internal";
 import type { SqliteDriver } from "@xueluo/contracts/ports";
 import type { SqliteRepository, StoryTransaction } from "../storage/index.js";
-import { approveNarrative, InvalidProposal, lockedTutorialProposal, projectBlocks } from "../domain/narrative.js";
+import { approveNarrative, InvalidProposal, projectBlocks } from "../domain/narrative.js";
 import { approveCues } from "../domain/presentation.js";
 import { displayBlocks } from "../domain/expression.js";
 import { reduceEvent, reduceEvents } from "../domain/reducer.js";
-import { GATE_RULE, makeDecision, resolveFateRoll } from "../domain/rules.js";
-import { finalizeEndingTurn } from "../domain/ending-turn.js";
+import { makeDecision, resolveFateRoll } from "../domain/rules.js";
 import { ModelError } from "../providers/index.js";
 import { summarizeZodIssues } from "../narrative/diagnostics.js";
 import { storyHistoryCharacters } from "../narrative/writer.js";
@@ -281,34 +280,34 @@ export class JobRunner {
     };
     try {
       const candidateId = newId("result_");
-      const { state, command } = claim.context;
-      const wineAfterword = command.command_type === "continue_narration" && state.banquet_wine?.joint_deaths &&
-        state.ending?.phase === "afterword" && state.ending.outcome === "PE";
+      const { command } = claim.context;
       const prepare = (proposal: NarrativeProposal, warn?: (reason: string) => void) => {
-        const planned = finalizeEndingTurn(claim.context, approveNarrative(claim.context, proposal, warn ?? (reason => {
+        const planned = approveNarrative(claim.context, proposal, warn ?? (reason => {
           if (!warnings.some(entry => entry.reason === reason)) warnings.push({ attempt: 0, stage: "validating", reason });
-        })));
+        }));
         if (claim.previewOnly && planned.proposal.decision) throw new InvalidProposal("Regeneration cannot reopen a committed decision");
         const resultState = reduceEvents(claim.context.state, planned.events);
+        if (proposal.ruling?.authored_passage && (claim.previewOnly || command.command_type === "ooc_question" ||
+            planned.proposal.decision || resultState.ending?.outcome !== "PE" ||
+            !["afterword", "finished"].includes(resultState.ending.phase))) {
+          throw new InvalidProposal("Unavailable authored passage");
+        }
         const blocks = projectBlocks(planned.proposal, claim.context, candidateId, resultState, planned.events);
         return { proposal, planned, blocks };
       };
       const checked: { result?: ReturnType<typeof prepare> } = {};
       let accepted: ReturnType<typeof prepare>;
       try {
-        const tutorial = lockedTutorialProposal(claim.context.decision);
-        const proposed: NarrativeProposal = claim.context.fate ? {
-          blocks: [{ kind: "narration", text: claim.context.fate.survived
-            ? "过了几日，她的病势终于稳住了。" : "后来得了确讯，她没有熬过这场病。" }],
-          events: [], sources: ["00§2.5"], response_point: { type: "free_action" },
-        } : wineAfterword ? {
-          blocks: (await this.readBanquetAfterword()).map(text => ({ kind: "narration", text })),
-          events: [], sources: ["00§7.4"], response_point: { type: "continue_allowed" },
-        } : tutorial ?? await this.narrator.propose({
+        const proposed = await this.narrator.propose({
           ...claim.context, state: { ...claim.context.state, response_point: claim.displayedResponse },
         }, controller.signal, (proposal, warn) => { checked.result = prepare(proposal, warn); }, stage => this.notifyStage(claim, stage));
         // Fixed or injected narrators may not call the validation hook.
         accepted = checked.result?.proposal === proposed ? checked.result : prepare(proposed);
+        if (proposed.ruling?.authored_passage === "banquet_afterword") {
+          // A host requests a verbatim passage. Workbench overrides still cross the same public-text boundary.
+          const paragraphs = await this.readBanquetAfterword();
+          accepted = prepare({ ...proposed, blocks: paragraphs.map(text => ({ kind: "narration", text })) });
+        }
       } catch (error) {
         await this.failJob(claim, error, "Narration", amendTrace);
         return;
@@ -343,11 +342,13 @@ export class JobRunner {
             const prior = await tx.get<DecisionRow>("decisions", campaignId, turn.replay_decision_id);
             const sameStakes = prior?.action_summary === row.action_summary && prior.success_stakes === row.success_stakes &&
               prior.failure_stakes === row.failure_stakes;
+            // A host replay need not know the legacy scene tag. Keep it on the saved
+            // check if all mechanical details and consequences still match.
             if (prior?.raw_roll != null && sameStakes && prior.proposal.kind === raw.kind &&
-                canonicalJson(prior.proposal.banquet_check ?? null) === canonicalJson(raw.banquet_check ?? null) &&
+                (!raw.banquet_check || canonicalJson(prior.proposal.banquet_check ?? null) === canonicalJson(raw.banquet_check)) &&
                 prior.difficulty_dc === row.difficulty_dc && prior.specialty_key === row.specialty_key && prior.bonus === row.bonus) {
               const locked: DecisionRow = {
-                ...row, status: "rolled_locked", raw_roll: prior.raw_roll, total: prior.total,
+                ...row, proposal: prior.proposal, status: "rolled_locked", raw_roll: prior.raw_roll, total: prior.total,
                 succeeded: prior.succeeded, roll_source: prior.roll_source, source_disclosure: prior.source_disclosure,
               };
               await tx.put("decisions", campaignId, row.decision_id, locked);
@@ -375,18 +376,6 @@ export class JobRunner {
           resultState = reduceEvent(resultState, stageEvent);
           events.push(stageEvent);
         }
-        // Regenerating an authored sequence need not create an identical adoptable copy.
-        if (previewOnly && turn.adopted_id && (claim.context.decision?.rule_ref === GATE_RULE || wineAfterword)) {
-          const prior = await loadCandidate(tx, campaignId, turn.adopted_id);
-          const prose = (items: CandidateRow["blocks"]) => items.map(({ kind, text, speaker }) => ({ kind, text, speaker }));
-          if (canonicalJson(prose(prior.blocks)) === canonicalJson(prose(blocks)) &&
-              canonicalJson(prior.events) === canonicalJson(events) && prior.cues.length === 0 && cues.length === 0) {
-            branch.pending_turn_id = null;
-            turn.phase = "committed";
-            await this.finish(tx, campaign, branch, turn, job, attempt, "turn_status");
-            return;
-          }
-        }
         const candidate: CandidateRow = {
           campaign_id: campaignId, branch_id: branch.branch_id, turn_id: turnId, candidate_id: candidateId,
           blocks, cues, events, result_state: resultState, kind: "result", ever_adopted: !previewOnly,
@@ -410,7 +399,7 @@ export class JobRunner {
           await writeDomainEvents(tx, branch, turn, candidate, events);
         }
         await this.finish(tx, campaign, branch, turn, job, attempt, previewOnly ? "turn_status" : "turn_committed");
-        if (!previewOnly) await ensureFateChoice(tx, campaign, branch);
+        if (!previewOnly && command.command_type !== "ooc_question") await ensureFateChoice(tx, campaign, branch);
       });
       if (resumeLockedAt !== undefined) this.schedule(campaignId, turnId, resumeLockedAt);
     } catch (error) {

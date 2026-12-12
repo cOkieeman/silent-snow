@@ -1,15 +1,15 @@
 import { z } from "zod";
-import { endingEvents, EndingStateSchema } from "./ending.js";
+import { endingEvents, EndingOutcomeSchema, EndingPhaseSchema, EndingStateSchema } from "./ending.js";
 import { BanquetWineEventSchema, BanquetWineStateSchema } from "./banquet-wine.js";
 export type { BanquetWineEvent } from "./banquet-wine.js";
 export { EndingStateSchema, EndingOutcomeSchema, EndingPhaseSchema, FateRecordSchema } from "./ending.js";
 export type { EndingState, EndingOutcome, EndingEvent, FateRecord } from "./ending.js";
 import {
   CONTRACT_VERSION, STORY_VERSION, PlayerCommandSchema, PendingDecisionSchema, PlayerSnapshotSchema,
-  NpcQuestionResponsePointSchema, ResponsePointSchema, SceneMetaSchema, SpecialtySchema, StoryBlockKindSchema, StoryBlockSchema, VisibilitySchema,
+  NpcQuestionResponsePointSchema, PlayerMapAssetIdSchema, ResponsePointSchema, SceneMetaSchema, SpecialtySchema, StoryBlockKindSchema, StoryBlockSchema, VisibilitySchema,
 } from "./public.js";
 
-import { CalendarEventSchemas, CalendarStateSchema, LocationSchema } from "./calendar.js";
+import { CalendarEventSchemas, CalendarMilestoneSchema, CalendarStateSchema, LocationSchema, StoryMomentSchema } from "./calendar.js";
 import { MansionStateSchema, mansionEvents } from "./mansion.js";
 import { BanquetCheckSchema, BanquetSceneSchema, banquetSceneEvents } from "./banquet.js";
 export * from "./banquet.js";
@@ -22,6 +22,32 @@ const stringList = z.array(label).max(1000);
 const branchVersion = z.number().int().nonnegative().safe();
 
 export const RelationStageSchema = z.enum(["none", "offered", "considering", "agreed", "permitted", "completed"]);
+const maps = z.array(PlayerMapAssetIdSchema).max(2);
+export const SupplementStageSchema = z.enum([
+  "W01_FIRST_NIGHT", "W02_POX_TEMPLE_DAY11", "W03_POX_TEMPLE_DAY12_TALK",
+  "W04_HUODE_OLD_LIN", "W05_CITY_SHOP_INVESTIGATION", "W06_DAY15_BANQUET",
+  "W07_COURTYARD_DAILY", "W08_COURTYARD_WALL_SACHET", "W09_INQUIRY_TIGHTENED",
+  "W10_DEPARTURE_FERRY_FATE", "W11_RECONCILIATION",
+]);
+const notes = z.array(label).max(32);
+// Private append-only story changes. The model cannot patch arbitrary state,
+// write control events or supply die results, identifiers, clocks or revisions.
+export const HostChangeSchema = z.strictObject({
+  minutes: z.number().int().min(0).max(10_080).optional(),
+  location: LocationSchema.optional(), location_label: SceneMetaSchema.shape.location_label.optional(),
+  visibility: VisibilitySchema.optional(), identified: z.boolean().optional(), gate_queue: z.boolean().optional(),
+  relationship: RelationStageSchema.optional(), maps: maps.optional(), supplement_stage: SupplementStageSchema.optional(),
+  milestones: z.array(CalendarMilestoneSchema).max(32).optional(), occurred_at: StoryMomentSchema.optional(),
+  inspection_result: CalendarStateSchema.shape.inspection_result,
+  facts: notes.optional(), notes: notes.optional(), items_received: notes.optional(), items_given: notes.optional(),
+  memories: z.array(z.strictObject({ npc: z.string().regex(/^[\p{Script=Han}a-zA-Z0-9_-]+$/u).max(128), fact: label, shared: z.boolean().optional() })).max(32).optional(),
+  request_fate: z.literal(true).optional(),
+  ending: z.strictObject({
+    outcome: EndingOutcomeSchema.optional(), phase: EndingPhaseSchema.exclude(["playing"]).optional(),
+  }).optional(),
+  authored_passage: z.literal("banquet_afterword").optional(),
+});
+export type HostChange = z.infer<typeof HostChangeSchema>;
 export const WorldStateSchema = z.strictObject({
   scene: SceneMetaSchema, location: LocationSchema, visibility: VisibilitySchema, identity_known: z.boolean(),
   player_specialty: SpecialtySchema.nullable(), intro_pending: z.boolean(), gate_queue: z.boolean(),
@@ -34,7 +60,11 @@ export const WorldStateSchema = z.strictObject({
   banquet_scene: BanquetSceneSchema.optional(),
   banquet_wine: BanquetWineStateSchema.optional(),
   ending: EndingStateSchema.optional(),
-  active_stage: z.string().regex(/^char_pianpian_exp_(?:01|03|06|07|08|09|10|11|14|15)$/u).optional(),
+  active_stage: z.string().regex(/^char_pianpian_exp_(?:0[1-9]|1[0-5])$/u).optional(),
+  host: z.strictObject({
+    notes: stringList, maps, supplement_stage: SupplementStageSchema.optional(),
+    fate_requested: z.boolean().optional(), fate_survived: z.boolean().optional(),
+  }).optional(),
 });
 export const WorldEventSchema = z.discriminatedUnion("type", [
   ...CalendarEventSchemas,
@@ -42,6 +72,7 @@ export const WorldEventSchema = z.discriminatedUnion("type", [
   ...banquetSceneEvents,
   BanquetWineEventSchema,
   ...endingEvents,
+  z.strictObject({ type: z.literal("host_recorded"), change: HostChangeSchema }),
   z.strictObject({ type: z.literal("intro_entered") }),
   z.strictObject({ type: z.literal("specialty_selected"), specialty: SpecialtySchema }),
   z.strictObject({ type: z.literal("left_gate_queue") }),
@@ -87,11 +118,24 @@ const NarrativeResponsePointSchema = z.union([
   NpcQuestionResponsePointSchema,
   z.strictObject({ type: z.literal("continue_allowed") }),
 ]);
+// Contact earlier in a turn can differ from the final, offstage view.
+// Normalize it to successive recorded changes before persisting the turn.
+const HostTurnSchema = HostChangeSchema.extend({
+  earlier_contact: z.strictObject({
+    visibility: VisibilitySchema.exclude(["offstage"]), identified: z.boolean().optional(),
+  }).optional(),
+});
+export const HostRulingSchema = HostTurnSchema.extend({
+  response_point: NarrativeResponsePointSchema.optional(), decision: DecisionProposalSchema.optional(),
+  presentation: z.array(PresentationSuggestionSchema).max(16).optional(), suggested_actions: z.unknown().optional(),
+});
+export type HostRuling = z.infer<typeof HostRulingSchema>;
 export const NarrativeProposalSchema = z.strictObject({
   blocks: z.array(ProposalBlockSchema).min(1).max(64),
   events: z.array(WorldEventSchema).max(32), response_point: NarrativeResponsePointSchema,
   decision: DecisionProposalSchema.optional(), presentation: z.array(PresentationSuggestionSchema).max(16).optional(),
   sources: z.array(label).max(64),
+  ruling: HostTurnSchema.optional(),
   // Optional display metadata is filtered after approval. Its validity cannot reject the prose.
   suggested_actions: z.unknown().optional(),
 });

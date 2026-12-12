@@ -15,7 +15,8 @@ export const BanquetSceneSchema = z.strictObject({
 export const banquetSceneEvents = [
   z.strictObject({ type: z.literal("banquet_opening_offered") }),
   z.strictObject({ type: z.literal("banquet_opening_declined") }),
-  z.strictObject({ type: z.literal("banquet_entered"), arrangement_fact: z.string().min(1).max(4096).optional() }),
+  z.strictObject({ type: z.literal("banquet_entered"), arrangement_fact: z.string().min(1).max(4096).optional(),
+    evidence: z.string().trim().min(4).max(240).optional() }),
   z.strictObject({ type: z.literal("banquet_ice_exit") }),
   z.strictObject({ type: z.literal("banquet_check_resolved"), check: BanquetCheckSchema, succeeded: z.boolean() }),
 ] as const;

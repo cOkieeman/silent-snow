@@ -10,7 +10,6 @@ import { reduceEvents } from "../domain/reducer";
 import { editableExpression, preservesAuthoredWords, sameExpression } from "../domain/expression.js";
 import { shouldRollFate } from "../domain/ending.js";
 import { resolveFateRoll } from "../domain/rules.js";
-import { assertBanquetCheck } from "../domain/banquet.js";
 import type { BanquetCheck, FateRecord, WorldEvent, WorldState } from "@xueluo/contracts/internal";
 import { encode, identifier, object, validateCampaign, validateRow, type RecordValue } from "./records";
 import type { Entry, Exposure } from "./transaction";
@@ -53,6 +52,23 @@ function sameJson(left: unknown, right: unknown): boolean {
   const other = right as Record<string, unknown>;
   return Object.keys(left).length === Object.keys(other).length &&
     Object.entries(left).every(([key, value]) => Object.hasOwn(other, key) && sameJson(value, other[key]));
+}
+
+/** Reconstruct the exact saved shape for both branch navigation and archive import. */
+export function replaySavedCandidate(parent: WorldState, events: readonly WorldEvent[], saved: WorldState | null): WorldState | null {
+  if (!saved) return null;
+  const restored = reduceEvents(parent, events);
+  // Before v0.6 a player's words were recorded in knowledge and npc_learned
+  // without the derived shared list. Preserve that shape; the active branch's
+  // adopted events provide disclosure provenance when preparing the next turn.
+  if (parent.shared_knowledge === undefined && saved.shared_knowledge === undefined &&
+      restored.shared_knowledge !== undefined && !restored.host &&
+      events.some(e => e.type === "npc_learned" && e.source === "heard_from_player") &&
+      !events.some(e => e.type === "npc_learned" && e.publicly_known !== undefined)) {
+    const { shared_knowledge: _derived, ...historical } = restored;
+    return sameJson(historical, saved) ? historical : null;
+  }
+  return sameJson(restored, saved) ? restored : null;
 }
 
 function validateBranches(branches: Entry[], candidateIds: Set<string>): void {
@@ -161,7 +177,6 @@ function validateTurns(data: Tables, cid: string, ids: IdSets) {
     if (parsed.banquet_check) {
       const parent = parents.get(view.turn_id);
       if (!parent || view.specialty_key !== parsed.specialty_key) throw new Error("Invalid saved banquet check");
-      assertBanquetCheck(parent, parsed);
     }
     if (view.status === "resolved") decisionsByTurn.set(view.turn_id, { view, banquetCheck: parsed.banquet_check });
   }
@@ -198,7 +213,12 @@ function validateCandidates(data: Tables, cid: string, parents: Map<string, Worl
     const events = array(row.events).map(event => WorldEventSchema.parse(event));
     const resolved = decisionsByTurn.get(identifier(row.turn_id));
     const banquet = events.filter(event => event.type === "banquet_check_resolved");
-    if (row.kind === "result" && resolved?.banquetCheck
+    const host = events.some(event => event.type === "host_recorded");
+    if (host && events.some(event => !["host_recorded", "response_point_set", "tutorial_used",
+        "stage_expression_set", "fate_resolved"].includes(event.type))) {
+      throw new Error("Mixed host and legacy story records");
+    }
+    if (!host && row.kind === "result" && resolved?.banquetCheck
       ? banquet.length !== 1 || !sameJson(banquet[0]!.check, resolved.banquetCheck) || banquet[0]!.succeeded !== resolved.view.succeeded
       : banquet.length > 0) throw new Error("Saved banquet outcome differs from the locked die");
     const fate = fates.get(identifier(row.turn_id));
@@ -213,7 +233,7 @@ function validateCandidates(data: Tables, cid: string, parents: Map<string, Worl
       const turn = identifier(row.turn_id);
       const parent = parents.get(turn);
       const state = WorldStateSchema.parse(row.result_state);
-      if (!parent || !sameJson(reduceEvents(parent, events), state)) throw new Error("Result snapshot differs from its facts");
+      if (!parent || !replaySavedCandidate(parent, events, state)) throw new Error("Result snapshot differs from its facts");
       if (row.ever_adopted) committed.set(identifier(row.candidate_id), { turn, state, events });
     }
   }
@@ -251,7 +271,8 @@ function validateJobsAndOperations(data: Tables, cid: string, blocksById: Map<st
 }
 
 function validateSnapshots(data: Tables, committed: Map<string, AdoptedCandidate>): void {
-  const controls = new Map<string, Array<{ version: number; event: WorldEvent }>>();
+  const controls = new Map<string, Array<{ version: number; turn: string; event: WorldEvent }>>();
+  const stopped = new Map(data.turns.filter(({ value }) => object(value).phase === "stopped").map(({ id, value }) => [id, object(value)]));
   const lastAdoption = new Map<string, number>();
   const groups = new Map<string, { candidate: AdoptedCandidate; seen: Set<number> }>();
   const recorded = new Set<string>();
@@ -264,9 +285,9 @@ function validateSnapshots(data: Tables, committed: Map<string, AdoptedCandidate
     const candidate = nullableId(row.candidate_id);
     const event = WorldEventSchema.parse(row.event);
     if (candidate === null) {
-      if (event.type === "fate_resolved") throw new Error("Fate requires a locked result");
+      if (event.type !== "specialty_selected") throw new Error("Story records require an adopted candidate");
       const prior = controls.get(branch) ?? [];
-      prior.push({ version, event });
+      prior.push({ version, turn: identifier(row.turn_id), event });
       controls.set(branch, prior);
     } else {
       const adopted = committed.get(candidate);
@@ -301,7 +322,17 @@ function validateSnapshots(data: Tables, committed: Map<string, AdoptedCandidate
       // Specialty selection can survive cancelling an as-yet unadopted turn.
       const floor = lastAdoption.get(JSON.stringify([id, headId])) ?? 0;
       const limit = natural(row.state_version);
-      const extra = (controls.get(id) ?? []).filter(item => item.version > floor && item.version <= limit);
+      const extra = (controls.get(id) ?? []).filter(item => {
+        if (item.version > limit) return false;
+        if (item.version > floor) return true;
+        // Switching prose advances the adoption version past the cancelled check.
+        // Its specialty still belongs to this head, even if the chosen candidate changed.
+        if (!head || seed.player_specialty || item.event.type !== "specialty_selected") return false;
+        const check = stopped.get(item.turn);
+        if (!check || check.branch_id !== id || object(check.parent_state).player_specialty !== item.event.specialty) return false;
+        const previous = array(check.parent_history).at(-1);
+        return typeof previous === "string" && committed.get(previous)?.turn === head.turn;
+      });
       const state = reduceEvents(seed, extra.sort((a, b) => a.version - b.version).map(item => item.event));
       if (!sameJson(state, row.state)) throw new Error("Branch snapshot differs from its checkpoint and facts");
     }

@@ -1,19 +1,20 @@
-import type { BanquetCheck, BanquetSceneEvent, DecisionProposal, WorldState } from "@xueluo/contracts/internal";
+import type { BanquetCheck, BanquetSceneEvent, WorldState } from "@xueluo/contracts/internal";
 import { getStoryMoment, reduceCalendarEvent } from "./calendar.js";
 import { endingFor } from "./ending.js";
 
-export class InvalidBanquetEvent extends Error {}
+// Only archived banquet events use these checks. New turns replay host_recorded.
+class InvalidBanquetEvent extends Error {}
 function requireScene(condition: unknown, message: string): asserts condition {
   if (!condition) throw new InvalidBanquetEvent(message);
 }
 
-export function banquetNight(state: WorldState) {
+function banquetNight(state: WorldState) {
   const { date, minute_of_day } = getStoryMoment(state);
   return date.month === 2 && date.day === 15 && minute_of_day >= 18 * 60;
 }
 
 // Earlier campaigns kept the venue in the free location label under the city backdrop.
-export function insideBanquet(state: WorldState) {
+function insideBanquet(state: WorldState) {
   if (state.location === "qianhai_banquet") return true;
   const label = state.scene.location_label;
   return state.location === "city_street" && /前海|什刹海/u.test(label) &&
@@ -25,7 +26,7 @@ export function onBanquetShore(state: WorldState) {
     !/街巷|冰水中/u.test(state.scene.location_label) && !insideBanquet(state);
 }
 
-export function awaitingBanquetExit(state: WorldState) {
+function awaitingBanquetExit(state: WorldState) {
   return insideBanquet(state) && !!state.banquet_scene?.confrontation && !state.banquet_scene.exit;
 }
 
@@ -42,17 +43,6 @@ function checkAvailable(state: WorldState, check: BanquetCheck) {
     const end = endingFor(state);
     requireScene(insideBanquet(state) && !scene?.confrontation && end.zhiyou_alive &&
       (end.duoduo === "unknown" || end.duoduo === "alive_confirmed"), "The banquet confrontation is unavailable or already resolved");
-  }
-}
-
-export function assertBanquetCheck(state: WorldState, proposal: DecisionProposal) {
-  const check = proposal.banquet_check;
-  if (!check) return;
-  requireScene(proposal.kind === "ordinary", "Banquet checks use an ordinary roll");
-  checkAvailable(state, check);
-  if (check.kind === "confrontation") {
-    requireScene(proposal.specialty_key === (check.approach === "quiet" ? "cunning" : "physique"),
-      "The banquet approach and specialty must agree");
   }
 }
 

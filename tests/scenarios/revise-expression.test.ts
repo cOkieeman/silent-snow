@@ -162,10 +162,16 @@ it("keeps old candidate versions when switching candidates and restores their di
   expect(await game.getPlayerState(cid,"reader")).toMatchObject({ reading_cursor: { block_id: original.block_id, block_offset: longer.length } });
   expect((await game.getPlayerState(cid)).latest_blocks.at(-1)).toEqual({ ...original, text: longer });
   const again = await submit(game,restored.snapshot,{ command_type: "adopt_candidate", payload: { candidate_id: other.candidate_id } });
-  const rows = (await repo.exportData(cid)).tables.events.map(row => row.value as { turn_id: string; candidate_id: string; state_version: number });
+  const rows = (await repo.exportData(cid)).tables.events.map(row => row.value as {
+    turn_id: string; candidate_id: string; state_version: number; event: { type: string };
+  });
   const byTurn = rows.filter(row => row.turn_id === state.turn_id);
-  expect(byTurn.map(row => row.candidate_id)).toEqual([original.candidate_id, other.candidate_id]);
-  expect(byTurn.map(row => row.state_version)).toEqual([restored.snapshot.state_version, again.snapshot.state_version]);
+  for (const [candidate, version] of [[original, restored.snapshot.state_version], [other, again.snapshot.state_version]] as const) {
+    const events = byTurn.filter(row => row.candidate_id === candidate.candidate_id);
+    expect(events.map(row => row.event.type)).toEqual(["host_recorded", "response_point_set"]);
+    expect(events.map(row => row.state_version)).toEqual([version, version]);
+  }
+  expect(byTurn).toHaveLength(4);
   expect((await game.importSaveArchive(await game.exportSaveArchive(cid))).ok).toBe(true);
 });
 

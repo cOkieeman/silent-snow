@@ -1,4 +1,5 @@
 import { expect, it, vi } from "vitest";
+import type { StoryContext } from "@xueluo/contracts/internal";
 import type { HttpRequest } from "@xueluo/contracts/ports";
 import { createGameRuntime } from "@xueluo/engine";
 import { internalFixtures } from "../../packages/contracts/src/fixtures/internal.js";
@@ -41,18 +42,22 @@ it.each(["anthropic", "openai_compatible"] as const)("keeps %s reasoning out of 
   }
 });
 
-it("repairs the tutorial proposal and commits the locked GM roll without another model request", async () => {
+it("repairs only an invalid tutorial field and gives the host the one locked GM roll", async () => {
   const sandbox = await createSqliteSandbox();
   const warning = vi.spyOn(console, "warn").mockImplementation(() => {});
   try {
     const sqlite = sandbox.open();
     const prompts: Array<{ system: string; user: string }> = [];
-    const { blocks: _blocks, ...initialForm } = internalFixtures.S01.proposals[0]!;
+    const decision = internalFixtures.S01.proposals[0]!.decision!;
     const blocks = [{ kind: "narration", text: "队伍里的人声一阵紧似一阵，眼前两人的声音仍隔在另一层风里。" }];
+    const resolution = (text: string) => JSON.stringify({ blocks: [{ kind: "narration", text }],
+      ruling: { facts: ["前头两人谈到了城里的病。"], suggested_actions: [] } });
     const answers = [
-      JSON.stringify({ blocks }),
-      JSON.stringify({ events: [], response_point: { type: "free_action" } }),
-      JSON.stringify({ ...initialForm, sources: [] }),
+      JSON.stringify({ blocks, ruling: { decision: { ...decision, difficulty_dc: 25 } } }),
+      JSON.stringify({ blocks, ruling: { decision } }),
+      resolution("你听清前头两人谈到了城里的病。"),
+      resolution("隔着半步，你听见他们提起城里的病。"),
+      resolution("风声一歇，前头两人谈病的话听得真切。"),
     ];
     const request = async (req: HttpRequest) => {
       const { messages } = JSON.parse(req.body!) as { messages: Array<{ role: string; content: string }> };
@@ -76,7 +81,7 @@ it("repairs the tutorial proposal and commits the locked GM roll without another
       "confirm_decision_gm_roll", "choose_player_self_roll", "submit_player_roll", "cancel_decision", "player_action", "backtrack_to_turn", "activate_branch",
     ]);
     expect(selected.snapshot.latest_blocks).toEqual(expect.arrayContaining([
-      expect.objectContaining({ kind: "narration", text: expect.stringContaining("侧耳") }),
+      expect.objectContaining({ kind: "narration", text: blocks[0]!.text }),
     ]));
     expect((await runtime.getTurn(cid, action.turn_id!)).candidates).toEqual([]);
     const roll = command(selected.snapshot, { command_type: "confirm_decision_gm_roll", payload: { decision_id } });
@@ -87,12 +92,13 @@ it("repairs the tutorial proposal and commits the locked GM roll without another
     expect(turn.phase).toBe("committed");
     expect(turn.decision).toMatchObject({ decision_id, status: "resolved", succeeded: true, roll_source: "tutorial_scripted" });
     expect(prompts.map(({ system }) => system.match(/^【[^】]+】/u)?.[0])).toEqual([
-      "【正文生成】", "【协议提取】", "【协议提取】",
+      "【正文生成】", "【正文生成】", "【正文生成】",
     ]);
-    expect(expectPromptRepair(prompts[1]!.user, prompts[2]!.user)).toContain("本轮玩家已主动细听");
+    expect(expectPromptRepair(prompts[0]!.user, prompts[1]!.user)).toContain("difficulty_dc");
+    expect(JSON.parse(prompts[2]!.user).已定判定).toMatchObject({ 骰值: turn.decision!.raw_roll, 加值: 2, 难度: 10, 结果: "成功" });
     expect(prompts[2]!.system).toBe(prompts[1]!.system);
     const snapshot = await runtime.getPlayerState(cid);
-    expect(snapshot.latest_blocks.some(block => block.kind === "narration" && block.text.includes("旗人十个里头要死八九个"))).toBe(true);
+    expect(snapshot.latest_blocks.some(block => block.kind === "narration" && block.text.includes("前头两人谈到了城里的病"))).toBe(true);
     expect(snapshot.latest_blocks.filter(block => block.kind === "decision_result")).toEqual([
       expect.objectContaining({ decision_snapshot: turn.decision }),
     ]);
@@ -106,7 +112,7 @@ it("repairs the tutorial proposal and commits the locked GM roll without another
       "SELECT json_extract(payload,'$.status') AS status, json_extract(payload,'$.internal_reason') AS internal_reason " +
       "FROM xl_attempts WHERE campaign_id=? AND json_type(payload,'$.internal_reason') IS NOT NULL ORDER BY rowid", [cid]);
     expect(diagnostics).toEqual([
-      { status: "succeeded", internal_reason: expect.stringContaining("missed gate eavesdropping decision") },
+      { status: "succeeded", internal_reason: expect.stringContaining("difficulty_dc") },
     ]);
     expect(warning).toHaveBeenCalledTimes(1);
     expect(turn).not.toHaveProperty("internal_reason");
@@ -114,12 +120,15 @@ it("repairs the tutorial proposal and commits the locked GM roll without another
       const current = await runtime.getPlayerState(cid);
       await submit(runtime, current, { command_type: "regenerate_latest", payload: { turn_id: action.turn_id! } });
       const rewritten = await waitTurn(runtime, cid, action.turn_id!, turn => turn.phase === "committed");
-      expect(rewritten.candidates).toEqual(turn.candidates);
+      expect(rewritten.candidates).toHaveLength(i + 2);
+      expect(rewritten.candidates.filter(c => c.adopted)).toEqual(turn.candidates);
+      expect(rewritten.decision).toEqual(turn.decision);
     }
     expect(await sqlite.query(
       "SELECT json_extract(payload,'$.event.type') type FROM xl_events WHERE turn_id=? ORDER BY rowid", [action.turn_id],
-    )).toEqual([{ type: "specialty_selected" }, { type: "player_observed" }, { type: "tutorial_used" }, { type: "response_point_set" }]);
-    expect(prompts).toHaveLength(3);
+    )).toEqual([{ type: "specialty_selected" }, { type: "host_recorded" }, { type: "tutorial_used" }, { type: "response_point_set" }]);
+    expect(prompts).toHaveLength(5);
+    for (const p of prompts.slice(2)) expect(JSON.parse(p.user).已定判定.骰值).toBe(turn.decision!.raw_roll);
     const imported = await runtime.importSaveArchive(await runtime.exportSaveArchive(cid));
     if (!imported.ok) throw new Error(imported.error.code);
     expect((await runtime.getPlayerState(imported.campaign_id)).latest_blocks.find(block => block.kind === "decision_result")?.decision_snapshot)
@@ -138,13 +147,16 @@ it("repairs the tutorial proposal and commits the locked GM roll without another
   }
 });
 
-it("recovers a failed local tutorial commit after reopening with the original player roll and no model", async () => {
+it("recovers a failed tutorial commit after reopening with the original player roll and no second roll", async () => {
   const sandbox = await createSqliteSandbox();
   const warning = vi.spyOn(console, "warn").mockImplementation(() => {});
   try {
     const sqlite = sandbox.open();
     const gate = internalFixtures.S01;
-    const propose = vi.fn(async () => structuredClone(gate.proposals[0]!));
+    const propose = vi.fn(async (ctx: StoryContext) => ctx.decision ? {
+      blocks: [{ kind: "narration" as const, text: "两个人已经收了声。" }], events: [], sources: [],
+      response_point: { type: "free_action" as const }, ruling: {},
+    } : structuredClone(gate.proposals[0]!));
     const options = { http: offlineHttp, storySource, secrets: memorySecrets() };
     const runtime = await createFixtureRuntime({ ...options, sqlite, narrator: { propose } }, {
       ...gate.initial_state, player_specialty: "cunning",
@@ -168,15 +180,17 @@ it("recovers a failed local tutorial commit after reopening with the original pl
     expect(failed.decision).toMatchObject({ decision_id, raw_roll: 1, total: 3, succeeded: false, status: "rolled_locked" });
     expect(failed.candidates.some(candidate => candidate.adopted)).toBe(false);
     expect((await runtime.getPlayerState(cid)).allowed_commands).toEqual(["regenerate_latest", "activate_branch"]);
-    expect(propose).toHaveBeenCalledTimes(1);
+    expect(propose).toHaveBeenCalledTimes(2);
     await sqlite.close();
 
     const recoveredSqlite = sandbox.open();
-    const reopened = await createGameRuntime({ ...options, sqlite: recoveredSqlite });
+    const reopened = await createFixtureRuntime({ ...options, sqlite: recoveredSqlite, narrator: { propose } }, gate.initial_state);
     const restored = await reopened.getPlayerState(cid);
     await submit(reopened, restored, { command_type: "regenerate_latest", payload: { turn_id } });
     const committed = await waitTurn(reopened, cid, turn_id, turn => turn.phase === "committed" || turn.phase === "failed");
     expect(committed.phase).toBe("committed");
+    expect(propose).toHaveBeenCalledTimes(3);
+    expect(propose.mock.calls[2]![0].decision).toEqual(propose.mock.calls[1]![0].decision);
     expect(committed.decision).toMatchObject({
       decision_id, raw_roll: 1, total: 3, succeeded: false, status: "resolved", roll_source: "player_self_report",
     });
@@ -184,7 +198,7 @@ it("recovers a failed local tutorial commit after reopening with the original pl
     expect(await recoveredSqlite.query<{ type: string }>(
       "SELECT json_extract(payload,'$.event.type') AS type FROM xl_events WHERE campaign_id=? " +
       "AND json_extract(payload,'$.turn_id')=? ORDER BY rowid", [cid, turn_id],
-    )).toEqual([{ type: "tutorial_used" }, { type: "response_point_set" }]);
+    )).toEqual([{ type: "host_recorded" }, { type: "tutorial_used" }, { type: "response_point_set" }]);
     const result = (await reopened.getPlayerState(cid)).latest_blocks.map(block => block.text).join("\n");
     expect(result).toContain("两个人已经收了声");
     expect(result).not.toContain("八九");

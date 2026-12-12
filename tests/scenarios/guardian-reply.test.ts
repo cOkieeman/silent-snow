@@ -23,13 +23,9 @@ afterEach(async () => {
 function ask(question: string, minutes = 0): NarrativeProposal {
   return {
     blocks:[{kind:"dialogue",speaker:"guard",text:question}],
-    events:minutes ? [{type:"time_elapsed",minutes}] : [],
+    events:[], ruling: { minutes },
     response_point:{type:"npc_question_pending",question},sources:[],
   };
-}
-
-function beyondDailyLimit(question: string): NarrativeProposal {
-  return { ...ask(question), events: [{ type: "time_elapsed", minutes: 1440 }, { type: "time_elapsed", minutes: 1 }] };
 }
 
 async function openGate(firstQuestion: string | NarrativeProposal, followUp: NarrativeProposal | NarrativeProposal[]) {
@@ -38,15 +34,16 @@ async function openGate(firstQuestion: string | NarrativeProposal, followUp: Nar
   const request = async (req: HttpRequest) => {
     const {messages} = JSON.parse(req.body!) as {messages:Array<{role:string;content:string}>};
     const user = JSON.parse(messages.find(m => m.role === "user")!.content);
-    const writing = messages[0]!.content.startsWith("【正文生成】");
-    const action = writing ? user.本轮输入 : user.command.payload.text;
+    const action = user.本轮输入;
     let draft: NarrativeProposal | undefined;
     if (action === approach) draft = typeof firstQuestion === "string" ? ask(firstQuestion) : firstQuestion;
-    if (action === playerReply) draft = Array.isArray(followUp) ? (writing ? followUp[0] : followUp.shift()) : followUp;
+    if (action === playerReply) draft = Array.isArray(followUp) ? followUp.shift() : followUp;
     if (!draft) throw new Error("Unexpected model request");
-    const { blocks, ...metadata } = draft;
-    if (!writing) requests.push(action);
-    return {status:200,headers:{},text:JSON.stringify({choices:[{finish_reason:"stop",message:{content:JSON.stringify(writing ? { blocks } : metadata)}}]})};
+    const content = JSON.stringify({ blocks: draft.blocks, ruling: {
+      ...draft.ruling, response_point: draft.response_point, suggested_actions: [],
+    } });
+    requests.push(action);
+    return {status:200,headers:{},text:JSON.stringify({choices:[{finish_reason:"stop",message:{content}}]})};
   };
   const options = {sqlite,http:{request},secrets:memorySecrets(),storySource};
   const game = await createGameRuntime(options);
@@ -90,8 +87,17 @@ it.each([guardQuestion,"你叫什么名字？"])("accepts the player's stated na
   }
 });
 
+it.each([1441, 10_080])("records a host-authorized interval of %i minutes without the former daily cutoff", async minutes => {
+  const run = await openGate(guardQuestion, ask(nextQuestion, minutes));
+  const waiting = await run.act(run.before, approach);
+  const before = await run.elapsed();
+  const reply = await run.act(waiting.state, playerReply);
+  expect(reply.detail.phase).toBe("committed");
+  expect(await run.elapsed()).toBe(before + minutes);
+});
+
 it.each([
-  ["advancing past the cumulative daily limit",beyondDailyLimit(nextQuestion)],
+  ["advancing past the supported interval",ask(nextQuestion, 10_081)],
   ["speaking as the player after asking",{
     ...ask(nextQuestion,1), blocks:[...ask(nextQuestion).blocks,{kind:"dialogue",speaker:"player",text:"我从南边来。"}],
   }],
@@ -124,7 +130,7 @@ it("rejects a fabricated player action inserted between the guard's questions",a
 });
 
 it("reopens a failed answer and regenerates the same turn without resending the player's words or repeating time",async () => {
-  const tooLong = beyondDailyLimit(nextQuestion);
+  const tooLong = ask(nextQuestion, 10_081);
   const run = await openGate(guardQuestion,[tooLong,tooLong,tooLong,ask(nextQuestion,1)]);
   const waiting = await run.act(run.before,approach);
   expect(waiting.detail.phase).toBe("committed");
