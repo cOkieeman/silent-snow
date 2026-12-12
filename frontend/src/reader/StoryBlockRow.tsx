@@ -2,7 +2,6 @@ import { memo, useCallback, useEffect, useRef, useState } from 'react';
 import type { PendingDecision, StoryBlock } from '../contracts/public';
 import { IconCheck, IconCopy, IconHistoryBack, IconRefresh } from '../design/icons';
 import { CheckSlip } from './CheckSlip';
-import { sceneTimeLabel } from '../play/storyTime';
 
 function hydrateDecisionFromResultBlock(block: StoryBlock): PendingDecision | null {
   if (block.decision_snapshot) return block.decision_snapshot;
@@ -71,7 +70,6 @@ export interface TurnActionContext {
 interface StoryBlockRowProps {
   block: StoryBlock;
   isFirstIntro: boolean;
-  isOpening?: boolean;
   isFresh: boolean;
   typewriterReveal?: boolean;
   revealPhase?: BlockRevealPhase;
@@ -95,7 +93,6 @@ interface StoryBlockRowProps {
 export const StoryBlockRow = memo(function StoryBlockRow({
   block,
   isFirstIntro,
-  isOpening,
   isFresh,
   typewriterReveal = false,
   revealPhase,
@@ -212,7 +209,7 @@ export const StoryBlockRow = memo(function StoryBlockRow({
             <span className="story-scene-break-title">{block.text}</span>
             {block.scene_meta && (
               <span className="story-scene-break-meta tabular">
-                {block.scene_meta.lunar_date} · {sceneTimeLabel(block.scene_meta)} ·{' '}
+                {block.scene_meta.lunar_date} · {block.scene_meta.time_of_day} ·{' '}
                 {block.scene_meta.location_label}
               </span>
             )}
@@ -246,7 +243,7 @@ export const StoryBlockRow = memo(function StoryBlockRow({
         .map((p) => p.trim())
         .filter(Boolean);
       return (
-        <div className={isOpening ? 'story-prose is-opening' : 'story-prose'}>
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
           {paras.map((para, pIdx) => (
             <p key={`${block.block_id}_${pIdx}`} className="story-narration">
               {para}

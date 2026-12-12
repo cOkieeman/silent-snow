@@ -2,7 +2,6 @@ import * as Dialog from '@radix-ui/react-dialog';
 import { AnimatePresence, motion } from 'motion/react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { getCachedAsset } from '../contracts/assetManifest';
-import { sceneTimeLabel } from '../play/storyTime';
 import { ConfirmDialog } from '../design/ConfirmDialog';
 import {
   IconBookOpen,
@@ -148,7 +147,7 @@ export function TitleView({ session, active = true }: TitleViewProps) {
             <p className="title-cover-epigraph tabular">
               {resumeScene.location_label}
               <br />
-              {resumeScene.lunar_date}　{sceneTimeLabel(resumeScene)}
+              {resumeScene.lunar_date}　{resumeScene.time_of_day}
             </p>
           ) : (
             <p className="title-cover-epigraph">
@@ -392,7 +391,7 @@ export function TitleView({ session, active = true }: TitleViewProps) {
                                   {isCurrent && <span className="save-now-tag">当前</span>}
                                 </span>
                                 <span className="save-scroll-meta tabular">
-                                  {camp.scene.lunar_date} · {sceneTimeLabel(camp.scene)} ·{' '}
+                                  {camp.scene.lunar_date} · {camp.scene.time_of_day} ·{' '}
                                   {camp.scene.location_label}
                                   {(() => {
                                     const rel = formatRelativeUpdatedAt(camp.updated_at);

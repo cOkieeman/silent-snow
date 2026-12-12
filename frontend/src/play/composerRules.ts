@@ -1,14 +1,19 @@
 import type { KeyboardEvent } from 'react';
-import type { PlayerSnapshot, StoryBlock } from '../contracts/public';
+import type { PlayerSnapshot } from '../contracts/public';
 
 /**
- * Shared composer permission, gate-hint, and IME-safe submit guard
+ * Shared composer permission, gate-hint, fast-forward presets, and IME-safe submit guard
  * consumed identically by Desktop `PlayComposer` and Mobile `MobilePlayBar`.
  */
 
+export const FAST_FORWARD_OPTIONS = [
+  { minutes: 60, label: '半个时辰' },
+  { minutes: 240, label: '两个时辰' },
+  { minutes: 720, label: '至次日' }
+] as const;
+
 export interface ComposerGateState {
   isIntroBlocked: boolean;
-  canAsk: boolean;
   canContinue: boolean;
   canFastForward: boolean;
   canRegenerate: boolean;
@@ -16,8 +21,6 @@ export interface ComposerGateState {
   actionGateHint: string | null;
   softRecoveryHint: string | null;
   isInputBlocked: boolean;
-  placeholder: string;
-  submitLabel: string;
 }
 
 export function submissionType(intro: boolean, mode: 'action' | 'ooc', text: string) {
@@ -33,7 +36,6 @@ export function deriveComposerGateState(
 ): ComposerGateState {
   const isIntroBlocked =
     Boolean(snapshot.intro_pending) || snapshot.allowed_commands.includes('confirm_intro');
-  const canAsk = snapshot.allowed_commands.includes('ooc_question');
 
   const canContinue =
     snapshot.allowed_commands.includes('continue_narration') &&
@@ -53,8 +55,7 @@ export function deriveComposerGateState(
 
   const canFastForward =
     snapshot.allowed_commands.includes('fast_forward') &&
-    (canContinue || snapshot.response_point === 'free_action') &&
-    !isIntroBlocked &&
+    canContinue &&
     !canRewriteFailedTurn;
 
   const actionGateHint = (() => {
@@ -63,12 +64,15 @@ export function deriveComposerGateState(
       return null;
     }
     if (composerMode !== 'action') {
-      if (!canAsk && (snapshot.turn_phase === 'failed' || snapshot.turn_phase === 'stopped')) {
+      if (
+        (snapshot.turn_phase === 'failed' || snapshot.turn_phase === 'stopped') &&
+        !snapshot.allowed_commands.includes('ooc_question')
+      ) {
         return compactCopy
           ? '本轮未落笔，请先切回行动改写重发或点「重试本轮」'
           : '本轮尚未落笔，请先切回「行动」改写重发，或点击上方「重试本轮」';
       }
-      return canAsk ? null : '请先处理当前回合，再场外提问';
+      return null;
     }
     if (snapshot.needs_specialty_setup) {
       return compactCopy ? '请先在上方择定一项本事' : '请先在上方择定方知宥的一项本事';
@@ -98,60 +102,45 @@ export function deriveComposerGateState(
       snapshot.allowed_commands.includes('continue_narration')
     ) {
       return compactCopy
-        ? '请点「更多操作」中的「继续推进」续读下文'
+        ? '请点右侧菜单「继续推进」续读下文'
         : '当前段落需由主持续写，请点击右侧「…」中的「继续推进」';
     }
     return null;
   })();
 
   const softRecoveryHint =
-    !isIntroBlocked && composerMode === 'action' && canRewriteFailedTurn && draft.trim().length === 0
+    composerMode === 'action' && canRewriteFailedTurn && draft.trim().length === 0
       ? compactCopy
         ? '本轮未落笔：可直接改写重发，或点上方「重试本轮」'
         : '本轮尚未落笔：可直接改写重发，或点击上方「重试本轮」'
       : null;
 
-  const asking = composerMode === 'ooc';
-  const placeholder = isIntroBlocked
-    ? '输入“开始”或提出疑问'
-    : asking
-      ? '想问什么？'
-      : snapshot.pending_question
-        ? `回复${snapshot.pending_question.asker_display_name}…`
-        : '写下你的话或动作';
-  const type = submissionType(isIntroBlocked, composerMode, draft);
-  const submitLabel = type === 'confirm_intro' ? '开始' : type === 'ooc_question' ? '提问' : '落笔';
-
   return {
     isIntroBlocked,
-    canAsk,
     canContinue,
     canFastForward,
     canRegenerate,
     canRewriteFailedTurn,
     actionGateHint,
     softRecoveryHint,
-    isInputBlocked: Boolean(actionGateHint),
-    placeholder: actionGateHint ? '等待本轮处理' : placeholder,
-    submitLabel
+    isInputBlocked: Boolean(actionGateHint)
   };
 }
 
 /**
- * Prefer public per-turn suggestions. Only the fixed opening offers local drafts
- * outside developer mode, while its final question is still the current block.
+ * Resolves the recommended action chips shown above the composer:
+ * 1. Prefer live per-turn AI-generated `snapshot.suggested_actions` (shown to all players).
+ * 2. Fall back to scene-aware local suggestions when `includeSceneFallback` is true (e.g. Writer/Dev mode or before first AI turn).
  */
 export function getSuggestedActions(
   snapshot: PlayerSnapshot,
-  includeSceneFallback: boolean,
-  latestBlock?: StoryBlock
+  includeSceneFallback: boolean
 ): string[] {
   if (
     snapshot.pending_decision ||
     snapshot.needs_specialty_setup ||
     snapshot.pending_fate ||
     snapshot.intro_pending ||
-    snapshot.allowed_commands.includes('confirm_intro') ||
     snapshot.ending?.phase === 'afterword' ||
     snapshot.ending?.phase === 'finished' ||
     !snapshot.allowed_commands.includes('player_action')
@@ -171,21 +160,6 @@ export function getSuggestedActions(
       if (cleaned.length >= 3) break;
     }
     if (cleaned.length > 0) return cleaned;
-  }
-
-  if (
-    snapshot.scene.location_label === '永定门外' &&
-    snapshot.turn_phase === 'committed' &&
-    latestBlock?.turn_id === snapshot.current_turn_id &&
-    latestBlock.kind === 'narration' &&
-    latestBlock.text.startsWith('顺治六年二月初十，傍晚。你叫方知宥') &&
-    latestBlock.text.endsWith('你要不要凑近一点偷听？')
-  ) {
-    return [
-      '我把行囊往肩上提了提，往前挪半步，听听他们说什么。',
-      '我不往前凑，只留心当差的人在查什么。',
-      '我问身后的人：“这几天进城都查得这么细吗？”'
-    ];
   }
 
   return includeSceneFallback ? getDevQuickPrompts(snapshot) : [];
@@ -324,6 +298,6 @@ export function isSafeComposerEnterSubmit(
   e: KeyboardEvent<HTMLTextAreaElement | HTMLInputElement>,
   composing: boolean
 ): boolean {
-  if (e.repeat || composing || e.nativeEvent.isComposing || e.keyCode === 229) return false;
+  if (composing || e.nativeEvent.isComposing || e.keyCode === 229) return false;
   return e.key === 'Enter' && !e.shiftKey;
 }

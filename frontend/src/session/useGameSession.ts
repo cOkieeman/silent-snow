@@ -41,8 +41,8 @@ import {
 } from '../platform/diagnosticLog';
 import { resolveSceneBgmAsset } from '../presentation/AudioBar';
 import { audioEngine } from '../presentation/audioEngine';
-import { submissionType } from '../play/composerRules';
 import { usePresentationDirector } from '../presentation/director';
+import { submissionType } from '../play/composerRules';
 
 export type NavSection = 'title' | 'play' | 'archive' | 'settings';
 export type ThemeMode = 'paper' | 'ink';
@@ -95,7 +95,7 @@ const DEFAULT_PREFS: UiPreferences = {
   reducedMotion: false,
   motionPreference: 'system',
   sceneTransition: true,
-  typewriterReveal: false,
+  typewriterReveal: true,
   audioMuted: false,
   audioVolume: 0.55,
   audioBgmVolume: 1,
@@ -136,6 +136,11 @@ export function useGameSession() {
   );
 
   const [section, setSection] = useState<NavSection>('title');
+  const [modelSettingsRequest, setModelSettingsRequest] = useState(0);
+  const openModelSettings = useCallback(() => {
+    setModelSettingsRequest(n => n + 1);
+    setSection('settings');
+  }, []);
   const [manifest, setManifest] = useState<PublicAssetManifest | null>(null);
   const [campaigns, setCampaigns] = useState<CampaignSummary[]>([]);
   const [snapshot, setSnapshot] = useState<PlayerSnapshot | null>(null);
@@ -160,17 +165,8 @@ export function useGameSession() {
     prefs.reducedMotion,
     systemPrefersReduced
   );
-  const [drafts, setDrafts] = useState({ action: '', ooc: '' });
-  const [modelSettingsRequest, setModelSettingsRequest] = useState(0);
-  const openModelSettings = useCallback(() => {
-    setModelSettingsRequest(n => n + 1);
-    setSection('settings');
-  }, []);
-  const [selectedMode, setComposerMode] = useState<'action' | 'ooc'>('action');
-  const isIntro = Boolean(snapshot?.intro_pending || snapshot?.allowed_commands.includes('confirm_intro'));
-  const composerMode = isIntro ? 'ooc' : selectedMode;
-  const draft = drafts[composerMode];
-  const draftKey = snapshot ? DRAFT_KEY_PREFIX + snapshot.campaign_id + '_' + snapshot.branch_id : '';
+  const [draft, setDraft] = useState('');
+  const [composerMode, setComposerMode] = useState<'action' | 'ooc'>('action');
   const [busy, setBusy] = useState(false);
   const [generatingTurnId, setGeneratingTurnId] = useState<string | null>(null);
   const [generationStage, setGenerationStage] = useState<GenerationStage | null>(null);
@@ -186,12 +182,6 @@ export function useGameSession() {
   const lastSubmittedInputRef = useRef<{
     campaignId: string;
     branchId: string;
-    mode: 'action' | 'ooc';
-    text: string;
-  } | null>(null);
-  const submittedDraftRef = useRef<{
-    key: string;
-    turn: string;
     mode: 'action' | 'ooc';
     text: string;
   } | null>(null);
@@ -272,64 +262,45 @@ export function useGameSession() {
     ) {
       lastRetryableCmdRef.current = null;
     }
-    setComposerMode('action');
-    const seed = pendingBranchSeedRef.current;
-    pendingBranchSeedRef.current = null;
-    let action = seed ?? '';
-    let ooc = '';
-    if (draftKey) {
-      try {
-        action = seed ?? localStorage.getItem(draftKey) ?? '';
-        const oldOoc = localStorage.getItem(draftKey + '_ooc');
-        // An older build kept prelude questions in its only draft slot.
-        if (seed === null && snapshot?.intro_pending && oldOoc === null && action) {
-          ooc = action;
-          localStorage.setItem(draftKey + '_ooc', ooc);
-          localStorage.removeItem(draftKey);
-          action = '';
-        } else {
-          ooc = oldOoc ?? '';
-          if (seed !== null) localStorage.setItem(draftKey, seed);
-        }
-      } catch {
-        // The in-memory drafts remain usable without Web Storage.
-      }
+    if (!snapshot) {
+      setDraft('');
+      return;
     }
-    setDrafts({ action, ooc });
-  }, [draftKey]);
+    const key = `${DRAFT_KEY_PREFIX}${snapshot.campaign_id}_${snapshot.branch_id}`;
+    if (pendingBranchSeedRef.current !== null) {
+      const seeded = pendingBranchSeedRef.current;
+      pendingBranchSeedRef.current = null;
+      setDraft(seeded);
+      try {
+        localStorage.setItem(key, seeded);
+      } catch {
+        // ignore
+      }
+      return;
+    }
+    try {
+      const saved = localStorage.getItem(key);
+      setDraft(saved ?? '');
+    } catch {
+      setDraft('');
+    }
+  }, [snapshot?.campaign_id, snapshot?.branch_id]);
 
   const updateDraft = useCallback(
-    (next: string, mode: 'action' | 'ooc' = composerMode) => {
-      setDrafts(prev => ({ ...prev, [mode]: next }));
-      if (!draftKey) return;
+    (next: string) => {
+      setDraft(next);
+      if (!snapshot) return;
       try {
-        localStorage.setItem(draftKey + (mode === 'ooc' ? '_ooc' : ''), next);
+        localStorage.setItem(
+          `${DRAFT_KEY_PREFIX}${snapshot.campaign_id}_${snapshot.branch_id}`,
+          next
+        );
       } catch {
-        // Editing must still work when persistence is unavailable.
+        // ignore
       }
     },
-    [draftKey, composerMode]
+    [snapshot]
   );
-
-  // Acceptance only queues a job. Keep its draft until an answer actually arrives.
-  useEffect(() => {
-    const sent = submittedDraftRef.current;
-    if (!sent || busy || !snapshot || generatingTurnId) return;
-    if (sent.key !== draftKey) {
-      submittedDraftRef.current = null;
-      return;
-    }
-    if (sent.turn !== snapshot.current_turn_id ||
-        snapshot.turn_phase === 'accepted' || snapshot.turn_phase === 'generating' ||
-        snapshot.turn_phase === 'decision_locked_pending_narration') return;
-    if (snapshot.turn_phase === 'failed' || snapshot.turn_phase === 'stopped') {
-      // A retry keeps its turn id. Never replace newer edits when it finishes.
-      return;
-    }
-    submittedDraftRef.current = null;
-    if (drafts[sent.mode].trim() === sent.text) updateDraft('', sent.mode);
-    if (sent.mode === 'ooc') setComposerMode('action');
-  }, [snapshot, busy, generatingTurnId, draftKey, drafts, updateDraft]);
 
   const flushPendingExposures = useCallback(
     async (rt: GameRuntimePort, campaignId: string) => {
@@ -564,27 +535,20 @@ export function useGameSession() {
       }
     };
 
-    const onGesture = (event: Event) => {
-      if (event.target instanceof Element && event.target.closest('.audio-pill')) return;
+    const onGesture = () => {
       void tryStart();
     };
 
-    // A touch pointerdown precedes browser user activation. The subsequent click
-    // is trusted on both touch and desktop, and Enter also covers keyboard play.
-    const listen = () => {
-      if (cancelled || audioEngine.isActuallyPlaying()) return;
-      window.addEventListener('click', onGesture, { once: true, passive: true });
-      window.addEventListener('keydown', onGesture, { once: true, passive: true });
-    };
-    if (window.xueluoDesktop?.isElectron || navigator.userActivation?.hasBeenActive) {
-      void tryStart().then(listen);
-    } else {
-      listen();
-    }
+    void tryStart().then(() => {
+      if (!cancelled && !audioEngine.isActuallyPlaying()) {
+        window.addEventListener('pointerdown', onGesture, { once: true, passive: true });
+        window.addEventListener('keydown', onGesture, { once: true, passive: true });
+      }
+    });
 
     return () => {
       cancelled = true;
-      window.removeEventListener('click', onGesture);
+      window.removeEventListener('pointerdown', onGesture);
       window.removeEventListener('keydown', onGesture);
     };
   }, [
@@ -671,6 +635,7 @@ export function useGameSession() {
         setGeneratingTurnId(null);
         setPendingUserInput(null);
         seedHistoricalCues(`${snap.campaign_id}:${snap.branch_id}`, effectiveCues);
+        setDraft('');
         setSection('play');
       } catch (err) {
         showToast(err instanceof Error ? err.message : '开启新局失败');
@@ -768,11 +733,10 @@ export function useGameSession() {
         });
 
         lastRetryableCmdRef.current = null;
-        if ((commandType === 'ooc_question' || commandType === 'player_action') && typeof payload.text === 'string') {
-          const turn = res.turn_id ?? res.snapshot?.current_turn_id;
-          if (turn) submittedDraftRef.current = {
-            key: draftKey, turn, mode: commandType === 'ooc_question' ? 'ooc' : 'action', text: payload.text
-          };
+        if (commandType === 'confirm_intro') {
+          // A pre-game question must never become an action in the story.
+          updateDraft('');
+          setComposerMode('action');
         }
         if (res.async_accepted && res.turn_id) {
           setGeneratingTurnId(res.turn_id);
@@ -819,23 +783,21 @@ export function useGameSession() {
         setBusy(false);
       }
     },
-    [snapshot, busy, generatingTurnId, runtime, refreshActiveCampaign, inspectAndRevealCg, showToast, draftKey]
+    [snapshot, busy, generatingTurnId, runtime, refreshActiveCampaign, inspectAndRevealCg, showToast, updateDraft]
   );
-
-  const confirmIntro = useCallback(async () => {
-    if (!isIntro || busy || generatingTurnId) return;
-    if (await dispatchCommand('confirm_intro')) {
-      if (draft.trim() === '开始') updateDraft('', 'ooc');
-      setComposerMode('action');
-    }
-  }, [isIntro, busy, generatingTurnId, dispatchCommand, draft, updateDraft]);
 
   const sendInput = useCallback(async () => {
     const clean = draft.trim();
-    if (!clean || busy || generatingTurnId || section !== 'play') return;
-    const mode = composerMode;
+    if (!clean) return;
+    const isIntro =
+      Boolean(snapshot?.intro_pending) ||
+      Boolean(snapshot?.allowed_commands.includes('confirm_intro'));
+    const mode: 'action' | 'ooc' = isIntro ? 'ooc' : composerMode;
     const type = submissionType(isIntro, mode, clean);
-    if (type === 'confirm_intro') return confirmIntro();
+    if (type === 'confirm_intro') {
+      await dispatchCommand(type);
+      return;
+    }
     if (snapshot) {
       lastSubmittedInputRef.current = {
         campaignId: snapshot.campaign_id,
@@ -854,13 +816,38 @@ export function useGameSession() {
     }
     setPendingUserInput({ mode, text: clean, startedAt: Date.now() });
     const ok = await dispatchCommand(type, { text: clean });
-    if (!ok) setPendingUserInput(null);
-  }, [draft, busy, generatingTurnId, section, isIntro, confirmIntro, composerMode, snapshot, dispatchCommand]);
+    if (ok) {
+      updateDraft('');
+      if (composerMode === 'ooc') setComposerMode('action');
+    } else {
+      setPendingUserInput(null);
+    }
+  }, [draft, composerMode, snapshot, dispatchCommand, updateDraft]);
 
-  const sendQuickAction = useCallback((text: string) => {
-    if (section !== 'play' || busy || generatingTurnId || composerMode !== 'action' || !text.trim()) return;
-    updateDraft(draft ? draft + '\n' + text : text);
-  }, [section, busy, generatingTurnId, composerMode, draft, updateDraft]);
+  const sendQuickAction = useCallback(
+    async (text: string) => {
+      if (snapshot) {
+        lastSubmittedInputRef.current = {
+          campaignId: snapshot.campaign_id,
+          branchId: snapshot.branch_id,
+          mode: 'action',
+          text
+        };
+        try {
+          sessionStorage.setItem(
+            `xueluo_last_input_${snapshot.campaign_id}_${snapshot.branch_id}`,
+            JSON.stringify({ mode: 'action', text })
+          );
+        } catch {
+          // ignore
+        }
+      }
+      setPendingUserInput({ mode: 'action', text, startedAt: Date.now() });
+      const ok = await dispatchCommand('player_action', { text });
+      if (!ok) setPendingUserInput(null);
+    },
+    [dispatchCommand, snapshot]
+  );
 
   const toggleAudioPlayback = useCallback(
     async (trackId: string | null, bgmUrl: string | null) => {
@@ -962,7 +949,7 @@ export function useGameSession() {
       return;
     }
     setComposerMode(restored.mode);
-    updateDraft(restored.text, restored.mode);
+    updateDraft(restored.text);
     setErrorBanner(null);
     setComposerFocusSeq((n) => n + 1);
     showToast('已将上轮内容填回输入框，可修改后重新发送');
@@ -981,7 +968,7 @@ export function useGameSession() {
       if (cleanUntil) {
         setPendingUserInput({
           mode: 'action',
-          text: `等到${cleanUntil}`,
+          text: `快进至：${cleanUntil}`,
           startedAt: Date.now()
         });
       }
@@ -991,8 +978,13 @@ export function useGameSession() {
         ...(cleanUntil ? { until: cleanUntil } : {})
       });
       if (ok) {
-        // Acceptance is not a settled time change. A scene can interrupt the wait.
-        showToast('正在等候…');
+        showToast(
+          cleanUntil
+            ? `正在快进至「${cleanUntil}」`
+            : minutes >= 720
+              ? '已快进至次日'
+              : `已推进 ${minutes >= 60 ? `${minutes / 60} 小时` : `${minutes} 分钟`}`
+        );
       } else if (cleanUntil) {
         setPendingUserInput(null);
       }
@@ -1012,6 +1004,7 @@ export function useGameSession() {
       if (ok) {
         if (cleanSeed) {
           setComposerMode('action');
+          setDraft(cleanSeed);
           setComposerFocusSeq((n) => n + 1);
           showToast('已另开支线回溯至此，原行动已填回输入框，可直接修改或重写');
         } else {
@@ -1176,17 +1169,14 @@ export function useGameSession() {
   recordCgExposureRef.current = recordCgDisplayed;
 
   const saveReadingPosition = useCallback(
-    (blockId: string, blockOffset = 0) => {
+    (blockId: string, offsetRatio = 0) => {
       if (!snapshot) return;
       void runtime.saveReadingCursor(snapshot.campaign_id, platform.deviceId, {
         branch_id: snapshot.branch_id,
         block_id: blockId,
-        offset_ratio: 0,
-        block_offset: blockOffset,
+        offset_ratio: offsetRatio,
+        block_offset: 0,
         updated_at: new Date().toISOString()
-      }).catch(() => {
-        // A rewind can invalidate an outstanding cursor write. Reading still works.
-        recordDiagnosticEvent('command', '阅读位置未保存', { block_id: blockId }, 'warn');
       });
     },
     [snapshot, runtime, platform.deviceId]
@@ -1199,7 +1189,6 @@ export function useGameSession() {
         setModelConfig(saved);
         const builtin = await runtime.getBuiltinModelStatus();
         setBuiltinModel(builtin);
-        if (saved.has_api_key) setErrorBanner(error => error?.recovery_action === 'configure_model' ? null : error);
         showToast('模型设置已保存');
         return saved;
       } catch (err) {
@@ -1217,7 +1206,6 @@ export function useGameSession() {
         setModelConfig(saved);
         const builtin = await runtime.getBuiltinModelStatus();
         setBuiltinModel(builtin);
-        setErrorBanner(error => error?.recovery_action === 'configure_model' ? null : error);
         showToast(`已切换至${builtin.label || '内置体验模型'}`);
         return saved;
       } catch (err) {
@@ -1276,7 +1264,7 @@ export function useGameSession() {
         snapshot && runtime.isRealEngine
           ? await fetchHostSqliteDiagnostics(snapshot.campaign_id)
           : null;
-      const appVersion = typeof __APP_VERSION__ !== 'undefined' ? __APP_VERSION__ : '0.9.2';
+      const appVersion = typeof __APP_VERSION__ !== 'undefined' ? __APP_VERSION__ : '0.8.8';
       const platformLabel = platform.isNativeAndroid
         ? 'Android APK'
         : platform.isNativeIos
@@ -1368,7 +1356,6 @@ export function useGameSession() {
     setSection,
     openModelSettings,
     modelSettingsRequest,
-    confirmIntro,
     manifest,
     campaigns,
     snapshot,
@@ -1380,7 +1367,7 @@ export function useGameSession() {
     prefs,
     effectiveReducedMotion,
     updatePrefs,
-    draft: pendingUserInput && pendingUserInput.mode === composerMode ? '' : draft,
+    draft,
     updateDraft,
     composerMode,
     setComposerMode,

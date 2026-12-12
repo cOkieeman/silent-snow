@@ -514,7 +514,7 @@
   }
 }
 
-/* === 3. Mobile shell: stage, paper and full-screen reading === */
+/* === 3. Mobile APK Shell (Scheme A: Full-Bleed Portrait Always On + Feathered Lower Text Veil) === */
 .mobile-shell {
   position: relative;
   width: 100%;
@@ -619,7 +619,6 @@
 }
 
 .mobile-play-root {
-  --scene-height: clamp(144px, 30dvh, 360px);
   position: absolute;
   inset: 0;
   overflow: hidden;
@@ -627,52 +626,11 @@
 
 .mobile-stage-backdrop {
   position: absolute;
-  inset: 0 0 auto;
-  height: var(--scene-height);
-  z-index: 1;
-}
-
-.mobile-stage-backdrop.is-gaze {
+  top: 0;
+  left: 0;
+  right: 0;
   height: var(--mobile-stable-vh, 100%);
-}
-
-.mobile-stage-backdrop:not(.is-gaze) .stage-root .stage-sprite-img {
-  top: max(8px, var(--safe-top));
-  height: 181%;
-}
-
-.mobile-stage-backdrop:not(.is-gaze) .stage-acoustic-pill {
-  top: calc(50px + var(--safe-top));
-  bottom: auto;
-  margin: 0 auto;
-}
-
-.mobile-stage-backdrop:not(.is-gaze) .stage-atmosphere {
-  background: linear-gradient(to bottom, transparent 45%, #0b1815bd);
-}
-
-.mobile-stage-backdrop:not(.is-gaze) .stage-bg-layer:not(.is-dimmed),
-.desktop-stage-pane:has(.reading-scene-caption) .stage-bg-layer:not(.is-dimmed) {
-  filter: brightness(1.16);
-}
-
-.mobile-topbar.is-floating .mobile-hud-icon-btn {
-  width: 44px;
-  height: 44px;
-}
-
-.mobile-cover-link {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  min-height: 44px;
-  padding: 0;
-  font: 15px var(--font-serif);
-  color: inherit;
-  text-shadow: 0 1px 4px #12241d;
-  border: none;
-  background: none;
-  white-space: nowrap;
+  z-index: 1;
 }
 
 .mobile-restore-ui-pill {
@@ -696,7 +654,7 @@
   animation: fadeInSoft 220ms var(--ease-mac);
 }
 
-/* One scroll surface shared by all three reading modes. */
+/* Lower Feathered Translucent Text Flow (default) OR Expanded Full-Screen History Sheet */
 .mobile-immersive-dock {
   position: absolute;
   left: 0;
@@ -717,79 +675,82 @@
   pointer-events: none;
 }
 
-.mobile-immersive-dock.is-page {
-  top: var(--scene-height);
-  background: var(--bg-paper);
+/* Default Scheme A Overlay: soft feathered ink-pine mist covering ONLY the bottom ~47% */
+.mobile-immersive-dock.is-overlay {
+  top: auto;
+  height: clamp(290px, 47dvh, 420px);
+  max-height: calc(100% - 56px - var(--keyboard-height));
+  background: linear-gradient(
+    to bottom,
+    rgba(13, 22, 17, 0) 0%,
+    rgba(13, 22, 17, 0.68) 14%,
+    rgba(13, 22, 17, 0.88) 36%,
+    rgba(12, 20, 16, 0.96) 100%
+  );
+  /* Inherit luminous dark-scroll tokens so ALL prose, slips & pickers stay >11:1 contrast */
+  --bg-paper: rgba(16, 27, 21, 0.84);
+  --bg-paper-subtle: rgba(20, 33, 26, 0.88);
+  --bg-surface: rgba(23, 37, 29, 0.88);
+  --bg-surface-hover: rgba(31, 49, 38, 0.92);
+  --bg-chrome: rgba(18, 30, 23, 0.90);
+  --ink-primary: #F2ECE2;
+  --ink-body: #E5DED3;
+  --ink-secondary: #B4C0B6;
+  --ink-tertiary: #8D9B90;
+  --brass: #DFC492;
+  --brass-soft: rgba(223, 196, 146, 0.16);
+  --brass-border: rgba(223, 196, 146, 0.36);
+  --cinnabar: #DE8562;
+  --cinnabar-soft: rgba(222, 133, 98, 0.18);
+  --cinnabar-border: rgba(222, 133, 98, 0.38);
+  --pine-accent: #DFC492;
+  --pine-accent-soft: rgba(223, 196, 146, 0.13);
+  --pine-accent-ink: #142119;
+  --hairline: rgba(235, 227, 212, 0.12);
+  --hairline-strong: rgba(235, 227, 212, 0.22);
   color: var(--ink-primary);
 }
 
+.mobile-immersive-dock.is-overlay .mobile-reader-slot {
+  -webkit-mask-image: linear-gradient(to bottom, transparent 0%, #000 18px, #000 100%);
+  mask-image: linear-gradient(to bottom, transparent 0%, #000 18px, #000 100%);
+}
+
+.mobile-immersive-dock.is-overlay .reader-viewport {
+  padding-top: 20px;
+  padding-bottom: 10px;
+}
+
+.mobile-immersive-dock.is-overlay .check-result-verdict.is-pass {
+  background: rgba(114, 198, 146, 0.2);
+  color: #8FD4A9;
+}
+
 .mobile-veil-head {
-  position: absolute;
-  inset: auto 0 100%;
+  position: relative;
+  height: 22px;
+  flex-shrink: 0;
   display: flex;
   align-items: flex-end;
-  justify-content: space-between;
-  padding: 12px 4% clamp(12px, 2.2dvh, 24px) 6%;
-  gap: 12px;
+  justify-content: flex-end;
+  padding: 0 12px;
   pointer-events: none;
-  background: linear-gradient(transparent, #0e191452);
-}
-
-.reading-scene-caption {
-  display: flex;
-  flex-direction: column;
-  gap: 5px;
-  min-width: 0;
-  font-family: var(--font-serif);
-  text-shadow: 0 2px 7px #0a1814;
-  color: #fff5dc;
-  pointer-events: none;
-}
-
-.reading-scene-caption strong,
-.reading-scene-caption span {
-  white-space: nowrap;
-  text-overflow: ellipsis;
-  overflow: hidden;
-}
-
-.reading-scene-caption strong {
-  letter-spacing: 0.14em;
-  font-weight: 500;
-  font-size: clamp(21px, 3.4dvh, 30px);
-  line-height: 1.35;
-}
-
-.reading-scene-caption span {
-  color: #f4dfbd;
-  font-size: 13px;
-  letter-spacing: 0.08em;
 }
 
 .mobile-veil-expand-btn {
   pointer-events: auto;
   display: inline-flex;
-  flex-shrink: 0;
   align-items: center;
-  gap: 6px;
-  min-height: 44px;
-  margin-bottom: -8px;
-  padding: 0 8px;
-  border: none;
-  background: none;
-  color: #fff5dc;
-  text-shadow: 0 1px 5px #0a1814;
-  font-family: var(--font-serif);
-  font-size: 14px;
-  letter-spacing: 0.06em;
-}
-
-@media (max-height: 500px) {
-  .mobile-play-root { --scene-height: calc(90px + var(--safe-top)); }
-  .mobile-veil-head { padding: 0 3% 8px; }
-  .mobile-veil-head .reading-scene-caption { flex-direction: row; align-items: baseline; gap: 12px; }
-  .mobile-veil-head .reading-scene-caption strong { font-size: 18px; }
-  .mobile-stage-backdrop:not(.is-gaze) .stage-root .stage-sprite-img { top: 0; height: 155%; }
+  gap: 4px;
+  height: 24px;
+  padding: 0 9px;
+  border-radius: var(--radius-pill);
+  border: 1px solid rgba(223, 196, 146, 0.28);
+  background: rgba(16, 27, 21, 0.76);
+  backdrop-filter: blur(10px);
+  color: var(--stage-brass);
+  font-size: 11px;
+  letter-spacing: 0.04em;
 }
 
 /* Explicit Expanded History Book Mode: honors chosen Xuan-Paper or Night-Ink theme */
@@ -897,7 +858,7 @@
   right: 14px;
   bottom: calc(8px + var(--safe-bottom));
   z-index: 40;
-  height: 54px;
+  height: 48px;
   padding: 4px 5px;
   border-radius: 15px;
   display: grid;
@@ -921,13 +882,13 @@
   align-items: center;
   justify-content: center;
   gap: 2px;
-  height: 44px;
+  height: 40px;
   padding: 0 4px;
   border: none;
   border-radius: 11px;
   background: transparent;
   color: inherit;
-  font-size: 12px;
+  font-size: 9.5px;
   font-weight: 500;
   letter-spacing: 0.04em;
   transition:
@@ -938,17 +899,6 @@
 
 .mobile-tab-btn:active:not(:disabled) {
   transform: scale(0.95);
-}
-
-/* Preserve the compact label without making the touch target equally small. */
-.mobile-topbar:not(.is-title-float) .audio-pill.is-compact {
-  position: relative;
-  font-size: 12px;
-}
-.mobile-topbar:not(.is-title-float) .audio-pill.is-compact::after {
-  content: '';
-  position: absolute;
-  inset: -10px 0;
 }
 
 .mobile-bottom-nav.is-on-paper .mobile-tab-btn.is-active {
@@ -974,22 +924,47 @@
   display: none;
 }
 
-:root[data-keyboard-open='true'] .mobile-immersive-dock.is-page {
-  top: calc(52px + var(--safe-top));
+:root[data-keyboard-open='true'] .mobile-immersive-dock.is-overlay {
+  top: calc(42px + var(--safe-top));
+  height: auto;
+  max-height: none;
+  background: color-mix(in srgb, var(--bg-paper) 94%, transparent);
 }
 
-:root[data-keyboard-open='true'] .mobile-veil-head {
+:root[data-keyboard-open='true'] .mobile-immersive-dock.is-overlay .mobile-veil-head {
   display: none;
 }
 
-:root[data-keyboard-open='true'] .mobile-immersive-dock .reader-viewport {
+:root[data-keyboard-open='true'] .mobile-immersive-dock.is-overlay .mobile-reader-slot {
+  -webkit-mask-image: linear-gradient(to bottom, transparent 0%, #000 10px, #000 100%);
+  mask-image: linear-gradient(to bottom, transparent 0%, #000 10px, #000 100%);
+}
+
+:root[data-keyboard-open='true'] .mobile-immersive-dock.is-overlay .reader-viewport {
   padding-top: 10px;
   padding-bottom: 4px;
 }
 
-/* Leave room for the die value or rewrite field when editing inside the book. */
+:root[data-keyboard-open='true'] .mobile-immersive-dock.is-overlay .mobile-play-bar {
+  padding: 4px 10px 6px;
+}
+
+/* While actively typing, hide redundant prompt chips / question banner (input placeholder already indicates asker)
+   so the reader slot keeps 3-4 crisp lines of latest dialogue directly above the composer */
+:root[data-keyboard-open='true'] .mobile-immersive-dock.is-overlay .mobile-bar-notice.is-question,
+:root[data-keyboard-open='true'] .mobile-immersive-dock.is-overlay .mobile-quick-strip {
+  display: none;
+}
+
+/* When typing inside an inline dice slip or turn-rewrite textarea inside the reader, give the reader priority */
 :root[data-keyboard-open='true']
-  .mobile-immersive-dock:has(.mobile-reader-slot :is(input, textarea):focus)
+  .mobile-immersive-dock.is-overlay:has(.mobile-reader-slot :focus-within) {
+  height: clamp(210px, 56%, 290px);
+  max-height: calc(100% - 88px - var(--keyboard-height));
+}
+
+:root[data-keyboard-open='true']
+  .mobile-immersive-dock.is-overlay:has(.mobile-reader-slot :focus-within)
   .mobile-play-bar {
   display: none;
 }
@@ -1196,43 +1171,63 @@
   padding-bottom: 4px;
 }
 
-/* Keep the scene title on the artwork and the book on a clear reading surface. */
+/* ===== v0.7.5 Desktop Play Ambient Backdrop & Stage Feather ===== */
 .desktop-stage-pane {
   position: relative;
 }
 
-.desktop-stage-pane:has(.reading-scene-caption) .stage-footer-bar {
-  display: none;
-}
-
-.desktop-stage-pane:has(.reading-scene-caption) .stage-atmosphere {
-  opacity: 0.5;
-}
-
-.desktop-stage-pane .reading-scene-caption {
+.desktop-stage-feather {
   position: absolute;
-  inset: auto 0 0;
-  z-index: 2;
-  padding: 15% 9% 11%;
-  gap: 12px;
-  background: linear-gradient(transparent, #0b1815ba);
-}
-
-.desktop-stage-pane .reading-scene-caption strong {
-  font-size: clamp(28px, 3.2vw, 50px);
-}
-
-.desktop-stage-pane .reading-scene-caption span {
-  font-size: 15px;
-}
-
-.desktop-stage-pane:has(.stage-exp-strip) .reading-scene-caption {
-  padding-bottom: 78px;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  width: 44px;
+  z-index: 6;
+  pointer-events: none;
+  background: linear-gradient(90deg, transparent, color-mix(in srgb, var(--bg-paper) 92%, transparent));
 }
 
 .desktop-reader-pane {
   position: relative;
   overflow: hidden;
+}
+
+.desktop-reader-pane > *:not(.desktop-reader-ambient-bg):not(.desktop-reader-ambient-veil) {
+  position: relative;
+  z-index: 2;
+}
+
+.desktop-reader-ambient-bg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  opacity: 0.08;
+  filter: blur(12px) saturate(0.58) brightness(1.12);
+  transform: scale(1.06);
+  pointer-events: none;
+  z-index: 0;
+}
+
+:root[data-theme='ink'] .desktop-reader-ambient-bg {
+  opacity: 0.11;
+  filter: blur(10px) saturate(0.76);
+}
+
+.desktop-reader-ambient-veil {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 1;
+  background:
+    radial-gradient(ellipse at 52% 24%, color-mix(in srgb, var(--brass) 7%, transparent), transparent 62%),
+    linear-gradient(
+      180deg,
+      color-mix(in srgb, var(--bg-paper) 84%, transparent) 0%,
+      color-mix(in srgb, var(--bg-paper) 74%, transparent) 55%,
+      color-mix(in srgb, var(--bg-paper) 92%, transparent) 100%
+    );
 }
 
 /* ===== v0.7.7 Commercial Desktop Play Bar, Pure Gaze, Esc Pause Scroll & Crisp Save Thumbnails ===== */

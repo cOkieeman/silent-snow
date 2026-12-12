@@ -1,6 +1,5 @@
 import { AnimatePresence, motion } from 'motion/react';
 import { useEffect, useRef, useState } from 'react';
-import { sceneTimeLabel } from '../play/storyTime';
 import {
   getCachedAsset,
   getWhitelistedPianpianSprites,
@@ -261,7 +260,7 @@ export function CharacterStage({
     }
     setScenePlaque({
       location: scene.location_label,
-      time: `${scene.lunar_date} · ${sceneTimeLabel(scene)}`
+      time: `${scene.lunar_date} · ${scene.time_of_day}`
     });
     if (!reducedMotion) {
       setInkWashKey((k) => k + 1);
@@ -430,9 +429,9 @@ export function CharacterStage({
       {/* Quiet non-duplicate time-mood caption on desktop stage (titlebar already displays date + location once) */}
       {mode === 'desktop' && scene.time_of_day && (
         <div className="stage-footer-bar">
-          <div className="stage-quiet-caption" title={`${scene.location_label} · ${sceneTimeLabel(scene)}`}>
+          <div className="stage-quiet-caption" title={`${scene.location_label} · ${scene.time_of_day}`}>
             <span className="stage-quiet-bar" aria-hidden="true" />
-            <span>{sceneTimeLabel(scene)}</span>
+            <span>{scene.time_of_day}</span>
           </div>
         </div>
       )}

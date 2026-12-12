@@ -1,16 +1,12 @@
 /* Continuous Novel Reading Flow — Strictly NO chat bubbles */
 
 .reader-viewport {
-  --reader-top: clamp(24px, 5.5vh, 70px);
   position: relative;
   flex: 1;
   min-height: 0;
   overflow-y: auto;
   overflow-x: hidden;
-  padding: var(--reader-top) clamp(24px, 5vw, 76px) 28px;
-  overscroll-behavior-y: contain;
-  overflow-anchor: none;
-  container-type: size;
+  padding: 28px 24px 36px;
 }
 
 .reader-column {
@@ -20,7 +16,6 @@
   display: flex;
   flex-direction: column;
   gap: 18px;
-  overflow-wrap: anywhere;
 }
 
 /* Scene break divider */
@@ -97,57 +92,14 @@
 }
 
 /* Main narration prose */
-.story-prose {
-  display: flex;
-  flex-direction: column;
-  gap: 16px;
-}
-
-/* The opening can follow optional pre-game questions. Keep its first line clear. */
-.reader-viewport.is-opening .story-block-wrap:not(:first-child):has(.story-prose.is-opening) {
-  margin-top: var(--reader-top);
-  min-height: calc(100cqh - 20px);
-}
-
-.reader-viewport.is-opening:has(.reader-connection-note) .story-block-wrap:has(.story-prose.is-opening) {
-  min-height: calc(100cqh - 78px);
-}
-
-.reader-connection-note {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-  color: var(--ink-secondary);
-  font-size: 13px;
-  line-height: 1.65;
-}
-
-.reader-connection-note button {
-  flex-shrink: 0;
-  min-height: 44px;
-  color: var(--cinnabar);
-}
-
 .story-narration {
   margin: 0;
   font-family: var(--font-reader);
   font-size: var(--reader-font-size);
   line-height: var(--reader-line-height);
   color: var(--ink-body);
+  text-indent: 2em;
   letter-spacing: 0.015em;
-  text-align: justify;
-}
-
-.story-prose.is-opening .story-narration:first-child::first-letter {
-  font-size: 1.58em;
-  font-weight: 600;
-  line-height: 1;
-}
-
-.story-prose.is-opening .story-narration:last-child:not(:first-child) {
-  color: var(--cinnabar);
-  font-weight: 600;
 }
 
 /* Literary integrated dialogue (never a chat bubble!) */
@@ -364,12 +316,16 @@
   animation: dieTumble 130ms linear infinite;
 }
 
-.check-die-medallion.is-pass {
+.check-die-medallion.is-pass,
+:root[data-theme='ink'] .check-die-medallion.is-pass,
+.mobile-immersive-dock.is-overlay .check-die-medallion.is-pass {
   border-color: rgba(46, 122, 78, 0.72);
   color: #194A2E;
 }
 
-.check-die-medallion.is-fail {
+.check-die-medallion.is-fail,
+:root[data-theme='ink'] .check-die-medallion.is-fail,
+.mobile-immersive-dock.is-overlay .check-die-medallion.is-fail {
   border-color: rgba(156, 62, 42, 0.72);
   color: #8B2618;
 }
@@ -977,10 +933,9 @@
   cursor: not-allowed;
 }
 
-@media (max-width: 959px) {
+@media (max-width: 720px) {
   .reader-viewport {
-    --reader-top: 20px;
-    padding: var(--reader-top) 6% 24px;
+    padding: 12px 15px 18px;
   }
   .reader-column {
     gap: 11px;
@@ -996,11 +951,17 @@
     font-size: 10.5px;
   }
   .story-intro-block {
-    font-size: var(--reader-font-size);
+    font-size: calc(var(--reader-font-size) - 3.5px);
+    line-height: calc(var(--reader-line-height) - 0.16);
   }
   .story-intro-block.is-heading {
-    font-size: calc(var(--reader-font-size) + 2px);
+    font-size: 15.5px;
     padding-bottom: 8px;
+  }
+  .story-narration,
+  .story-dialogue-text {
+    font-size: calc(var(--reader-font-size) - 3px);
+    line-height: calc(var(--reader-line-height) - 0.16);
   }
   .story-speaker-line {
     font-size: 11.5px;
@@ -1017,24 +978,18 @@
     margin-bottom: 2px;
   }
   .story-player-text {
-    font-size: calc(var(--reader-font-size) - 0.5px);
-    line-height: 1.75;
+    font-size: calc(var(--reader-font-size) - 3.5px);
+    line-height: 1.62;
   }
   .story-ooc-block {
     padding: 8px 11px;
-    font-size: calc(var(--reader-font-size) - 1px);
-  }
-  .turn-micro-btn {
-    min-height: 44px;
-    padding: 0 7px;
     font-size: 12px;
   }
-  .intro-action-row .btn,
-  .reader-jump-latest {
-    min-height: 44px;
+  .turn-micro-btn {
+    height: 22px;
+    padding: 0 7px;
+    font-size: 10.5px;
   }
-}
-@media (max-width: 720px) {
   .check-slip,
   .specialty-panel {
     padding: 12px 12px;
