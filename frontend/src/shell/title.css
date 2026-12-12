@@ -1,0 +1,300 @@
+/* 卷首沿原画左侧的帘子排字，保留人物视线。 */
+.title-cover {
+  position: relative;
+  isolation: isolate;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  color: #fdf6e8;
+  background: var(--stage-pine-deep);
+  font-family: var(--font-display);
+}
+
+.title-cover-bg,
+.title-cover-vignette {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.title-cover-bg {
+  z-index: -1;
+}
+
+.title-cover-art {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: 58% 41%;
+}
+
+.title-cover-vignette {
+  background:
+    linear-gradient(90deg, #0b1612e0, #0a1210b8 23%, #0a171424 53%, transparent 81%),
+    linear-gradient(0deg, #0d1813ed, transparent 36%);
+}
+
+.title-cover-content {
+  --margin-x: clamp(44px, 9vw, 177px);
+  --cover-vh: calc(1vh / var(--ui-scale));
+  height: 100%;
+  padding: max(46px, 10 * var(--cover-vh), var(--safe-top)) max(5vw, var(--safe-right))
+    max(6 * var(--cover-vh), var(--safe-bottom)) max(var(--margin-x), var(--safe-left));
+  display: grid;
+  grid-template-columns: 1fr auto;
+  grid-template-rows: 1fr auto;
+  gap: 24px;
+  overflow-y: auto;
+  scrollbar-width: none;
+  text-shadow: 0 2px 8px #121811;
+}
+
+.title-cover-brand {
+  display: flex;
+  align-items: flex-start;
+  gap: clamp(12px, 1.8vw, 32px);
+  grid-column: 1 / -1;
+  text-shadow: 0 2px 15px #161b13b0;
+}
+
+.title-cover-heading {
+  margin: 0;
+  writing-mode: vertical-rl;
+  white-space: nowrap;
+  font-size: clamp(40px, min(8vw, 9.6 * var(--cover-vh)), 100px);
+  font-weight: 600;
+  line-height: 1;
+  letter-spacing: 0.14em;
+}
+
+.title-vertical-era {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 22px;
+  margin-top: 8px;
+  color: var(--stage-brass);
+  font-size: clamp(14px, 1.3vw, 19px);
+  letter-spacing: 0.25em;
+}
+
+.title-vertical-era span {
+  writing-mode: vertical-rl;
+  white-space: nowrap;
+}
+
+.title-cover-seal {
+  color: #ffdbb2;
+  background: #99321f;
+  border: 1px solid #eeaa82;
+  outline: 2px solid #a33c24;
+  padding: 4px 3px;
+  border-radius: 3px;
+  text-shadow: none;
+  font-size: 16px;
+  font-weight: 600;
+  letter-spacing: 0;
+  line-height: 1.22;
+  transform: rotate(-3deg);
+}
+
+.title-game-lead {
+  min-width: 0;
+  display: flex;
+  align-items: flex-start;
+  flex-direction: column;
+  gap: clamp(21px, 4vh, 48px);
+  padding-bottom: calc(5 * var(--cover-vh));
+}
+
+.title-cover-epigraph {
+  max-width: 100%;
+  margin: 0;
+  font-size: clamp(17px, 1.4vw, 22px);
+  line-height: 1.95;
+  letter-spacing: 0.09em;
+  overflow-wrap: anywhere;
+}
+
+.title-game-primary-btn,
+.title-game-link,
+.title-guide button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 44px;
+  min-width: 44px;
+  border: none;
+  background: transparent;
+  padding: 0;
+  font: inherit;
+  color: inherit;
+  text-shadow: inherit;
+  touch-action: manipulation;
+}
+
+.title-game-primary-btn {
+  font-size: clamp(21px, 1.8vw, 30px);
+  font-weight: 600;
+  letter-spacing: 0.19em;
+  gap: 30px;
+  min-height: 61px;
+  color: #ffdfab;
+  border-bottom: 1px solid #dbb475ad;
+  padding-bottom: 10px;
+}
+
+.title-game-menu {
+  display: flex;
+  flex-wrap: wrap;
+  column-gap: clamp(18px, 2vw, 32px);
+  align-self: end;
+  font-size: 15px;
+  color: #fff3df;
+}
+
+.title-game-link {
+  letter-spacing: 0.12em;
+}
+
+.title-game-primary-btn:hover:not(:disabled),
+.title-game-link:hover:not(:disabled) {
+  color: #fff;
+  border-color: currentColor;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  :root:not([data-reduced-motion='true']) .title-game-primary-btn svg {
+    transition: transform var(--dur-normal, 240ms) var(--ease-mac);
+  }
+
+  :root:not([data-reduced-motion='true']) .title-game-primary-btn:is(:hover, :focus-visible) svg {
+    transform: translateX(5px);
+  }
+}
+
+/* 手机保留配乐与日夜开关，点击区与文字菜单等高。 */
+.mobile-topbar.is-title-float .audio-pill,
+.mobile-topbar.is-title-float .mobile-hud-icon-btn {
+  min-width: 44px;
+  height: 44px;
+  border: none;
+  background: transparent;
+  backdrop-filter: none;
+  color: #fff3df;
+  text-shadow: 0 1px 5px #08100d;
+  font-size: 13px;
+}
+
+@media (max-aspect-ratio: 1/1), (max-width: 760px) and (min-height: 591px) {
+  .title-cover-art {
+    object-position: 68% 33%;
+  }
+
+  .title-cover-vignette {
+    background:
+      linear-gradient(180deg, #101a1696, transparent 32%, transparent 43%, #0c1813a6 63%, #091611ef 82%, #0b1814 100%),
+      linear-gradient(110deg, #0a1911a8, transparent 45%);
+  }
+
+  .title-cover-content {
+    --margin-x: clamp(24px, 8.3vw, 65px);
+    padding-block: max(6 * var(--cover-vh), var(--safe-top)) max(3.5 * var(--cover-vh), var(--safe-bottom));
+    padding-right: max(4vw, var(--safe-right));
+    grid-template-columns: 1fr;
+    grid-template-rows: 1fr auto auto;
+    gap: clamp(12px, 4.8 * var(--cover-vh), 50px);
+  }
+
+  .title-cover-brand { gap: 13px; }
+  .title-cover-heading { font-size: clamp(32px, min(11.5vw, 6 * var(--cover-vh)), 65px); }
+  .title-vertical-era { margin-top: 4px; gap: 17px; font-size: clamp(12px, 3.3vw, 16px); }
+  .title-cover-seal { font-size: 13px; padding: 3px 2px; }
+  .title-game-lead { gap: clamp(12px, 3.7 * var(--cover-vh), 36px); padding-bottom: 0; }
+  .title-cover-epigraph { font-size: clamp(16px, 4.4vw, 21px); letter-spacing: 0.04em; }
+  .title-game-primary-btn { min-height: 49px; gap: 23px; padding-bottom: 5px; font-size: 22px; }
+  .title-game-menu { font-size: 14px; column-gap: clamp(10px, 4vw, 28px); color: #ded5c2; }
+  .title-game-link { letter-spacing: 0.06em; }
+}
+
+@media (max-width: 350px) {
+  .title-cover-epigraph { font-size: 15px; letter-spacing: 0; }
+  .title-game-menu { font-size: 13px; column-gap: 9px; }
+  .title-game-link { letter-spacing: 0; }
+}
+
+@media (max-height: 620px) and (max-aspect-ratio: 1/1) {
+  .title-cover-content { gap: 12px; padding-bottom: max(10px, var(--safe-bottom)); }
+  .title-vertical-era { gap: 9px; font-size: 11px; }
+  .title-cover-seal { font-size: 12px; }
+}
+
+@media (min-aspect-ratio: 1/1) and (max-height: 700px) {
+  .title-cover-content {
+    --margin-x: 5vw;
+    padding-block: max(6 * var(--cover-vh), var(--safe-top)) max(4 * var(--cover-vh), var(--safe-bottom));
+    gap: 12px;
+  }
+  .title-cover-brand { gap: 11px; }
+  .title-cover-heading { font-size: calc(9 * var(--cover-vh)); }
+  .title-vertical-era { margin-top: 1px; gap: 12px; font-size: clamp(10px, 3.15vh, 13px); }
+  .title-cover-seal { font-size: 12px; padding: 2px; }
+  .title-game-lead { padding-bottom: 0; gap: 9px; }
+  .title-cover-epigraph { font-size: clamp(14px, 2vw, 17px); line-height: 1.45; }
+  .title-game-primary-btn { min-height: 44px; font-size: clamp(18px, 2.5vw, 22px); gap: 15px; padding-bottom: 5px; }
+  .title-game-menu { justify-content: flex-end; max-width: 45vw; font-size: 13px; column-gap: 10px; }
+}
+
+@media (min-aspect-ratio: 1/1) and (max-height: 400px) {
+  .title-vertical-era { display: none; }
+  .title-cover-content { padding-block: max(4 * var(--cover-vh), var(--safe-top)) max(2 * var(--cover-vh), var(--safe-bottom)); }
+  .title-cover-heading { font-size: calc(8 * var(--cover-vh)); }
+  .title-game-menu { max-width: 35vw; }
+}
+
+.title-guide-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: var(--z-sheet);
+  display: grid;
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+  place-items: center;
+  padding: calc(20px + var(--safe-top)) max(24px, var(--safe-right))
+    calc(20px + var(--safe-bottom)) max(24px, var(--safe-left));
+  background: #091713b8;
+}
+
+.title-guide {
+  position: relative;
+  max-height: 100%;
+  width: min(100%, 490px);
+  overflow-y: auto;
+  color: var(--ink-primary);
+  background: var(--bg-paper);
+  padding: 20px clamp(16px, 3vw, 36px) 14px;
+  box-shadow: 0 0 0 5px var(--bg-paper), 0 0 0 6px var(--brass-border), 0 0 0 11px var(--bg-paper);
+  font: 16px/1.84 var(--font-serif);
+}
+
+.title-guide h2 {
+  margin: 0 32px 10px 0;
+  font-size: 22px;
+  font-weight: 600;
+}
+
+.title-guide p { margin: 0.78em 0; }
+.title-guide .title-guide-note { color: var(--ink-secondary); font: 14px/1.65 var(--font-sans); }
+.title-guide button { color: var(--cinnabar); }
+.title-guide-close { position: absolute; top: 6px; right: 5px; }
+.title-guide footer {
+  display: flex;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 12px;
+  padding-top: 8px;
+  border-top: 1px solid var(--hairline-strong);
+}
+.title-guide footer button:last-child { font-weight: 600; }

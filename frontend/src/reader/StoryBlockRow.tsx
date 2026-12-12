@@ -70,6 +70,7 @@ export interface TurnActionContext {
 interface StoryBlockRowProps {
   block: StoryBlock;
   isFirstIntro: boolean;
+  isOpening?: boolean;
   isFresh: boolean;
   typewriterReveal?: boolean;
   revealPhase?: BlockRevealPhase;
@@ -93,6 +94,7 @@ interface StoryBlockRowProps {
 export const StoryBlockRow = memo(function StoryBlockRow({
   block,
   isFirstIntro,
+  isOpening,
   isFresh,
   typewriterReveal = false,
   revealPhase,
@@ -243,7 +245,7 @@ export const StoryBlockRow = memo(function StoryBlockRow({
         .map((p) => p.trim())
         .filter(Boolean);
       return (
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+        <div className={isOpening ? 'story-prose is-opening' : 'story-prose'}>
           {paras.map((para, pIdx) => (
             <p key={`${block.block_id}_${pIdx}`} className="story-narration">
               {para}

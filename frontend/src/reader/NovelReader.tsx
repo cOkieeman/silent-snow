@@ -70,21 +70,45 @@ interface NovelReaderProps {
   onSubmitPlayerRoll: (rawRoll: number) => void;
   onCancelDecision: () => void;
   onAdoptCandidate: (candidateId: string) => void;
-  onStopGeneration?: () => void;
   onRetryTurn?: () => void;
   onRestoreInput?: () => void;
   onCopyText?: (text: string) => void;
   onRewriteLatest?: () => void;
   onContinueNarration?: () => void;
   onBacktrackTurn?: (turnId: string, seedActionText?: string) => void;
-  onReadingBlockChange?: (blockId: string) => void;
+  onReadingBlockChange?: (blockId: string, blockOffset: number) => void;
   onReadingSignal?: (signal: ReadingProgressSignal) => void;
   onUserScrollDirection?: (scrollingUp: boolean) => void;
 }
 
+// A resolved die can also occur inside an old story block. Only the direct
+// children of the column are actionable prompts for the current turn.
+function activePrompt(el: HTMLElement) {
+  return el.querySelector<HTMLElement>('.reader-column > .specialty-panel, .reader-column > .check-slip');
+}
+
+function readingTop(el: HTMLElement, node: HTMLElement) {
+  const padding = parseFloat(getComputedStyle(el).paddingTop);
+  // On a continuation the preceding block may end closer than the page margin.
+  const gap = node.previousElementSibling && node.parentElement
+    ? parseFloat(getComputedStyle(node.parentElement).rowGap) || 0
+    : padding;
+  return Math.max(0, node.offsetTop - Math.round(Math.min(padding, gap)));
+}
+
+function firstReply(blocks: StoryBlock[], previousId?: string) {
+  const previousIndex = previousId ? blocks.findIndex((b) => b.block_id === previousId) : -1;
+  const latest = blocks[blocks.length - 1];
+  // A regenerated candidate can replace the previous tail entirely.
+  const incoming = previousIndex >= 0
+    ? blocks.slice(previousIndex + 1)
+    : blocks.filter((b) => b.turn_id === latest?.turn_id);
+  return incoming.find((b) => b.kind !== 'player_action' && b.kind !== 'ooc_question') ?? latest;
+}
+
 export function NovelReader({
   snapshot,
-  blocks,
+  blocks: history,
   busy,
   isVisible = true,
   isGenerating = false,
@@ -103,7 +127,6 @@ export function NovelReader({
   onSubmitPlayerRoll,
   onCancelDecision,
   onAdoptCandidate,
-  onStopGeneration,
   onRetryTurn,
   onRestoreInput,
   onCopyText,
@@ -115,7 +138,6 @@ export function NovelReader({
   onUserScrollDirection
 }: NovelReaderProps) {
   const viewportRef = useRef<HTMLDivElement | null>(null);
-  const endRef = useRef<HTMLDivElement | null>(null);
   const savedScrollTopRef = useRef(0);
   const anchorRef = useRef<{ blockId: string; offsetRatio: number } | null>(null);
   const wasAtBottomRef = useRef(true);
@@ -123,7 +145,9 @@ export function NovelReader({
   const prevClientHeightRef = useRef(0);
   const wasVisibleRef = useRef(isVisible);
   const initializedRouteRef = useRef<string | null>(null);
-  const prevTailSigRef = useRef<string>('');
+  const wasIntroRef = useRef(false);
+  const previousTail = useRef<{ blockId: string; prompt: string; thinking: boolean } | null>(null);
+  const arrivalRef = useRef<HTMLElement | null>(null);
   const programmaticScrollRef = useRef(false);
   const cursorSaveTimerRef = useRef<number | null>(null);
   const seenTurnsRouteRef = useRef<string | null>(null);
@@ -138,17 +162,35 @@ export function NovelReader({
   const [settledTurnId, setSettledTurnId] = useState<string | null>(null);
   const [isReadingHistory, setIsReadingHistory] = useState(false);
   const [hasUnreadBelow, setHasUnreadBelow] = useState(false);
+  const [readingArrival, setReadingArrival] = useState(false);
 
   const showThinking = isGenerating || Boolean(pendingUserInput);
   const routeKey = `${snapshot.campaign_id}:${snapshot.branch_id}`;
+  const isIntroMode =
+    snapshot.intro_pending ??
+    (history.length > 0 &&
+      history.every((b) => ['intro_fixed', 'ooc_question', 'ooc_answer'].includes(b.kind)));
+  // The local engine records the guide even on skip_intro. Leave it in the archive,
+  // but don't let its final line appear above the first page of the novel.
+  const blocks = useMemo(
+    () => isIntroMode ? history : history.filter((b) => b.kind !== 'intro_fixed'),
+    [history, isIntroMode]
+  );
   const lastBlockId = blocks[blocks.length - 1]?.block_id ?? '';
-  const tailSig = [
-    lastBlockId,
-    snapshot.pending_decision?.decision_id ?? '',
-    snapshot.pending_fate?.decision_id ?? '',
-    snapshot.needs_specialty_setup ? 'spec' : '',
-    showThinking ? 'think' : ''
-  ].join('|');
+  // The engine emits one long opening block. Fixtures can split the opening into paragraphs.
+  const opening = useMemo(() => {
+    const firstSceneBlock = blocks.find(
+      (b) => !['intro_fixed', 'ooc_question', 'ooc_answer', 'scene_break'].includes(b.kind)
+    );
+    return firstSceneBlock?.kind === 'narration' ? firstSceneBlock : null;
+  }, [blocks]);
+  const readingOpening = Boolean(opening && opening.turn_id === blocks[blocks.length - 1]?.turn_id);
+  const readingIntro = isIntroMode && blocks.every((b) => b.kind === 'intro_fixed');
+  const promptKey = snapshot.needs_specialty_setup
+    ? 'specialty'
+    : snapshot.pending_decision?.decision_id ?? snapshot.pending_fate?.decision_id ?? '';
+  const tail = useMemo(() => ({ blockId: lastBlockId, prompt: promptKey, thinking: showThinking }),
+    [lastBlockId, promptKey, showThinking]);
 
   // Synchronously detect a genuinely newly-arrived turn BEFORE first paint so
   // StoryBlockRow never mounts fresh prose blocks in `immediate` phase!
@@ -301,7 +343,8 @@ export function NovelReader({
     const el = viewportRef.current;
     if (!el) return;
     const nodes = el.querySelectorAll<HTMLElement>('[data-block-id]');
-    const probeTop = el.scrollTop + 24;
+    anchorRef.current = null;
+    const probeTop = el.scrollTop + Math.round(parseFloat(getComputedStyle(el).paddingTop));
     for (const node of nodes) {
       const top = node.offsetTop;
       const height = Math.max(1, node.offsetHeight);
@@ -310,7 +353,7 @@ export function NovelReader({
         if (blockId) {
           anchorRef.current = {
             blockId,
-            offsetRatio: Math.max(0, Math.min(1, (probeTop - top) / height))
+            offsetRatio: Math.max(0, Math.min(1, (el.scrollTop - readingTop(el, node)) / height))
           };
         }
         break;
@@ -326,7 +369,7 @@ export function NovelReader({
     const target = el.querySelector<HTMLElement>(`[data-block-id="${CSS.escape(blockId)}"]`);
     if (!target) return;
     programmaticScrollRef.current = true;
-    el.scrollTop = Math.max(0, target.offsetTop + Math.round(target.offsetHeight * offsetRatio) - 24);
+    el.scrollTop = readingTop(el, target) + Math.round(target.offsetHeight * offsetRatio);
     savedScrollTopRef.current = el.scrollTop;
     lastScrollTopRef.current = el.scrollTop;
     window.requestAnimationFrame(() => {
@@ -386,95 +429,134 @@ export function NovelReader({
     return map;
   }, [blocks, snapshot.current_turn_id, canRegenerateLatest]);
 
-  // 1. Instant, zero-animation scroll positioning on campaign/branch switch OR returning to Play tab
+  // First reading starts at the first line. On return the device's cursor takes
+  // precedence, including its position within a long single-block introduction.
   useLayoutEffect(() => {
     const el = viewportRef.current;
-    if (!el) return;
-
-    const routeChanged = initializedRouteRef.current !== routeKey;
     const justBecameVisible = isVisible && !wasVisibleRef.current;
     wasVisibleRef.current = isVisible;
+    if (!el || !isVisible || !blocks.length) return;
 
-    if (!isVisible) return;
+    const routeChanged = initializedRouteRef.current !== routeKey;
+    const enteredStory = !routeChanged && wasIntroRef.current && !isIntroMode && readingOpening;
+    wasIntroRef.current = isIntroMode;
+    if (!routeChanged && !justBecameVisible && !enteredStory) return;
 
-    if (routeChanged) {
-      initializedRouteRef.current = routeKey;
-      prevTailSigRef.current = tailSig;
-      programmaticScrollRef.current = true;
+    initializedRouteRef.current = routeKey;
+    previousTail.current = tail;
+    programmaticScrollRef.current = true;
+    const position = (id: string, ratio = 0) => {
+      const node = el.querySelector<HTMLElement>(`[data-block-id="${CSS.escape(id)}"]`);
+      if (!node) return 0;
+      return readingTop(el, node) + Math.round(node.offsetHeight * ratio);
+    };
 
-      const cursorBlockId = snapshot.reading_cursor?.block_id;
-      const isMidHistoryCursor =
-        Boolean(cursorBlockId) &&
-        cursorBlockId !== lastBlockId &&
-        blocks.some((b) => b.block_id === cursorBlockId);
-
-      if (isMidHistoryCursor && cursorBlockId) {
-        const target = el.querySelector<HTMLElement>(
-          `[data-block-id="${CSS.escape(cursorBlockId)}"]`
-        );
-        if (target) {
-          el.scrollTop = Math.max(0, target.offsetTop - Math.round(el.clientHeight * 0.25));
-        } else {
-          el.scrollTop = el.scrollHeight;
+    if (!routeChanged && !enteredStory) {
+      // Returning from another tab or an unobstructed view of the stage.
+      el.scrollTop = wasAtBottomRef.current ? el.scrollHeight : savedScrollTopRef.current;
+    } else {
+      anchorRef.current = null;
+      const prompt = activePrompt(el);
+      arrivalRef.current = prompt;
+      const cursor = snapshot.reading_cursor;
+      const saved = blocks.find((b) => b.block_id === cursor?.block_id);
+      const offset = cursor?.block_offset ?? 0;
+      if (enteredStory && opening) {
+        if (cursorSaveTimerRef.current !== null) window.clearTimeout(cursorSaveTimerRef.current);
+        el.scrollTop = position(opening.block_id);
+        onReadingBlockChange?.(opening.block_id, 0);
+      } else if (saved) {
+        const atEnd = saved.block_id === lastBlockId && offset >= saved.text.length;
+        if (!prompt && saved.turn_id === blocks[blocks.length - 1]?.turn_id) {
+          const first = firstReply(blocks);
+          if (first) arrivalRef.current = el.querySelector(`[data-block-id="${CSS.escape(first.block_id)}"]`);
         }
+        el.scrollTop = atEnd
+          ? (prompt ? readingTop(el, prompt) : el.scrollHeight)
+          : position(saved.block_id, offset / Math.max(1, saved.text.length));
+      } else if (prompt) {
+        el.scrollTop = readingTop(el, prompt);
+      } else if (readingIntro) {
+        el.scrollTop = 0;
+      } else if (readingOpening && opening) {
+        el.scrollTop = position(opening.block_id);
       } else {
+        // Old campaigns without a reading cursor should still open at their latest turn.
         el.scrollTop = el.scrollHeight;
       }
+    }
 
-      savedScrollTopRef.current = el.scrollTop;
-      lastScrollTopRef.current = el.scrollTop;
-      prevClientHeightRef.current = el.clientHeight;
-      const dist = el.scrollHeight - el.scrollTop - el.clientHeight;
-      wasAtBottomRef.current = dist <= 24;
-      setIsReadingHistory(dist > 140);
-      window.requestAnimationFrame(() => {
-        programmaticScrollRef.current = false;
-      });
+    savedScrollTopRef.current = el.scrollTop;
+    lastScrollTopRef.current = el.scrollTop;
+    prevClientHeightRef.current = el.clientHeight;
+    const dist = el.scrollHeight - el.scrollTop - el.clientHeight;
+    wasAtBottomRef.current = dist <= 24;
+    setIsReadingHistory(dist > 140);
+    setHasUnreadBelow(false);
+    setReadingArrival(Boolean(arrivalRef.current && el.scrollTop + 24 >= readingTop(el, arrivalRef.current)));
+    if (!wasAtBottomRef.current) captureReadingAnchor();
+    window.requestAnimationFrame(() => {
+      programmaticScrollRef.current = false;
+    });
+  }, [isVisible, routeKey, lastBlockId, blocks, snapshot.reading_cursor, tail,
+      isIntroMode, readingIntro, readingOpening, opening, onReadingBlockChange, captureReadingAnchor]);
+
+  // Follow a new reply only if the player was at the bottom before it arrived.
+  // The larger threshold for displaying the jump control must not control auto-scroll.
+  useLayoutEffect(() => {
+    const el = viewportRef.current;
+    if (!el || !isVisible || initializedRouteRef.current !== routeKey) return;
+    const previous = previousTail.current;
+    if (previous === tail) return;
+    previousTail.current = tail;
+    const newText = Boolean(previous && previous.blockId !== lastBlockId && lastBlockId);
+    const newPrompt = Boolean(promptKey && promptKey !== previous?.prompt);
+    const reply = newText && previous ? firstReply(blocks, previous.blockId) : null;
+    const prompt = promptKey ? activePrompt(el) : null;
+    const start = prompt ?? (reply
+      ? el.querySelector<HTMLElement>(`[data-block-id="${CSS.escape(reply.block_id)}"]`)
+      : null);
+    if (!wasAtBottomRef.current) {
+      // Pending input, the waiting strip and an error/retry are not new prose.
+      if (newText || newPrompt) {
+        arrivalRef.current = start;
+        setReadingArrival(false);
+        setHasUnreadBelow(newText);
+        setIsReadingHistory(el.scrollHeight - el.scrollTop - el.clientHeight > 24);
+      }
       return;
     }
 
-    // Returning to Play tab from another tab / Gaze mode: restore EXACT position instantly with ZERO sweep!
-    if (justBecameVisible) {
-      programmaticScrollRef.current = true;
-      el.scrollTop = wasAtBottomRef.current ? el.scrollHeight : savedScrollTopRef.current;
-      savedScrollTopRef.current = el.scrollTop;
-      lastScrollTopRef.current = el.scrollTop;
-      prevClientHeightRef.current = el.clientHeight;
-      prevTailSigRef.current = tailSig;
-      const dist = el.scrollHeight - el.scrollTop - el.clientHeight;
-      wasAtBottomRef.current = dist <= 24;
-      setIsReadingHistory(dist > 140);
-      window.requestAnimationFrame(() => {
-        programmaticScrollRef.current = false;
-      });
+    setHasUnreadBelow(false);
+    programmaticScrollRef.current = true;
+    // The browser clamps scrollTop at the bottom for a short reply. For a long
+    // reply (or a multi-page chooser) it leaves the first new line in view.
+    el.scrollTop = start ? readingTop(el, start) : el.scrollHeight;
+    savedScrollTopRef.current = lastScrollTopRef.current = el.scrollTop;
+    prevClientHeightRef.current = el.clientHeight;
+    const distance = el.scrollHeight - el.scrollTop - el.clientHeight;
+    wasAtBottomRef.current = distance <= 24;
+    arrivalRef.current = start;
+    setReadingArrival(Boolean(start));
+    setIsReadingHistory(distance > 140);
+    if (!wasAtBottomRef.current) captureReadingAnchor();
+    const latest = blocks[blocks.length - 1];
+    if (latest && (newText || newPrompt)) {
+      if (cursorSaveTimerRef.current !== null) window.clearTimeout(cursorSaveTimerRef.current);
+      if (!prompt && reply && !wasAtBottomRef.current) {
+        onReadingBlockChange?.(reply.block_id, 0);
+      } else {
+        // Prompts are UI, not story blocks. The end of the last committed block
+        // maps back to the pending prompt on reload.
+        onReadingBlockChange?.(latest.block_id, latest.text.length);
+      }
     }
-  }, [isVisible, routeKey, lastBlockId, blocks.length, snapshot.reading_cursor?.block_id, tailSig]);
+    window.requestAnimationFrame(() => {
+      programmaticScrollRef.current = false;
+    });
+  }, [tail, promptKey, lastBlockId, isVisible, routeKey, blocks, onReadingBlockChange, captureReadingAnchor]);
 
-  // 2. Gentle follow-scroll ONLY when genuinely new content arrives on the SAME visible route & user is at bottom
-  useEffect(() => {
-    if (!isVisible || initializedRouteRef.current !== routeKey) return;
-    if (prevTailSigRef.current === tailSig) return;
-    prevTailSigRef.current = tailSig;
-
-    if (!isReadingHistory) {
-      const el = viewportRef.current;
-      if (!el) return;
-      setHasUnreadBelow(false);
-      programmaticScrollRef.current = true;
-      endRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });
-      window.setTimeout(() => {
-        if (viewportRef.current) {
-          savedScrollTopRef.current = viewportRef.current.scrollTop;
-          lastScrollTopRef.current = viewportRef.current.scrollTop;
-        }
-        programmaticScrollRef.current = false;
-      }, 360);
-    } else {
-      setHasUnreadBelow(true);
-    }
-  }, [tailSig, isVisible, isReadingHistory, routeKey, freshRevealCursor]);
-
-  // 3. Keep the latest dialogue pinned when the reader viewport resizes (e.g. Android soft keyboard open/close,
+  // Keep the latest dialogue pinned when the reader viewport resizes (e.g. Android soft keyboard open/close,
   // composer growing 1->3 lines, or expanding/collapsing history sheet) if the player was already at the bottom.
   useEffect(() => {
     const el = viewportRef.current;
@@ -513,26 +595,16 @@ export function NovelReader({
     if (cursorSaveTimerRef.current !== null) {
       window.clearTimeout(cursorSaveTimerRef.current);
     }
+    // Keep the measured anchor, not a reference to the live DOM: the player may
+    // switch tabs or branches before the debounce expires.
+    const anchor = wasAtBottomRef.current ? null : anchorRef.current;
+    const block = anchor ? blocks.find((b) => b.block_id === anchor.blockId) : blocks[blocks.length - 1];
+    if (!block) return;
+    const offset = Math.round((anchor?.offsetRatio ?? 1) * block.text.length);
     cursorSaveTimerRef.current = window.setTimeout(() => {
-      const el = viewportRef.current;
-      if (!el || !isVisible) return;
-      const dist = el.scrollHeight - el.scrollTop - el.clientHeight;
-      if (dist < 80 && lastBlockId) {
-        onReadingBlockChange(lastBlockId);
-        return;
-      }
-      const nodes = el.querySelectorAll<HTMLElement>('[data-block-id]');
-      const viewBottom = el.scrollTop + el.clientHeight * 0.65;
-      let chosen: string | null = null;
-      for (const node of nodes) {
-        if (node.offsetTop <= viewBottom) {
-          chosen = node.getAttribute('data-block-id');
-        } else {
-          break;
-        }
-      }
-      if (chosen) onReadingBlockChange(chosen);
-    }, 450);
+      cursorSaveTimerRef.current = null;
+      onReadingBlockChange(block.block_id, offset);
+    }, 350);
   };
 
   const handleScroll = () => {
@@ -561,7 +633,9 @@ export function NovelReader({
     wasAtBottomRef.current = distanceToBottom <= 24;
     const nowReadingHistory = distanceToBottom > 140;
     setIsReadingHistory(nowReadingHistory);
-    if (!nowReadingHistory) {
+    const arrival = arrivalRef.current;
+    setReadingArrival(Boolean(arrival?.isConnected && el.scrollTop + 24 >= readingTop(el, arrival)));
+    if (wasAtBottomRef.current) {
       setHasUnreadBelow(false);
       anchorRef.current = null;
     } else {
@@ -585,15 +659,11 @@ export function NovelReader({
     setIsReadingHistory(false);
     setHasUnreadBelow(false);
     anchorRef.current = null;
-    programmaticScrollRef.current = true;
-    endRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });
-    window.setTimeout(() => {
-      if (viewportRef.current) {
-        savedScrollTopRef.current = viewportRef.current.scrollTop;
-        lastScrollTopRef.current = viewportRef.current.scrollTop;
-      }
-      programmaticScrollRef.current = false;
-    }, 360);
+    const el = viewportRef.current;
+    if (!el) return;
+    const target = activePrompt(el) ?? (hasUnreadBelow ? arrivalRef.current : null);
+    arrivalRef.current = target;
+    el.scrollTop = target?.isConnected ? readingTop(el, target) : el.scrollHeight;
   };
 
   const handleCopyTurn = useCallback(
@@ -605,14 +675,6 @@ export function NovelReader({
     },
     [onCopyText]
   );
-
-  const isIntroMode =
-    snapshot.intro_pending !== undefined
-      ? snapshot.intro_pending
-      : blocks.length > 0 &&
-        blocks.every(
-          (b) => b.kind === 'intro_fixed' || b.kind === 'ooc_question' || b.kind === 'ooc_answer'
-        );
 
   const pendingDecision: PendingDecision | null = snapshot.pending_decision;
   const candidates: CandidateSummary[] = snapshot.latest_candidates ?? [];
@@ -628,7 +690,7 @@ export function NovelReader({
   return (
     <div
       ref={viewportRef}
-      className="reader-viewport mac-scroll"
+      className={`reader-viewport mac-scroll ${readingOpening ? 'is-opening' : ''}`}
       onScroll={handleScroll}
       aria-label="正文阅读流"
     >
@@ -660,6 +722,7 @@ export function NovelReader({
               key={block.block_id}
               block={block}
               isFirstIntro={index === 0}
+              isOpening={block.block_id === opening?.block_id}
               isFresh={effectiveFreshTurnId !== null && block.turn_id === effectiveFreshTurnId}
               typewriterReveal={typewriterReveal}
               revealPhase={revealPhase}
@@ -697,29 +760,22 @@ export function NovelReader({
           <InkThinkingStrip
             startedAt={pendingUserInput?.startedAt}
             stage={generationStage}
-            onStopGeneration={onStopGeneration}
           />
         )}
 
         {/* Zero-barrier onboarding card when using local engine without an API key or built-in model */}
-        {needsModelConfig && !showThinking && onOpenModelSettings && (
-          <div className="turn-recovery-bar" role="note">
-            <span>尚未配置大模型接口，配置后即可本地直连开玩。</span>
-            <div className="turn-recovery-actions">
-              <button
-                type="button"
-                className="btn btn-primary"
-                style={{ minHeight: 30, padding: '0 12px', fontSize: 12.5 }}
-                onClick={onOpenModelSettings}
-              >
-                前往小笺配置
-              </button>
-            </div>
+        {needsModelConfig && !showThinking && !showTurnRecovery && !turnError && onOpenModelSettings && (
+          <div className="reader-connection-note" role="note">
+            <span>可以先读开篇。自由行动和场外提问需要连接 AI 主持。</span>
+            <button type="button" className="btn btn-ghost" onClick={onOpenModelSettings}>
+              设置线路
+            </button>
           </div>
         )}
 
         {/* Inline recovery bar when a real LLM turn failed or was stopped */}
-        {showTurnRecovery && (onRetryTurn || onRestoreInput) && (
+        {showTurnRecovery && turnError?.recovery_action !== 'configure_model' &&
+          turnError?.recovery_action !== 'retry_same_operation' && (onRetryTurn || onRestoreInput) && (
           <div className="turn-recovery-bar" role="status">
             <div style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
               <span>
@@ -860,7 +916,7 @@ export function NovelReader({
         )}
 
         <AnimatePresence>
-          {isReadingHistory && (
+          {isReadingHistory && !readingArrival && (promptKey || hasUnreadBelow || (!readingOpening && !readingIntro)) && (
             <motion.button
               type="button"
               className="reader-jump-latest"
@@ -871,12 +927,11 @@ export function NovelReader({
               onClick={jumpToLatest}
             >
               <IconChevronDown size={14} />
-              <span>{hasUnreadBelow ? '回到当前段落 · 有新文' : '回到当前段落'}</span>
+              <span>{snapshot.needs_specialty_setup ? '前往选择本事' : promptKey ? '前往判定' :
+                hasUnreadBelow ? '回到当前段落 · 有新文' : '回到当前段落'}</span>
             </motion.button>
           )}
         </AnimatePresence>
-
-        <div ref={endRef} style={{ height: 4 }} />
       </div>
     </div>
   );

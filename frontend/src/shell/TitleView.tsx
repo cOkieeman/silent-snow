@@ -8,7 +8,6 @@ import {
   IconCheck,
   IconClose,
   IconEdit,
-  IconKey,
   IconTrash
 } from '../design/icons';
 import { backdropVariants, sheetUpVariants, useRestoreFocus } from '../design/motion';
@@ -18,6 +17,7 @@ import { resolveFallbackBgId } from '../presentation/CharacterStage';
 import { SnowCanvas } from '../presentation/SnowCanvas';
 import type { GameSessionController } from '../session/useGameSession';
 import './shell.css';
+import './title.css';
 
 interface TitleViewProps {
   session: GameSessionController;
@@ -41,12 +41,7 @@ function formatRelativeUpdatedAt(iso?: string): string | null {
   return `${d.getMonth() + 1}月${d.getDate()}日`;
 }
 
-/**
- * 卷首 — Full-Bleed Cinematic Game Cover (PC Widescreen + Mobile Vertical Plaque).
- * Lets cg_01 oil artwork lead from pixel zero with live drifting early-spring snow;
- * save-slot management & developer checkpoints live in an on-demand frosted drawer
- * so the cover stays 100% film-frame immersive with zero SaaS-table clutter.
- */
+/** 卷首共用同一个开局流程，作者导语可从游玩说明进入。 */
 export function TitleView({ session, active = true }: TitleViewProps) {
   const {
     manifest,
@@ -109,90 +104,120 @@ export function TitleView({ session, active = true }: TitleViewProps) {
     return ok;
   };
 
+  const hasProgress = Boolean(snapshot || visibleCampaigns.length);
+  const resumeScene = snapshot?.scene ?? visibleCampaigns[0]?.scene;
+
+  const startAt = (opening_mode: 'skip_intro' | 'read_intro') => {
+    triggerHaptic('medium');
+    void startNewCampaign({ opening_mode });
+  };
+
   const handlePrimaryPlay = () => {
+    if (!hasProgress) {
+      startAt('skip_intro');
+      return;
+    }
     triggerHaptic('medium');
     if (snapshot) {
       setSection('play');
-    } else if (visibleCampaigns.length > 0) {
-      void loadCampaign(visibleCampaigns[0].campaign_id, true);
     } else {
-      void startNewCampaign({ opening_mode: 'read_intro' });
+      void loadCampaign(visibleCampaigns[0].campaign_id, true);
     }
   };
 
-  const primaryLabel =
-    snapshot || visibleCampaigns.length > 0 ? '继续游戏' : '开始游戏';
-
-  const activeProgressText = snapshot
-    ? `${snapshot.scene.location_label} · ${snapshot.scene.lunar_date} ${snapshot.scene.time_of_day}`
-    : visibleCampaigns[0]
-      ? `${visibleCampaigns[0].scene.location_label} · ${visibleCampaigns[0].scene.lunar_date}`
-      : null;
-
   return (
     <div className="title-cover">
-      {/* Full-bleed oil artwork backdrop with atmospheric ink-pine sweep */}
       <div className="title-cover-bg" aria-hidden="true">
         {heroArt && <img src={heroArt.url} alt="" className="title-cover-art" draggable={false} />}
         <div className="title-cover-vignette" />
         <SnowCanvas intensity="light" disabled={session.effectiveReducedMotion || !active} />
       </div>
 
-      {/* Classical four-corner mounting hairline */}
-      <div className="title-cover-frame" aria-hidden="true">
-        <span className="hui-corner hui-corner-tl" />
-        <span className="hui-corner hui-corner-tr" />
-        <span className="hui-corner hui-corner-bl" />
-        <span className="hui-corner hui-corner-br" />
-      </div>
-
-      {/* Main foreground layout (Fullscreen classic game title menu on PC; vertical plaque + sleek menu on Mobile) */}
       <div className="title-cover-content">
-        <header className="title-cover-brand title-brand-editorial">
-          <span className="title-vertical-era">顺治六年 · 早春北京</span>
-          <div className="title-brand-text-col">
-            <h1 className="title-cover-heading">雪落无声</h1>
-            <p className="title-cover-epigraph">永定门外暮寒，一卷旧稿，四年别离。</p>
+        <header className="title-cover-brand">
+          <div className="title-vertical-era">
+            <span>顺治六年　早春北京</span>
+            <span className="title-cover-seal">哀鸿</span>
           </div>
+          <h1 className="title-cover-heading">雪落无声</h1>
         </header>
 
-        <nav className="title-game-menu" aria-label="主菜单">
+        <div className="title-game-lead">
+          {resumeScene ? (
+            <p className="title-cover-epigraph tabular">
+              {resumeScene.location_label}
+              <br />
+              {resumeScene.lunar_date}　{resumeScene.time_of_day}
+            </p>
+          ) : (
+            <p className="title-cover-epigraph">
+              扬州城破那年，你和林翩翩分别。<br />
+              算来已经四年。
+            </p>
+          )}
           <button
             type="button"
             className="title-game-primary-btn"
             disabled={busy}
             onClick={handlePrimaryPlay}
           >
-            <strong>{primaryLabel}</strong>
-            {activeProgressText && (
-              <span className="tabular">上次进度：{activeProgressText}</span>
-            )}
+            {hasProgress ? '继续阅读' : '从永定门开始'}
+            <svg viewBox="0 0 56 16" width="54" height="18" aria-hidden="true">
+              <path d="M1 9h52L43 2M53 9l-7 5" stroke="currentColor" strokeWidth="1.5" fill="none" />
+            </svg>
           </button>
+        </div>
 
-          <button
-            type="button"
-            className="title-game-link"
-            disabled={busy}
-            onClick={() => {
-              triggerHaptic('light');
-              void startNewCampaign({ opening_mode: 'read_intro' });
-            }}
-          >
-            <span>开始新游戏</span>
-          </button>
+        <nav className="title-game-menu" aria-label="主菜单">
+          <Dialog.Root>
+            <Dialog.Trigger className="title-game-link" disabled={busy}>
+              {hasProgress ? '开始新游戏' : '初次游玩'}
+            </Dialog.Trigger>
+            <Dialog.Portal>
+              <Dialog.Overlay className="title-guide-backdrop">
+                <Dialog.Content className="title-guide mac-scroll">
+                  <Dialog.Close className="title-guide-close" aria-label="关闭游玩说明">
+                    <IconClose size={19} />
+                  </Dialog.Close>
+                  <Dialog.Title>{hasProgress ? '开始新游戏' : '初次游玩'}</Dialog.Title>
+                  <Dialog.Description>
+                    你是方知宥。到了永定门外，前面两个人说起了今天的盘查，声音压得很低。你可以凑近听听，也可以只顾自己的事。
+                  </Dialog.Description>
+                  <p>写下你想说的话，或打算做的事。想先问问规则，就选“场外提问”，故事里的时间会停在原处。</p>
+                  <p className="title-guide-note">
+                    开篇可以离线读。行动和场外提问会连到所选线路，由 AI 主持回应。
+                    {hasProgress && '新游戏会另存一份，原来的进度仍在。'}
+                  </p>
+                  {needsModelSetup && !session.builtinModel.active && (
+                    <Dialog.Close className="title-guide-settings" onClick={session.openModelSettings}>
+                      设置线路
+                    </Dialog.Close>
+                  )}
+                  <footer>
+                    <Dialog.Close onClick={() => startAt('read_intro')} disabled={busy}>
+                      读完整导语
+                    </Dialog.Close>
+                    <Dialog.Close onClick={() => startAt('skip_intro')} disabled={busy}>
+                      从永定门开始
+                    </Dialog.Close>
+                  </footer>
+                </Dialog.Content>
+              </Dialog.Overlay>
+            </Dialog.Portal>
+          </Dialog.Root>
 
-          <button
-            type="button"
-            className="title-game-link"
-            onClick={() => {
-              triggerHaptic('light');
-              setSavesOpen(true);
-            }}
-          >
-            <span>
-              读取存档{visibleCampaigns.length > 0 ? `（${visibleCampaigns.length}）` : ''}
-            </span>
-          </button>
+          {(hasProgress || prefs.developerMode) && (
+            <button
+              type="button"
+              className="title-game-link"
+              onClick={() => {
+                triggerHaptic('light');
+                setSavesOpen(true);
+              }}
+            >
+              读取存档
+            </button>
+          )}
 
           <button
             type="button"
@@ -202,7 +227,7 @@ export function TitleView({ session, active = true }: TitleViewProps) {
               setSection('archive');
             }}
           >
-            <span>画廊与回顾</span>
+            画廊与回顾
           </button>
 
           <button
@@ -213,30 +238,9 @@ export function TitleView({ session, active = true }: TitleViewProps) {
               setSection('settings');
             }}
           >
-            <span>设置</span>
+            设置
           </button>
-
-          {needsModelSetup && !session.builtinModel.available && (
-            <button
-              type="button"
-              className="title-api-hint-btn"
-              style={{ marginTop: 8 }}
-              onClick={() => setSection('settings')}
-            >
-              <IconKey size={14} />
-              <span>尚未配置 AI 线路 · 前往设置</span>
-            </button>
-          )}
         </nav>
-      </div>
-
-      {/* Discreet bottom-right authorial seal mark */}
-      <div className="title-cover-colophon" aria-hidden="true">
-        <span>卷二十三</span>
-        <span className="cinnabar-seal-mark" style={{ width: 25, height: 25, fontSize: 9.5 }}>
-          <span>哀</span>
-          <span>鸿</span>
-        </span>
       </div>
 
       {/* Frosted Save Library & Developer Checkpoints Sheet (Radix Dialog + Motion) */}
@@ -296,7 +300,7 @@ export function TitleView({ session, active = true }: TitleViewProps) {
                   disabled={busy}
                   onClick={() => {
                     setSavesOpen(false);
-                    void startNewCampaign({ opening_mode: 'read_intro' });
+                    startAt('skip_intro');
                   }}
                 >
                   <IconBookOpen size={15} />
@@ -309,7 +313,7 @@ export function TitleView({ session, active = true }: TitleViewProps) {
                   <div className="mac-row">
                     <div className="mac-row-info">
                       <span className="mac-row-label">暂无本地手卷</span>
-                      <span className="mac-row-desc">点击上方「从序言新开一局」，步入顺治六年的永定门。</span>
+                      <span className="mac-row-desc">点击上方「开始新游戏」，从永定门外开始。</span>
                     </div>
                   </div>
                 </div>

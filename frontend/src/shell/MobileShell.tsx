@@ -5,6 +5,7 @@ import {
   IconArchive,
   IconBookOpen,
   IconChevronDown,
+  IconChevronLeft,
   IconClose,
   IconExpand,
   IconEye,
@@ -40,15 +41,7 @@ interface MobileShellProps {
   session: GameSessionController;
 }
 
-/**
- * Native Mobile Visual-Novel / Companion Shell (Scheme A):
- * - Full-bleed character & background stage ALWAYS stays present behind the UI so every
- *   expression change is immediately visible and NEVER gets covered by accidental scroll/keyboard locks.
- * - Default play mode renders a soft feathered lower translucent novel flow (~46% height)
- *   + sleek single-row MobilePlayBar (`[ + ] [ Input ] [ Send ]`).
- * - One-tap Eye toggle (`hideUi`) cleanly hides text for unobstructed art viewing (tap anywhere to restore).
- * - Explicit `展卷回看` button opens full-height Xuan-paper / Night-ink history reader on demand.
- */
+/** Keep the same stage and book mounted while switching between split, reading and gaze. */
 export function MobileShell({ session }: MobileShellProps) {
   const { section, setSection, snapshot, blocks, prefs, updatePrefs, manifest, busy } = session;
   const [hideUi, setHideUi] = useState(false);
@@ -88,6 +81,11 @@ export function MobileShell({ session }: MobileShellProps) {
   // Android hardware back button hierarchy: Status -> Drawer -> CG -> Clean Gaze -> History Sheet -> Title
   useEffect(() => {
     return subscribeAndroidBackButton(() => {
+      const closeIdeas = document.querySelector<HTMLButtonElement>('.composer-ideas-close');
+      if (closeIdeas) {
+        closeIdeas.click();
+        return true;
+      }
       if (writerMenuOpen) {
         setWriterMenuOpen(false);
         return true;
@@ -186,20 +184,27 @@ export function MobileShell({ session }: MobileShellProps) {
         <header
           className={`mobile-topbar ${isPlay && !historyExpanded ? 'is-floating' : 'on-paper'} ${isPlay && hideUi ? 'is-hidden-hud' : ''}`}
         >
-          <div className="mobile-scene-pill">
-            <span className="mobile-scene-loc">
-              {isPlay && snapshot
-                ? snapshot.scene.location_label
-                : section === 'archive'
-                  ? '回顾 · 画廊与行迹'
-                  : '设置 · 画面与声音'}
-            </span>
-            <span className="mobile-scene-sub tabular">
-              {isPlay && snapshot
-                ? `${snapshot.scene.lunar_date} · ${snapshot.scene.time_of_day}`
-                : '哀鸿 · 雪落无声'}
-            </span>
-          </div>
+          {isPlay && !historyExpanded && !keyboardOpen ? (
+            <button type="button" className="mobile-cover-link" onClick={() => navigate('title')}>
+              <IconChevronLeft size={17} />
+              卷首
+            </button>
+          ) : (
+            <div className="mobile-scene-pill">
+              <span className="mobile-scene-loc">
+                {isPlay && snapshot
+                  ? snapshot.scene.location_label
+                  : section === 'archive'
+                    ? '回顾 · 画廊与行迹'
+                    : '设置 · 画面与声音'}
+              </span>
+              <span className="mobile-scene-sub tabular">
+                {isPlay && snapshot
+                  ? `${snapshot.scene.lunar_date} · ${snapshot.scene.time_of_day}`
+                  : '哀鸿 · 雪落无声'}
+              </span>
+            </div>
+          )}
 
           <div className="mobile-topbar-actions">
             {isPlay && prefs.developerMode && (
@@ -271,7 +276,7 @@ export function MobileShell({ session }: MobileShellProps) {
           style={{ pointerEvents: isPlay ? 'auto' : 'none' }}
         >
           {/* Full-bleed permanent theatrical stage — half-body bust in play, pulls back to full gown in Pure Gaze */}
-          <div className={`mobile-stage-backdrop ${keyboardOpen ? 'is-kbd-yielding' : ''}`}>
+          <div className={`mobile-stage-backdrop ${hideUi ? 'is-gaze' : ''} ${keyboardOpen ? 'is-kbd-yielding' : ''}`}>
             <CharacterStage
               manifest={manifest}
               stage={snapshot.active_stage}
@@ -310,9 +315,10 @@ export function MobileShell({ session }: MobileShellProps) {
             </button>
           )}
 
-          {/* Lower Feathered Translucent Text Flow (default) OR Full-Height Xuan-Paper History Sheet */}
+          {/* Reading and action controls share the selected paper or ink palette. */}
           <section
-            className={`mobile-immersive-dock ${historyExpanded ? 'is-expanded-history' : 'is-overlay'} ${hideUi ? 'is-hidden-ui' : ''}`}
+            className={`mobile-immersive-dock ${historyExpanded ? 'is-expanded-history' : 'is-page'} ${hideUi ? 'is-hidden-ui' : ''}`}
+            inert={hideUi}
             aria-label={historyExpanded ? '全屏长文回看' : '剧情阅读流'}
           >
             {historyExpanded ? (
@@ -331,6 +337,10 @@ export function MobileShell({ session }: MobileShellProps) {
               </div>
             ) : (
               <div className="mobile-veil-head">
+                <div className="reading-scene-caption">
+                  <strong>{snapshot.scene.location_label}</strong>
+                  <span>{snapshot.scene.lunar_date}　{snapshot.scene.time_of_day}</span>
+                </div>
                 <button
                   type="button"
                   className="mobile-veil-expand-btn"
@@ -369,9 +379,9 @@ export function MobileShell({ session }: MobileShellProps) {
                   !session.modelConfig?.has_api_key
                 }
                 turnError={session.errorBanner}
-                onOpenModelSettings={() => navigate('settings')}
+                onOpenModelSettings={session.openModelSettings}
                 pendingUserInput={session.pendingUserInput}
-                onConfirmIntro={() => void session.dispatchCommand('confirm_intro')}
+                onConfirmIntro={() => void session.confirmIntro()}
                 onSelectSpecialty={(key) => void session.selectSpecialty(key)}
                 onConfirmGmRoll={() => void session.dispatchCommand('confirm_decision_gm_roll')}
                 onChooseSelfRoll={() => void session.dispatchCommand('choose_player_self_roll')}
@@ -382,26 +392,26 @@ export function MobileShell({ session }: MobileShellProps) {
                 onAdoptCandidate={(cid) =>
                   void session.dispatchCommand('adopt_candidate', { candidate_id: cid })
                 }
-                onStopGeneration={() => void session.dispatchCommand('stop_generation')}
                 onRetryTurn={() => void session.dispatchCommand('regenerate_latest')}
                 onRestoreInput={() => session.restoreLastInputToDraft()}
                 onCopyText={() => session.showToast('已复制该段文字')}
                 onRewriteLatest={() => void session.dispatchCommand('regenerate_latest')}
                 onContinueNarration={() => void session.dispatchCommand('continue_narration')}
                 onBacktrackTurn={(tid, seedText) => void session.backtrackFromTurn(tid, seedText)}
-                onReadingBlockChange={(bid) => session.saveReadingPosition(bid)}
+                onReadingBlockChange={session.saveReadingPosition}
                 onReadingSignal={session.handleReadingSignal}
               />
             </div>
 
             <MobilePlayBar
               snapshot={snapshot}
+              latestBlock={blocks[blocks.length - 1]}
               draft={session.draft}
               composerMode={session.composerMode}
               busy={busy}
               errorBanner={session.errorBanner}
               focusSeq={session.composerFocusSeq}
-              variant={historyExpanded ? 'paper' : 'overlay'}
+              variant="paper"
               onDraftChange={session.updateDraft}
               onModeChange={session.setComposerMode}
               onSend={() => void session.sendInput()}
@@ -412,7 +422,7 @@ export function MobileShell({ session }: MobileShellProps) {
               onOpenStatus={() => setStatusOpen(true)}
               onSyncConflict={() => void session.syncAfterConflict()}
               onRetryOperation={() => void session.retryFailedCommand()}
-              onOpenModelSettings={() => setSection('settings')}
+              onOpenModelSettings={session.openModelSettings}
               onDismissError={() => session.setErrorBanner(null)}
               showQuickPrompts={prefs.developerMode}
             />
@@ -433,16 +443,16 @@ export function MobileShell({ session }: MobileShellProps) {
       </div>
 
       {/* Native Thumb-Zone Bottom Navigation Bar (hidden during Play immersion & soft keyboard) */}
-      {!isPlay && !keyboardOpen && (
+      {!isPlay && !isTitle && !keyboardOpen && (
         <nav
-          className={`mobile-bottom-nav ${isTitle ? 'is-on-cover' : 'is-on-paper'}`}
+          className="mobile-bottom-nav is-on-paper"
           aria-label="底部主导航"
         >
           <button
             type="button"
-            className={`mobile-tab-btn ${section === 'title' ? 'is-active' : ''}`}
+            className="mobile-tab-btn"
             onClick={() => navigate('title')}
-            aria-current={section === 'title' ? 'page' : undefined}
+
           >
             <IconScroll size={16} />
             <span>首页</span>

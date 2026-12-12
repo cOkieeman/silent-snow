@@ -1,3 +1,4 @@
+import { STORY_VERSION } from '@xueluo/contracts';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { getDemoFaultController } from '../api/adapter';
 import type { ConnectionTestResult, ModelOption, ModelProviderKind } from '../contracts/public';
@@ -145,6 +146,13 @@ export function SettingsView({ session, active = true }: SettingsViewProps) {
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const { recordScroll } = usePreserveScroll(scrollRef, active);
   const [activeTab, setActiveTab] = useState<SettingsTabKey>('appearance');
+  const handledRequest = useRef(0);
+  useEffect(() => {
+    if (!active || handledRequest.current === session.modelSettingsRequest) return;
+    handledRequest.current = session.modelSettingsRequest;
+    setActiveTab('model');
+    if (scrollRef.current) scrollRef.current.scrollTop = 0;
+  }, [active, session.modelSettingsRequest]);
   const [modelMode, setModelMode] = useState<'builtin' | 'custom'>(
     builtinModel.available && builtinModel.active ? 'builtin' : 'custom'
   );
@@ -1508,8 +1516,8 @@ export function SettingsView({ session, active = true }: SettingsViewProps) {
                 <kbd className="shortcut-kbd">H</kbd>
               </div>
               <div className="shortcut-item">
-                <span>快捷择意（点选建议）</span>
-                <kbd className="shortcut-kbd">1 – 3</kbd>
+                <span>输入框内换行</span>
+                <kbd className="shortcut-kbd">Shift + Enter</kbd>
               </div>
               <div className="shortcut-item">
                 <span>收起 / 展开人物戏台</span>
@@ -1645,7 +1653,7 @@ export function SettingsView({ session, active = true }: SettingsViewProps) {
             padding: '4px 0 8px'
           }}
         >
-          哀鸿 · 雪落无声 v{typeof __APP_VERSION__ !== 'undefined' ? __APP_VERSION__ : '0.8.8'} · 故事基线 v24.1
+          哀鸿 · 雪落无声 v{typeof __APP_VERSION__ !== 'undefined' ? __APP_VERSION__ : '0.9.2'} · 故事基线 {session.snapshot?.story_version || STORY_VERSION}
         </div>
       </div>
     </div>

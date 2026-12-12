@@ -127,6 +127,7 @@ export function DesktopShell({ session }: DesktopShellProps) {
   // Standard desktop keyboard shortcuts: Esc pause scroll, H pure gaze, Ctrl+\ sidebar, Ctrl+1..4 tabs, Ctrl+B stage, Ctrl+I status, Ctrl+T theme
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      if (e.defaultPrevented || e.isComposing || document.querySelector('.composer-ideas-dialog')) return;
       const target = e.target as HTMLElement | null;
       const inEditable = Boolean(target?.closest('input, textarea, [contenteditable="true"]'));
 
@@ -385,10 +386,12 @@ export function DesktopShell({ session }: DesktopShellProps) {
             title={`${snapshot.scene.lunar_date} · ${snapshot.scene.location_label}`}
           >
             <strong>雪落无声</strong>
-            <span className="desktop-center-diamond" aria-hidden="true" />
-            <span>
-              {snapshot.scene.lunar_date} · {snapshot.scene.location_label}
-            </span>
+            {(!prefs.stageVisibleDesktop || desktopGaze || isPromptDocked) && (
+              <>
+                <span className="desktop-center-diamond" aria-hidden="true" />
+                <span>{snapshot.scene.lunar_date} · {snapshot.scene.location_label}</span>
+              </>
+            )}
           </div>
         ) : (
           subpageTitle && (
@@ -536,7 +539,12 @@ export function DesktopShell({ session }: DesktopShellProps) {
                     prefs.developerMode && snapshot.checkpoint_tag === 'S02'
                   }
                 />
-                {!desktopGaze && <div className="desktop-stage-feather" aria-hidden="true" />}
+                {!desktopGaze && !isPromptDocked && prefs.stageVisibleDesktop && (
+                  <div className="reading-scene-caption">
+                    <strong>{snapshot.scene.location_label}</strong>
+                    <span>{snapshot.scene.lunar_date}　{snapshot.scene.time_of_day}</span>
+                  </div>
+                )}
               </div>
 
               {prefs.stageVisibleDesktop && !desktopGaze && (
@@ -552,24 +560,6 @@ export function DesktopShell({ session }: DesktopShellProps) {
               )}
 
               <div className="desktop-reader-pane">
-                {(() => {
-                  const ambientBg = getCachedAsset(
-                    manifest,
-                    snapshot.active_stage.background_asset_id
-                  );
-                  return ambientBg?.url ? (
-                    <>
-                      <img
-                        src={ambientBg.url}
-                        alt=""
-                        aria-hidden="true"
-                        className="desktop-reader-ambient-bg"
-                        draggable={false}
-                      />
-                      <div className="desktop-reader-ambient-veil" aria-hidden="true" />
-                    </>
-                  ) : null;
-                })()}
                 {prefs.developerMode && (
                   <WriterPlayBar
                     session={session}
@@ -586,7 +576,7 @@ export function DesktopShell({ session }: DesktopShellProps) {
                   snapshot={snapshot}
                   blocks={blocks}
                   busy={busy}
-                  isVisible={section === 'play'}
+                  isVisible={section === 'play' && !desktopGaze}
                   isGenerating={session.isGenerating}
                   generationStage={session.generationStage}
                   typewriterReveal={prefs.typewriterReveal && !session.effectiveReducedMotion}
@@ -594,9 +584,9 @@ export function DesktopShell({ session }: DesktopShellProps) {
                   lineHeight={prefs.lineHeight}
                   needsModelConfig={isRealEngine && !isLocalApiReady}
                   turnError={session.errorBanner}
-                  onOpenModelSettings={() => setSection('settings')}
+                  onOpenModelSettings={session.openModelSettings}
                   pendingUserInput={session.pendingUserInput}
-                  onConfirmIntro={() => void session.dispatchCommand('confirm_intro')}
+                  onConfirmIntro={() => void session.confirmIntro()}
                   onSelectSpecialty={(key) => void session.selectSpecialty(key)}
                   onConfirmGmRoll={() => void session.dispatchCommand('confirm_decision_gm_roll')}
                   onChooseSelfRoll={() => void session.dispatchCommand('choose_player_self_roll')}
@@ -607,19 +597,19 @@ export function DesktopShell({ session }: DesktopShellProps) {
                   onAdoptCandidate={(cid) =>
                     void session.dispatchCommand('adopt_candidate', { candidate_id: cid })
                   }
-                  onStopGeneration={() => void session.dispatchCommand('stop_generation')}
                   onRetryTurn={() => void session.dispatchCommand('regenerate_latest')}
                   onRestoreInput={() => session.restoreLastInputToDraft()}
                   onCopyText={() => session.showToast('已复制该段文字')}
                   onRewriteLatest={() => void session.dispatchCommand('regenerate_latest')}
                   onContinueNarration={() => void session.dispatchCommand('continue_narration')}
                   onBacktrackTurn={(tid, seedText) => void session.backtrackFromTurn(tid, seedText)}
-                  onReadingBlockChange={(bid) => session.saveReadingPosition(bid)}
+                  onReadingBlockChange={session.saveReadingPosition}
                   onReadingSignal={session.handleReadingSignal}
                 />
 
                 <PlayComposer
                   snapshot={snapshot}
+                  latestBlock={blocks[blocks.length - 1]}
                   draft={session.draft}
                   composerMode={session.composerMode}
                   busy={busy}
@@ -634,7 +624,7 @@ export function DesktopShell({ session }: DesktopShellProps) {
                   onStop={() => void session.dispatchCommand('stop_generation')}
                   onSyncConflict={() => void session.syncAfterConflict()}
                   onRetryOperation={() => void session.retryFailedCommand()}
-                  onOpenModelSettings={() => setSection('settings')}
+                  onOpenModelSettings={session.openModelSettings}
                   onDismissError={() => session.setErrorBanner(null)}
                   showQuickPrompts={prefs.developerMode}
                 />

@@ -1,15 +1,15 @@
 import { useEffect, useRef, useState } from 'react';
-import type { PlayerSnapshot, RuntimeErrorPayload } from '../contracts/public';
+import type { PlayerSnapshot, RuntimeErrorPayload, StoryBlock } from '../contracts/public';
 import {
   IconBookOpen,
   IconClock,
   IconClose,
   IconPlus,
-  IconQuestion,
   IconSend,
   IconStop,
   IconUserNote
 } from '../design/icons';
+import { ComposerModes } from './ComposerModes';
 import { ConflictBanner } from './ConflictBanner';
 import {
   deriveComposerGateState,
@@ -22,6 +22,7 @@ import './play.css';
 
 interface MobilePlayBarProps {
   snapshot: PlayerSnapshot;
+  latestBlock?: StoryBlock;
   draft: string;
   composerMode: 'action' | 'ooc';
   busy: boolean;
@@ -43,13 +44,9 @@ interface MobilePlayBarProps {
   showQuickPrompts?: boolean;
 }
 
-/**
- * Native Mobile Game Bottom Play Bar:
- * Single-row `[ + ] [ Input ] [ Send/Stop ]` dock that saves vertical space for
- * full-bleed character expressions, with an expandable `+` drawer for secondary actions.
- */
 export function MobilePlayBar({
   snapshot,
+  latestBlock,
   draft,
   composerMode,
   busy,
@@ -76,13 +73,12 @@ export function MobilePlayBar({
   const [ffUntil, setFfUntil] = useState('');
   const [ffComposing, setFfComposing] = useState(false);
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
-  const wrapRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
     const el = textareaRef.current;
     if (!el) return;
     el.style.height = 'auto';
-    el.style.height = `${Math.min(84, Math.max(32, el.scrollHeight))}px`;
+    el.style.height = `${Math.min(84, Math.max(44, el.scrollHeight))}px`;
   }, [draft]);
 
   useEffect(() => {
@@ -97,7 +93,7 @@ export function MobilePlayBar({
   useEffect(() => {
     if (!toolsOpen) return;
     const onDown = (e: PointerEvent) => {
-      if (wrapRef.current && !wrapRef.current.contains(e.target as Node)) {
+      if (e.target instanceof Element && !e.target.closest('.mobile-tools-panel, .mobile-bar-plus')) {
         setToolsOpen(false);
         setFfExpanded(false);
       }
@@ -108,13 +104,16 @@ export function MobilePlayBar({
 
   const {
     isIntroBlocked,
+    canAsk,
+    placeholder,
+    submitLabel,
     canContinue,
     canFastForward,
     actionGateHint,
     softRecoveryHint,
     isInputBlocked
   } = deriveComposerGateState(snapshot, composerMode, draft, true);
-  const quickPrompts = getSuggestedActions(snapshot, showQuickPrompts);
+  const quickPrompts = getSuggestedActions(snapshot, showQuickPrompts, latestBlock);
 
   const submitCustomFastForward = () => {
     const clean = ffUntil.trim();
@@ -137,7 +136,7 @@ export function MobilePlayBar({
   };
 
   return (
-    <div ref={wrapRef} className={`mobile-play-bar is-${variant}`}>
+    <div className={`mobile-play-bar is-${variant}`}>
       <ConflictBanner
         error={errorBanner}
         onSync={onSyncConflict}
@@ -147,46 +146,30 @@ export function MobilePlayBar({
       />
 
       {/* Only show gate hints when action is blocked or failed turn awaits retry/edit */}
-      {(actionGateHint || softRecoveryHint) && !busy && (
+      {(actionGateHint || softRecoveryHint) && !errorBanner && !busy && (
         <div className="mobile-bar-notice is-gate" role="status">
           <span>{actionGateHint ?? softRecoveryHint}</span>
         </div>
       )}
 
-      {/* Contextual AI-generated recommended actions (falls back to scene prompts in dev mode) */}
-      {quickPrompts.length > 0 && !isInputBlocked && composerMode === 'action' && (
-        <div className="mobile-quick-strip" aria-label="推荐行动">
-          {quickPrompts.map((p) => (
-            <button
-              key={p}
-              type="button"
-              className="mobile-quick-chip"
-              disabled={busy}
-              onClick={() => onQuickAction(p)}
-            >
-              {p}
-            </button>
-          ))}
-        </div>
+      {!isIntroBlocked && (
+        <ComposerModes
+          key={snapshot.current_turn_id}
+          mode={composerMode}
+          busy={busy}
+          canAsk={canAsk}
+          hasDraft={draft.length > 0}
+          suggestions={isInputBlocked ? [] : quickPrompts}
+          inputRef={textareaRef}
+          onModeChange={onModeChange}
+          onQuickAction={onQuickAction}
+        />
       )}
 
       {/* Expandable `+` Action Panel */}
       {toolsOpen && (
-        <div className="mobile-tools-panel" role="menu" aria-label="更多操作">
+        <div className="mobile-tools-panel" role="group" aria-label="更多操作">
           <div className="mobile-tools-grid">
-            <button
-              type="button"
-              className={`mobile-tool-tile ${composerMode === 'ooc' ? 'is-active' : ''}`}
-              onClick={() => {
-                onModeChange(composerMode === 'ooc' ? 'action' : 'ooc');
-                setToolsOpen(false);
-                setFfExpanded(false);
-              }}
-            >
-              <IconQuestion size={17} />
-              <span>{composerMode === 'ooc' ? '切回行动' : '场外发问'}</span>
-            </button>
-
             <button
               type="button"
               className="mobile-tool-tile"
@@ -277,45 +260,17 @@ export function MobilePlayBar({
         </div>
       )}
 
-      {/* Sleek single-row mobile game dock */}
       <div
         className={`mobile-bar-row ${composerMode === 'ooc' ? 'is-ooc' : ''} ${
           snapshot.pending_question && !isInputBlocked && composerMode === 'action' ? 'is-awaiting' : ''
         } ${isInputBlocked ? 'is-gated' : ''}`}
       >
-        <button
-          type="button"
-          className={`mobile-bar-plus ${toolsOpen ? 'is-open' : ''}`}
-          onMouseDown={(e) => e.preventDefault()}
-          onClick={() => {
-            triggerHaptic('light');
-            if (!toolsOpen) dismissKeyboard();
-            setToolsOpen((v) => !v);
-            setFfExpanded(false);
-          }}
-          aria-expanded={toolsOpen}
-          aria-label="更多操作"
-        >
-          {toolsOpen ? <IconClose size={17} /> : <IconPlus size={18} />}
-        </button>
-
         {snapshot.pending_question && !isInputBlocked && composerMode === 'action' && (
           <span
             className="mobile-awaiting-dot"
             title={`${snapshot.pending_question.asker_display_name}正在等你回答`}
             aria-label={`${snapshot.pending_question.asker_display_name}正在等你回答`}
           />
-        )}
-
-        {composerMode === 'ooc' && (
-          <button
-            type="button"
-            className="mobile-ooc-badge"
-            onClick={() => onModeChange('action')}
-            title="点击切回行动模式"
-          >
-            场外
-          </button>
         )}
 
         <textarea
@@ -332,19 +287,26 @@ export function MobilePlayBar({
             setToolsOpen(false);
             setFfExpanded(false);
           }}
-          placeholder={
-            actionGateHint
-              ? actionGateHint
-              : isIntroBlocked
-                ? '开局前有疑问？可直接提问，或点「开始正篇」…'
-                : composerMode === 'ooc'
-                  ? '向主持场外发问（不推时间）…'
-                  : snapshot.pending_question
-                    ? `回复${snapshot.pending_question.asker_display_name}…`
-                    : '写下言行，或（括号问环境）…'
-          }
+          readOnly={busy}
+          placeholder={placeholder}
           aria-label={isIntroBlocked || composerMode === 'ooc' ? '场外发问' : '行动与对白'}
         />
+
+        <button
+          type="button"
+          className={`mobile-bar-plus ${toolsOpen ? 'is-open' : ''}`}
+          onMouseDown={(e) => e.preventDefault()}
+          onClick={() => {
+            triggerHaptic('light');
+            if (!toolsOpen) dismissKeyboard();
+            setToolsOpen((v) => !v);
+            setFfExpanded(false);
+          }}
+          aria-expanded={toolsOpen}
+          aria-label="更多操作"
+        >
+          {toolsOpen ? <IconClose size={17} /> : <IconPlus size={18} />}
+        </button>
 
         {busy ? (
           <button
@@ -353,22 +315,24 @@ export function MobilePlayBar({
             onClick={onStop}
             aria-label="停止生成"
           >
-            <IconStop size={15} />
+            <span>停止</span>
+            <IconStop size={18} />
           </button>
         ) : (
           <button
             type="button"
             className="mobile-bar-send"
-            disabled={isInputBlocked || draft.trim().length === 0}
+            disabled={composing || isInputBlocked || draft.trim().length === 0}
             onMouseDown={(e) => e.preventDefault()}
             onClick={() => {
               triggerHaptic('light');
               onSend();
               dismissKeyboard();
             }}
-            aria-label={composerMode === 'ooc' ? '发送场外提问' : '发送行动'}
+            aria-label={submitLabel === '开始' ? '开始' : submitLabel === '提问' ? '发送场外提问' : '发送行动'}
           >
-            <IconSend size={16} />
+            <span>{submitLabel}</span>
+            <IconSend size={18} />
           </button>
         )}
       </div>
