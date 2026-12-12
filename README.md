@@ -13,7 +13,7 @@
   <a href="./docs/使用教程.md"><strong>玩家图文使用教程</strong></a> ·
   <a href="./docs/编剧使用教程.md">编剧工作台教程</a> ·
   <a href="./docs/story-releases/INDEX.md">剧本版本档案</a> ·
-  <a href="https://github.com/cOkieeman/silent-snow/tree/script">最新纯剧本分支 (script)</a> ·
+  <a href="./docs/handoff/SCRIPT_SYNC_AGENT_PLAYBOOK.md">个人维护手册</a> ·
   <a href="#界面一览">界面一览</a> ·
   <a href="#快速开始与四端构建">四端构建</a>
 </p>
@@ -59,10 +59,10 @@
 
 ## 核心架构与功能
 
-《哀鸿·雪落无声（Silent Snow）》不依赖任何中心游戏服务器，全部剧情推演、状态机校验、SQLite 持久化与大模型通信都在用户自己的设备本地完成（**Local-First**）：
+客户端在本机管理剧情状态、掷骰和 SQLite 存档。游玩时由设备直接连接所选的模型服务，生成正文和本轮裁定。
 
-### 1. 确定性本地叙事引擎（`packages/engine/`、`packages/contracts/`）
-- **Writer + Extractor 双步流水线**：将文学正文生成（Stage 1）与结构化事件/回应点提取及纠错（Stage 2）解耦；支持配置独立 `extractor_model` 甚至跨站解析模型分流，以及 OpenAI 兼容 / Gemini / Anthropic（含 MiniMax 适配与 Anthropic 缓存控制）本地直连与可调超时（15–180s）。
+### 1. 本地叙事引擎（`packages/engine/`、`packages/contracts/`）
+- **AI 主持与可选辅助模型**。主持根据原稿和本局经历给出正文、行动后果和检定请求。引擎核对玩家授权、可见范围、时间与锁定的骰值，再保存本轮变化。辅助模型可补充行动建议、修正串入的外语词。已通过的裁定由主持负责。
 - **180,000 字符全本常驻上下文 + 按阶段注入**：每轮正戏常驻 `00_开团与主持手册.md` 与 `01_人物.md`，按 W01–W11 场景自动切片加载 `03_编剧补充规则.md`，按关键词触发 `04_原文世界书.json` 考据摘录；对话历史超限时优先按二分策略裁剪较早文本，完整保留核心规则与当前回合。
 - **严格因果与反剧透护栏**：
   - 顺治六年农历日历 DAG（支持 `v23.3` 痘神庙前殿/后殿合并、每日晨检出疹时程、动态 `D0` 窗口 `二月十六–二月廿五`、自由快进目标与精确子时/丑时跨夜校时）；
@@ -80,18 +80,15 @@
 
 - **普通玩家上手**：[《哀鸿·雪落无声》图文使用教程](./docs/使用教程.md)（含四端安装、AI 线路配置、自由跑团、掷骰、快进/回溯、画廊/王府堪舆图与存档备份）
 - **编剧与调优人员**：[编剧工作台教程](./docs/编剧使用教程.md)（边玩边热改、Prompt 实时视窗、章节空降与导出）
-- **剧本版本追溯**：[剧本版本档案总表](./docs/story-releases/INDEX.md)（每次剧本交付均归档原稿、改动清单、结构化对比报告与逐文件 `.patch`）
+- [剧本版本档案](./docs/story-releases/INDEX.md)记录各版只读原稿、改动说明、结构化对比报告和逐文件补丁。
 
 ---
 
-## 分支职责与剧本维护
+## 剧本与版本维护
 
-| 分支 | 定位 | 说明与维护规则 |
-|---|---|---|
-| **`main`** | **主开发与唯一代码基准分支** | **所有源码、引擎、前端、只读原稿与版本档案均由 `main` 统一维护与下发。** |
-| **`feat/mac-ios`** | **打包触发分支** | 仅用于按 `main` 状态触发 Apple 平台（macOS / iOS）CI 打包（由 `main` 向下同步，不独立积累功能分化；Windows 与 Android 改走本机出包并可选上传 Release）。 |
-| [`script`](https://github.com/cOkieeman/silent-snow/tree/script) | **纯剧本最新镜像分支** | **孤立分支（无代码文件）**：由开发侧随每次新稿同步更新至最新版本（含 `00`–`04`、`CG/`、`王府图/` 与 `最新改动清单.md`），方便随时直接浏览或拉取纯剧本，并通过 `.github/workflows/validate-script.yml` 自动校验。 |
-| `docs/story-releases/` | **本地交付剧本追溯档案** | 编剧只需交付本地 `.zip` 与改动清单 `.md`，开发侧通过 `scripts/sync-from-script.mjs` 完成只读原稿归档、补丁保存、版本对比、引擎迁移与 `script` 分支同步。 |
+由作者本人统一维护。日常试戏使用工作台和独立草稿，定稿后按[个人维护手册](./docs/handoff/SCRIPT_SYNC_AGENT_PLAYBOOK.md)校验、对比和归档。当前故事以 `main` 中的 `STORY_VERSION` 与对应的只读原稿为准。旧的交稿台、`script` 分支和定时巡检均已退出日常流程。
+
+客户端与故事分别编号。需要 Apple 构建时再按[平台指南](./docs/handoff/MAC_AND_IOS_BUILD_GUIDE.md)处理 `feat/mac-ios` 构建分支。Windows 与 Android 在本机打包。
 
 ---
 

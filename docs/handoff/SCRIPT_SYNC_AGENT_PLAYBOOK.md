@@ -1,119 +1,83 @@
-# 《哀鸿 · 雪落无声》剧本归档、对比与引擎适配规范
+# 《哀鸿 · 雪落无声》个人维护手册
 
-> **维护模式变更（自 v24.5 起）**：不再要求编剧维护 `script` 分支或使用交稿台。编剧只负责交付本地 `.zip` 与改动清单 `.md`，由开发侧统一通过 `scripts/sync-from-script.mjs`（`validate` / `apply --source zip:... --changelog ...` / `diff --from ... --to ...`）完成只读归档、补丁保存、版本对比与引擎迁移。版本总账与历史补丁见 `docs/story-releases/INDEX.md`。下文保留的 `script` 分支说明仅作历史参考。
+项目由作者本人统一维护。从本地改稿、核对差异到决定何时发布，都在这里完成。日常工作无需交稿台、协作者令牌、分支巡检或同步剧本镜像。文件名沿用旧链接。
 
----
+[编剧工作台](../编剧使用教程.md) · [版本总账](../story-releases/INDEX.md) · [验收记录](../../tests/VERIFICATION.md) · [构建指南](BUILD_AND_RELEASE_GUIDE.md)
 
-## 一、仓库分支职责与红线（不可违背）
+## 先选这次要做的事
 
-| 分支 | 用途 | 保护规则 | 严禁动作 |
-|---|---|---|---|
-| `script` | **编剧唯一交稿入口**（孤立分支，含 `00`–`04` 与 `CG/01–07.png`；十个运行时指纹文件与额外地图素材分开登记交接） | 禁止删除与强推（依仓库策略与协同约定保护） | 严禁直接将 `script` 分支 `git merge` 到 `main`（会破坏源码目录） |
-| `main` | 主代码与发布基线分支 | 禁止直推/强推/删除，**只接受 PR 合并**（Free 私库靠流程约定遵守） | 严禁 Agent 自行合并 PR（始终留给仓库 Owner 审阅后点击 Merge） |
-| `feat/mac-ios` | Apple 多端构建同步触发分支 | 禁止非 Owner 直推/强推/删除 | 不积累独立功能，只随 `main` 同步（注意私库 macOS runner 为 10x 分钟扣费） |
+| 目的 | 操作 | 需要更新基线吗 |
+| --- | --- | --- |
+| 改一句对白、试文风 | 在工作台改草稿，用独立测试档复看同一回合 | 不需要 |
+| 查旧版本 | 从总账打开原稿、改动说明和补丁，或执行下面的版本对比 | 不需要 |
+| 把定稿带到下一版客户端 | 整理完整草稿，校验、归档、检查迁移并重建客户端 | 需要 |
+| 只改客户端或引擎 | 更新对应的版本和测试，保留故事版本与原稿 | 视数据结构是否变化单独评估迁移 |
 
-**绝对红线**：
-1. **严禁污染用户当前本地工作区**：巡检与适配**必须从 `origin/main` 创建干净的独立工作区 / `git worktree`**（不要在主目录有未提交修改时切换分支或提交无关文件）。
-2. **分支命名规范（强制追溯）**：每次适配必须创建新分支：
-   `story-sync/<YYYYMMDD>-<新故事版本号>`（例如 `story-sync/20261209-v23.4`）。
-3. **每次剧本更新均递增版本号与迁移链**：
-   - 新建只读原稿目录 `哀鸿·雪落无声_<vXX.X>/`，**严禁修改或删改任何已发布的旧版目录（`v19.0`–当前旧版）**；
-   - 新增 SQLite 迁移 `packages/engine/migrations/<NNN>-story-<vXX-X>.ts`，保证老玩家本地库与口令加密存档包无损升级。
-4. **严格遵守 `AGENTS.md` 与零泄漏边界**：绝不提交密钥、`.sqlite` 存档、`.exe`/`.apk`/`.zip` 二进制产物。
+当前版本见 [项目首页](../../README.md)。核对时分别看 [客户端版本](../../frontend/package.json) 的 `version`、[故事版本](../../packages/contracts/src/public.ts) 的 `STORY_VERSION` 和 [数据库版本](../../packages/engine/src/storage/index.ts) 的 `latestMigration`。三者独立编号。
 
----
+## 一、平时改稿
 
-## 二、标准巡检与适配六步流程
+把当前完整原稿复制到未登记的独立草稿目录，再将工作台连接到草稿。仓库根目录内已登记的 `哀鸿·雪落无声_v…` 均为只读快照。无论只改几个字，都保留这些快照的原路径和原始内容。
 
-### 第 1 步：巡检 `script` 分支与待审 PR
+工作台导出的「全套剧本」只有 `00`、`01`、`03`、`04` 四份可编辑文稿。用它们更新草稿里的对应文件，同时保留 `02_原作文本.md`、七张 CG、王府图等其他素材。核对每一项改动，不要把存档、密钥、诊断文件、备份或改动说明放进草稿目录。归档工具会复制该目录内的普通文件。
+
+## 二、查旧稿与检查新稿
+
+以下命令从仓库根目录在 PowerShell 运行。前两条可直接用现有版本验证工具，均不改仓库。
+
 ```powershell
-node ./scripts/sync-from-script.mjs patrol --json
+node ./scripts/sync-from-script.mjs validate --source "dir:./哀鸿·雪落无声_v25.1" --no-fetch
+node ./scripts/sync-from-script.mjs diff --from v24.5 --to v25.1
 ```
-1. 检查是否有状态为 `OPEN` 且目标分支为 `script` 的 PR（`gh pr list --base script --state open`）：
-   - **情况 A（静态体检未通过 / 疑似截断或删锚点）**：不要合入 `script`！在 PR 下用中文评论指出具体报错行与修复方式（使用 `gh pr comment`），等待编剧/GPT 修正。
-   - **情况 B（`validate-script.yml` 绿灯且本地 `validate --source pr:<编号>` 通过）**：确认只修改了 `00`–`04` 或 `CG/`、未删改 `.github/` 工作流且 `02_原作文本.md` 未异常缩水后，将其合入 `script` 分支（`gh pr merge <编号> --merge` 或 `--squash`）。
-2. 若当前没有新 PR，对比 `origin/script` 与当前 `main` 基线目录：
-   - 若 `hasChanges === false`，直接结束本次巡检（无需建分支或开 PR）。
 
-### 第 2 步：在干净隔离工作区按「日期 + 剧本版本」拉出分支
+检查新稿时选择完整草稿目录或本地 ZIP，明确给出来源。以下示例用目录，压缩包则把 `dir:` 换成 `zip:` 并指向文件。
+
 ```powershell
-git fetch origin main script
-git worktree add -B story-sync/<YYYYMMDD>-<nextVersion> <clean-worktree-dir> origin/main
+$draft = Read-Host '完整草稿目录的路径'
+$source = 'dir:' + (Resolve-Path -LiteralPath $draft -ErrorAction Stop).Path
+node ./scripts/sync-from-script.mjs validate --source $source --no-fetch
+if ($LASTEXITCODE -ne 0) { throw '请先修正校验报告中的错误' }
 ```
-- **工作区依赖隔离注意**：若在新建的 `git worktree` 中执行 `typecheck` / `vitest`，必须在该 worktree 内安装依赖（`npm ci` / `cd frontend && npm ci`），**切勿把根目录的 `node_modules/@xueluo/*` 联接到主仓库**，否则 `@xueluo/contracts` 会读到主工作区的旧 `STORY_VERSION`。
-- *(若同日同一版本已存在未合并旧 PR，先检查旧 PR 是否继续补充或关闭替代后再建新分支。)*
 
-### 第 3 步：执行确定性脚本同步脚手架
-在干净工作区根目录运行：
+校验和差异报告只覆盖 `00` 到 `04` 与 `CG/01.png` 到 `CG/07.png` 共 12 个文件。运行时指纹只计 `00`、`01`、`02` 与七张 CG。地图等额外素材要单独核对。如果只改了地图，工具会判定没有可归档差异，此时先核对素材接入和打包规则，保留草稿，避免覆盖旧版。
+
+## 三、定稿后再归档
+
+只在准备切换默认故事时执行。先备份旧档并记录当前提交。保留工作区里未完成的其他改动，使用干净的本地工作区操作。脚本会改写契约、运行时指纹、迁移、测试和部分前端引用，执行前确认这些改动都在本次维护范围内。
+
+沿用上一步验证过的 `$source`。在当前基线新建本地分支，便于检查与撤回。脚本默认拒绝在主分支直接套用变更。以下命令不推送、不发布。
+
 ```powershell
-node ./scripts/sync-from-script.mjs apply --source origin/script --next-version <nextVersion> --date <YYYYMMDD> --report-out .local-data/sync-report.md
+$state = git status --porcelain
+if ($LASTEXITCODE -ne 0 -or $state) { throw '请先保留现有工作，换到干净的工作区' }
+git rev-parse HEAD
+$next = Read-Host '新故事版本号，例如 v25.2'
+if ($next -notmatch '^v\d+\.\d+$' -or (Test-Path -LiteralPath "哀鸿·雪落无声_$next") -or (Test-Path -LiteralPath "docs/story-releases/$next")) { throw '请核对新版本号，避免覆盖旧稿' }
+git switch -c "story-sync/$next"
+if ($LASTEXITCODE -ne 0) { throw '本地分支创建失败，已停止' }
+node ./scripts/sync-from-script.mjs apply --source $source --next-version $next --no-fetch
+if ($LASTEXITCODE -ne 0) { throw '归档中断，检查已写入的文件后再处理' }
+git status --short
+git diff --stat
+git diff --check
 ```
-脚本会自动完成：
-- 按精确字节拷贝 `00`–`04` 与 `CG/01–07.png` 到 `哀鸿·雪落无声_<nextVersion>/`（保留 `.gitattributes` `-text` 保护）；
-- 更新 `packages/contracts/src/public.ts`、`internal.json`、重新生成 `public.json`；
-- 计算 10 个核心运行时文件的 `size` 与 `sha256`，把旧版哈希归档入 `legacyStoryReleases`，更新 `packages/engine/src/retrieval/manifest.ts`（注：新增的额外地图素材如 `王府图/` 未进入自动同步清单，须专项交接并区分玩家图与主持图去向）；
-- 生成新 SQLite 迁移 `packages/engine/migrations/<NNN>-story-<slug>.ts` 并接入 `packages/engine/src/storage/index.ts`；
-- 更新 `tests/narrative/sources.test.ts`、`tests/storage/story-v20-migration.test.ts`、`frontend/` 版本引用并重跑 `build-starter-worldbook.py`。
 
-### 第 4 步：审阅《剧本 Diff 诊断单》并做代码适配
-仔细核对脚本输出的变更清单（特别是 `00_开团与主持手册.md` 与 `01_人物.md` 的章节差异）：
-- **若仅文风、对白、`03_编剧补充规则.md` 或 `04_原文世界书.json` 变动**：通常无需额外改业务逻辑，直接进入第 5 步测试。
-- **若涉及以下结构/规则变动，按 `CODEX_STORY_V22_8_UPGRADE_HANDOFF.md` 标准逐项对齐**：
-  1. `### 第一段 队伍里` 改动 → 对齐 `packages/engine/src/retrieval/index.ts` 中的 `gateOpening`（并把旧版本开场纳入 `isGateOpening` 或历史常量以保旧档兼容）；
-  2. 日期窗口、晨检/转送条件、地点或事件里程碑改动 → 对齐 `packages/contracts/src/internal.ts` / `calendar.ts`、`packages/engine/src/domain/calendar.ts`、`packages/engine/src/narrative/turn-preset.ts`、`packages/engine/src/narrative/index.ts`；
-  3. 新增/改名必需锚点或 `01_人物.md` Reflection 小节 → 对齐 `manifest.ts` 的 `ruleSources`、`tests/narrative/sources.test.ts` 及 `.github/scripts/validate-script.mjs`（同步更新 `script` 分支校验清单）；
-  4. 新增/更换 CG → 核对 `frontend/public/media/v0.1/` 与展示逻辑；
-  5. 若遇到**剧本前后逻辑自相矛盾或删改了既有核心玩法**，**切勿强猜**：继续完成可确定部分（或标注阻塞项），在 PR 说明里用醒目清单请仓库 Owner 拍板。
+有单独的改动说明时，可在 `apply` 命令末尾追加 `--changelog "改动说明.md"`。脚本生成版本目录、机器总账、差异报告与变更文本补丁。自行核对新文件和差异，再补写[版本总账](../story-releases/INDEX.md)、[更新记录](../../CHANGELOG.md)及受影响的教程。仅有换行差异的文件会沿用上一版字节。
 
-### 第 5 步：运行全量离线门禁（全部绿灯才允许提 PR）
+## 四、验收与恢复
+
+在根目录依次执行，任一项失败都先查清原因。没有改动的旧档也要保留一份升级前的独立备份。
+
 ```powershell
 npm.cmd run check:fixtures
 npm.cmd run typecheck
 npm.cmd test
-Push-Location frontend
-npm.cmd run typecheck
-npm.cmd run check:public-boundary
-Pop-Location
-```
-同时检查 `git status` 确保没有把临时报告（如 `.local-data/sync-report.md`）或调试产物纳入提交。
-
-### 第 6 步：提交推送并创建 PR 到 `main`
-```powershell
-git add -A
-git commit -m "feat(<nextVersion>): sync script branch and upgrade migration <NNN>"
-git push -u origin story-sync/<YYYYMMDD>-<nextVersion>
-gh pr create --base main --head story-sync/<YYYYMMDD>-<nextVersion> --title "feat(<nextVersion>): 同步剧本更新与引擎迁移（<YYYYMMDD>）" --body "<包含：编剧更新摘要、文件清单、代码适配点、全套测试实测结果、需 Owner 确认事项>"
-```
-最后清理临时 `git worktree`，等待仓库 Owner 在 GitHub 审核并点击 **Merge**。
-
----
-
-## 三、常驻巡检任务 Prompt 模板（可直接用于 `/schedule` 或 Codex Automation）
-
-```text
-请巡检仓库 cOkieeman/silent-snow（工作目录 E:\个人开发项目\跑团开发）：
-1. 阅读 docs/handoff/SCRIPT_SYNC_AGENT_PLAYBOOK.md 与 AGENTS.md，严格遵守分支与隔离规范（绝不在脏工作区操作，绝不自动合并 main）。
-2. 在主目录只读运行 `node ./scripts/sync-from-script.mjs patrol --json` 检查是否有指向 `script` 的开放 PR 或 `origin/script` 未同步的新提交。
-3. 若无待审 PR 且 `hasChanges === false`，简短汇报“无新剧本变更”并结束；若发现编剧提给 `script` 的 PR 且校验失败或异常删改，在 PR 下用中文留言说明问题并汇报。
-4. 若 `script` PR 校验通过，先审阅后合入 `script`；接着从 `origin/main` 新建干净临时 git worktree（分支名必须为 `story-sync/<YYYYMMDD>-<新版本号>`），运行 `sync-from-script.mjs apply` 完成新版本目录、迁移链与夹具同步。
-5. 对照 Diff 完成必要的引擎/前端/测试适配，跑通根目录 `check:fixtures`、`typecheck`、`npm test` 及前端 `typecheck`、`check:public-boundary`。
-6. 全部通过后提交推送分支并调用 `gh pr create` 向 `main` 发起 PR，清理临时 worktree，并把 PR 链接与适配摘要汇报给我。
+npm.cmd --prefix frontend run typecheck
+npm.cmd --prefix frontend run check:public-boundary
 ```
 
----
-
-## 四、本地打包并上传 Release（Owner 合并后按需执行）
-
-Windows / Android 统一由本机出包并按需上传到 Releases（目标仓库可见性以发布时实时查询结果为准，私人内置配置严禁发布至公开目标）：
-
-```powershell
-# 1) 零密钥纯净版（默认，0 内置 Key）：打 Windows .exe + Android Release APK 并发布到私有 Release
-node ./scripts/local-release-upload.mjs
-
-# 2) 若需顺便包含本机内置体验线路供协作者测试（仅限私库！脚本会自动校验仓库确实为 private）
-node ./scripts/local-release-upload.mjs --with-builtin
-
-# 3) 仅打特定端或先预览参数
-node ./scripts/local-release-upload.mjs --targets win,android-debug --dry-run
-```
-
+- **剧本与客户端**。核对新开场、章节规则和地图显示。确认桌面与移动打包脚本实际引用新版本。源码压缩包可能省略原稿，恢复环境前先核对内容。
+- **存档**。在独立目录导入旧档，确认待办、已选专长、已锁骰和分支。关闭重开后再导出、导入，检查正文和状态相符。
+- **记录**。将离线测试、真实模型试戏和真机验证分开写进[验收记录](../../tests/VERIFICATION.md)，注明未测项。是否打包或发布由作者决定。
+- **撤回试改**。工作台里先导出要保留的草稿，再恢复官方原稿。归档中断可能留下部分文件，先查看 `git status --short` 和 `git diff`。在新分支上保留现场，使用干净的旧基线继续工作，不覆盖同名原稿。
+- **回到旧版本游玩**。使用匹配的旧客户端和升级前导出的存档副本，另选数据目录验证。不要让旧客户端直接打开已升级的数据库。已发布的故事若需恢复旧内容，按新版本重新归档，保留原有迁移顺序。

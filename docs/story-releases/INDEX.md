@@ -1,6 +1,6 @@
 # 《哀鸿·雪落无声》剧本版本档案与追溯总表
 
-> **维护模式（自 v24.5 起生效）**：不再要求编剧维护仓库 `script` 分支或使用交稿台。编剧只需交付「剧本压缩包 `.zip` + 改动清单 `.md`」，由开发侧统一完成**只读原稿归档、逐文件与逐章节对比、补丁留存、引擎/迁移链同步与全量验收**。
+作者本人统一维护，定稿、校验与恢复步骤见[个人维护手册](../handoff/SCRIPT_SYNC_AGENT_PLAYBOOK.md)。本表保留各版归档时的事实和原始改动说明。
 
 ## 1. 版本总账
 
@@ -16,32 +16,12 @@
 | `v24.5` | `v24.1` | 2026-12-11 | `哀鸿·雪落无声_v24.5/` | `011` | `c04a3d95a30e` | [changelog.md](v24.5/changelog.md) | [diff-from-v24.1.md](v24.5/diff-from-v24.1.md) · [patches/](v24.5/patches/) |
 | **`v25.1`** | `v24.5` | 2026-12-12 | `哀鸿·雪落无声_v25.1/` | `012` | `8f29072dba8d` | [changelog.md](v25.1/changelog.md) | [diff-from-v24.5.md](v25.1/diff-from-v24.5.md) · [patches/](v25.1/patches/) |
 
-机读总账见 [`registry.json`](registry.json)。
+自 `v24.5` 起的机读记录见 [registry.json](registry.json)。较早的历史版本仍可按表中目录查阅。新版本归档后，按机读记录核对本表、原稿目录与补丁链接。
 
-## 2. 后续收到编剧新稿的标准操作
+## 2. 对比两个已归档版本
 
-1. **校验与预对比（只读，不改仓库）**：
-   ```powershell
-   node ./scripts/sync-from-script.mjs validate --source "zip:<压缩包路径>" --no-fetch
-   ```
-2. **一键归档、留存补丁并升级基线**：
-   ```powershell
-   node ./scripts/sync-from-script.mjs apply `
-     --source "zip:<压缩包路径>" `
-     --next-version vXX.X `
-     --changelog "<改动清单.md 路径>" `
-     --no-fetch
-   ```
-   脚本会自动完成：
-   - 完整拷贝全部原稿与附带素材（含 `00`–`04`、`CG/`、`王府图/` 等）至只读目录 `哀鸿·雪落无声_<vXX.X>/`；
-   - 保存编剧原始改动清单至 `docs/story-releases/<vXX.X>/changelog.md`；
-   - 生成结构化章节对比报告 `docs/story-releases/<vXX.X>/diff-from-<旧版>.md` 及逐文件统一补丁 `docs/story-releases/<vXX.X>/patches/*.patch`；
-   - 更新 `docs/story-releases/registry.json`、`packages/contracts/`、`packages/engine/src/retrieval/manifest.ts`、新增 SQLite 迁移与前端版本引用。
-3. **任意两版随时对比（追溯用）**：
-   ```powershell
-   node ./scripts/sync-from-script.mjs diff --from v24.1 --to v24.5
-   ```
-4. **同步更新 `script` 纯剧本分支**（用隔离 `git worktree` 将最新版 `00`–`04`、`CG/`、`王府图/`、`最新改动清单.md` 与 `README.md` 同步推送至 `origin/script`，保持 https://github.com/cOkieeman/silent-snow/tree/script 与 `main` 同步）。
-5. **按差异报告核对引擎规则与测试**：
-   - 检查 `gateOpening`、`ruleSources`、`calendar.ts`、`turn-preset.ts`、`reducer.ts` 等规则同步；
-   - 跑通 `npm.cmd run check:fixtures`、`npm.cmd run typecheck`、`npm.cmd test` 及 `frontend/` 检查。
+从仓库根目录运行以下命令可查看两版核心文稿和 CG 的差异。额外素材请单独比对原稿目录。
+
+```powershell
+node ./scripts/sync-from-script.mjs diff --from v24.5 --to v25.1
+```
