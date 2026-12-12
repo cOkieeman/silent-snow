@@ -5,7 +5,6 @@
 **顺治六年早春北京 · 完全本地优先（Local-First）单故事 AI 互动叙事与轻跑团客户端**
 
 ![应用版本](https://img.shields.io/badge/App-v0.9.2-8c2d19?style=flat-square)
-![开发分支](https://img.shields.io/badge/Branch-beta-9e6721?style=flat-square)
 ![故事基线](https://img.shields.io/badge/Story-v25.1-2f4858?style=flat-square)
 ![平台支持](https://img.shields.io/badge/Platforms-Windows%20%7C%20macOS%20%7C%20Android%20%7C%20iOS-4a6b53?style=flat-square)
 ![自动化测试](https://img.shields.io/badge/Tests-See%20VERIFICATION.md-3a5a40?style=flat-square)
@@ -23,7 +22,7 @@
 
 </div>
 
-> **Beta 开发线**　当前分支为 `beta`，从客户端 v0.9.2、故事 v25.1 分出。场面核对和进展摘记两个阶段已启用。首个独立安装包暂定 v0.9.3-beta.1，尚未发布。[给编剧的试戏说明](docs/Beta编剧说明.md)　[分支与发行计划](docs/BETA.md)
+> **引擎更新**　主线已合入本轮 Beta 改动，故事基线仍为 v25.1。查看[给编剧的更新说明](docs/引擎更新说明-编剧版.md)、[改约与人物见闻验收](tests/Beta改约与人物见闻验收.md)和[独立 Beta 开发计划](docs/BETA.md)。
 
 ---
 
