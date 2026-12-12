@@ -10,6 +10,7 @@ import { scopedSupplement } from "./supplement-scope.js";
 import { buildWriterPrompt, storyHistoryCharacters } from "./writer.js";
 import { historyMarkers } from "./continuity.js";
 import { matchingFacts, progressExcerpts } from "./progress.js";
+import { adoptedMoments, orderedMemory } from "./memory-order.js";
 
 export interface NarrativeTrace {
   generation_attempt_id: string;
@@ -49,6 +50,10 @@ export async function buildStoryContext(index: StoryIndex, input: StoryContext,
   }
   const chapter = addChapter(excerpts);
   const ooc = ctx.command.command_type === "ooc_question";
+  if (!ooc && ctx.history_moments?.length) {
+    ctx.history_moments = adoptedMoments(ctx);
+    ctx.state = orderedMemory(ctx.state, ctx.history_moments.flatMap(m => m.records ?? []));
+  }
   const playerText = "text" in ctx.command.payload ? ctx.command.payload.text
     : ctx.command.command_type === "fast_forward" ? ctx.command.payload.until ?? "" : "";
   if (ooc) {
@@ -122,8 +127,9 @@ export async function buildStoryContext(index: StoryIndex, input: StoryContext,
     const oocSources = [...excerpts];
     let omitContinuityHints = false;
     let omitItemReferences = ctx.stable_item_refs !== false;
+    let matterBudget = 0;
     const build = (first: number, progress?: string[], recordBudget = 0) => buildWriterPrompt(ctx, {
-      history: history.slice(first), standing, omitContinuityHints, omitItemReferences, recordBudget,
+      history: history.slice(first), standing, omitContinuityHints, omitItemReferences, recordBudget, matterBudget,
       excerpts: oocSources, turnExcerpts: lore, illustrations: cgOptions, supplement, corrections, progress });
     const size = (writer: ReturnType<typeof buildWriterPrompt>) => writer.system.length + writer.user.length;
     let first = 0;
@@ -171,6 +177,13 @@ export async function buildStoryContext(index: StoryIndex, input: StoryContext,
         }
         lines.shift();
       }
+    }
+    if (!ooc && !omitContinuityHints && size(writer) < maxNarrativePromptCharacters &&
+        ctx.state.host?.notes.some(note => note.startsWith("【待办·"))) {
+      matterBudget = maxNarrativePromptCharacters - size(writer);
+      const pending = build(first, selectedProgress);
+      if (size(pending) <= maxNarrativePromptCharacters) writer = pending;
+      else matterBudget = 0;
     }
     if (!ooc && !omitContinuityHints && size(writer) < maxNarrativePromptCharacters && ctx.history_moments?.length &&
         (ctx.record_times !== false || ctx.witness_sources !== false)) {

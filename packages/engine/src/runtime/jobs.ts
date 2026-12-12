@@ -14,6 +14,7 @@ import { ModelError } from "../providers/index.js";
 import { summarizeZodIssues } from "../narrative/diagnostics.js";
 import { storyHistoryCharacters } from "../narrative/writer.js";
 import { matchingFacts, recordedProgress } from "../narrative/progress.js";
+import { orderedMemory } from "../narrative/memory-order.js";
 import { ensureFateChoice } from "./fate.js";
 import { decisionView, failure, GameRuntimeError, loadBranch, loadCandidate, loadDecision, loadTurn, readingResponse } from "./projection.js";
 import { canonicalJson, newId } from "./records.js";
@@ -23,6 +24,7 @@ import { emit, invalidateJob, queueJob, updateBranch, writeDomainEvents } from "
 interface ClaimedJob {
   job: JobRow;
   context: StoryContext;
+  requestState: StoryContext["state"];
   displayedResponse: StoryContext["state"]["response_point"];
   previewOnly: boolean;
 }
@@ -203,6 +205,7 @@ export class JobRunner {
         sources: [], history_omitted: 0, repair_attempts: [],
       };
       const decision = await loadDecision(tx, campaignId, turn);
+      const ooc = turn.command.command_type === "ooc_question";
       const history: StoryContext["history"] = [];
       const moments: NonNullable<StoryContext["history_moments"]> = [];
       const previousId = turn.parent_history.at(-1);
@@ -213,10 +216,10 @@ export class JobRunner {
         const candidate = i === turn.parent_history.length - 1 ? previous! : await loadCandidate(tx, campaignId, turn.parent_history[i]!);
         const blocks = displayBlocks(branch, candidate);
         const saved = candidate.result_state;
-        if (turn.command.command_type !== "ooc_question" && saved?.calendar &&
+        if (saved?.calendar &&
             blocks.some(b => b.kind !== "ooc_question" && b.kind !== "ooc_answer")) {
           moments.push({ candidate_id: candidate.candidate_id, clock: saved.calendar.clock, visibility: saved.visibility,
-            ...recordedProgress(candidate.events, this.progressReminders) });
+            ...recordedProgress(candidate.events, !ooc && this.progressReminders) });
         }
         remaining -= blocks.reduce((total, block) => total + block.text.length, 0);
         history.unshift(...blocks);
@@ -225,8 +228,20 @@ export class JobRunner {
       const shared = new Set([...state.facts, ...(state.shared_knowledge ?? [])]);
       const unattributed = [...new Set(Object.values(state.knowledge).flat())].filter(fact => !shared.has(fact));
       const previouslyDisclosed = await tx.disclosedLegacyKnowledge(campaignId, turn.parent_history, unattributed);
-      const matches = this.progressReminders && i >= 0 ? matchingFacts(turn, state, previouslyDisclosed) : [];
-      const earlier = matches.length ? await tx.earlierWitnesses(campaignId, turn.parent_history.slice(0, i + 1), matches) : [];
+      moments.reverse();
+      const prefix = i >= 0 && (!ooc || state.facts.length > 1) ? turn.parent_history.slice(0, i + 1) : [];
+      const old = prefix.length ? await tx.earlierMemoryEvents(campaignId, prefix) : [];
+      // Sort across the cut as well: A and B may have fallen out of the
+      // raw window while the last confirmation of A is still recent.
+      const ordered = prefix.length || ooc ? orderedMemory(state, [
+        ...(recordedProgress(old, false).records ?? []), ...moments.flatMap(m => m.records ?? []),
+      ]) : state;
+      // An out-of-character question gets the same chronology, but only
+      // for the player's facts. Never pass private source records to it.
+      const requestState = ooc ? { ...state, facts: ordered.facts } : ordered;
+      const matches = this.progressReminders && prefix.length
+        ? matchingFacts(turn, requestState, previouslyDisclosed) : [];
+      const earlier = matches.length ? await tx.earlierWitnesses(campaignId, prefix, matches) : [];
       job.attempt_id = generation_attempt_id;
       job.token = newId("claim_");
       job.status = "running";
@@ -240,11 +255,11 @@ export class JobRunner {
       await updateBranch(tx, campaign, branch);
       await emit(tx, campaign, branch, "turn_status", turn);
       const displayedResponse = await readingResponse(tx, branch, turn.parent_history, previous, turn.parent_state.response_point);
-      prepared = { job, displayedResponse, previewOnly: job.mode === "regenerate" && turn.adopted_id !== null, context: {
+      prepared = { job, displayedResponse, requestState, previewOnly: job.mode === "regenerate" && turn.adopted_id !== null, context: {
         story_version: campaign.story_version, campaign_id: campaignId, branch_id: branch.branch_id, turn_id: turnId,
         generation_attempt_id, state_version: branch.state_version, session_revision: campaign.session_revision,
         command: turn.command, state, history, ...this.flags,
-        ...(moments.length ? { history_moments: moments.reverse() } : {}),
+        ...(!ooc && moments.length ? { history_moments: moments } : {}),
         ...(earlier.length ? { earlier_witnesses: earlier } : {}),
         ...(previouslyDisclosed.length ? { previously_disclosed: previouslyDisclosed.slice(-1000) } : {}),
         ...(decision?.raw_roll != null ? { decision: decisionView(decision),
@@ -315,7 +330,7 @@ export class JobRunner {
       let accepted: ReturnType<typeof prepare>;
       try {
         const proposed = await this.narrator.propose({
-          ...claim.context, state: { ...claim.context.state, response_point: claim.displayedResponse },
+          ...claim.context, state: { ...claim.requestState, response_point: claim.displayedResponse },
         }, controller.signal, (proposal, warn) => { checked.result = prepare(proposal, warn); }, stage => this.notifyStage(claim, stage));
         // Fixed or injected narrators may not call the validation hook.
         accepted = checked.result?.proposal === proposed ? checked.result : prepare(proposed);

@@ -1,5 +1,5 @@
 import { CgAssetIdSchema, StreamEventSchema, type StreamEvent } from "@xueluo/contracts/public";
-import { FateRecordSchema, StoryMomentSchema, type FateRecord } from "@xueluo/contracts/internal";
+import { FateRecordSchema, StoryMomentSchema, WorldEventSchema, type FateRecord } from "@xueluo/contracts/internal";
 import type { SqliteTx } from "@xueluo/contracts/ports";
 import { storageTables, type StorageTable } from "../../migrations/001-story-storage";
 import { storyVersion } from "../retrieval/manifest";
@@ -122,6 +122,23 @@ export class StoryTransaction {
     const rows = await this.db.query<{id: string; payload: string}>(
       `SELECT id,payload FROM xl_${table} WHERE campaign_id=? ORDER BY rowid`, [cid]);
     return rows.map(row => ({ id: row.id, value: JSON.parse(row.payload) as unknown }));
+  }
+
+  // Only needed when the adopted parent chain exceeds the raw prose window.
+  // Read record-bearing events in adoption order, never prose or other forks.
+  async earlierMemoryEvents(cid: string, history: readonly string[]) {
+    if (!history.length) return [];
+    const rows = await this.db.query<{ event: string }>(
+      `SELECT e.value AS event FROM json_each(?) adopted
+       JOIN xl_candidates c ON c.campaign_id=? AND c.id=adopted.value
+       JOIN json_each(c.payload,'$.events') e
+       WHERE (json_extract(e.value,'$.type') IN ('npc_learned','player_observed')
+          OR (json_extract(e.value,'$.type')='host_recorded' AND
+              (json_array_length(e.value,'$.change.memories')>0 OR json_array_length(e.value,'$.change.facts')>0)))
+         AND EXISTS (SELECT 1 FROM json_each(c.payload,'$.blocks') b
+                     WHERE json_extract(b.value,'$.kind') NOT IN ('ooc_question','ooc_answer'))
+       ORDER BY adopted.key, e.key`, [JSON.stringify(history), cid]);
+    return rows.map(row => WorldEventSchema.parse(JSON.parse(row.event)));
   }
 
   async earlierWitnesses(cid: string, history: readonly string[], facts: readonly string[]) {

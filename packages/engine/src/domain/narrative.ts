@@ -11,6 +11,7 @@ import { changeForEvent, hostContact } from "./host.js";
 import { illustrations } from "./scene-illustrations.js";
 import { summarizeZodIssues } from "../narrative/diagnostics.js";
 import { inventoryReferences, itemToken } from "../narrative/inventory-references.js";
+import { matter } from "../narrative/private-journal.js";
 
 export class InvalidProposal extends Error {
   constructor(message: string, readonly internalReason = message) { super(message); }
@@ -39,7 +40,9 @@ const internalTerms = [
 ];
 export const pianpianName = /林翩翩|翩翩|林姑娘|林氏|林悔儿|pianpian/iu;
 const privateReflection = (note: string) => Array.from(note.replace(/[\p{P}\p{Z}\s]/gu, "")).length >= 5;
+const noteBody = (note: string) => matter(note)?.text ?? note;
 const reservedPhrases = [
+  "【待办·", "【已结·",
   "Reflection", "主持私记", "私用索引", "00_开团与主持手册.md", "01_人物.md", "02_原作文本.md",
   "03_编剧补充规则.md", "04_原文世界书.json",
   "王府图/主持用", "王府图\\主持用", "豫王府平面图_主持全图", "豫王府平面图_按需显图",
@@ -75,7 +78,7 @@ export function assertCheckpointTextVisible(text: string, state: WorldState): vo
   if (state.visibility !== "face_to_face" && describesUnseenFace(text)) throw new InvalidProposal("Face is out of sight");
 }
 
-function assertVisible(text: string, context: StoryContext, scope?: PublicScope): void {
+function assertVisible(text: string, context: StoryContext, scope?: PublicScope, existingFact = false): void {
   const { state, history, command } = context;
   if (context.stable_item_refs !== false && itemToken.test(text)) {
     const refs = inventoryReferences(state.inventory);
@@ -89,7 +92,12 @@ function assertVisible(text: string, context: StoryContext, scope?: PublicScope)
     !messages.some(other => other.outcome === "delivered" && other.report_index === m.report_index));
   const undisclosed = [...Object.values(state.knowledge).flat(), ...pending.map(m => m.word)]
     .filter(value => !shared.has(value) && !known.includes(value));
-  assertPublicPhrases(text, [...state.reflection.filter(privateReflection), ...(state.host?.notes ?? []).filter(privateReflection),
+  // A private reminder can repeat a fact the player already had. Only an
+  // exact match in the parent state can authorize recording that fact again.
+  // This turn's proposed disclosures cannot authorize themselves.
+  const notes = (state.host?.notes ?? []).map(noteBody)
+    .filter(note => privateReflection(note) && !(existingFact && note === text));
+  assertPublicPhrases(text, [...state.reflection.filter(privateReflection), ...notes,
     ...undisclosed, ...reservedPhrases], scope);
 }
 
@@ -100,7 +108,8 @@ export function canShowSuggestedAction(text: string, state: WorldState): boolean
       (pianpianName.test(text) && (state.visibility === "unknown_voice" || !hasRecognizedPianpian(state)))) return false;
   if ((state.visibility === "unknown_voice" || state.visibility === "behind_wall") && describesUnseenFace(text)) return false;
   try {
-    assertPublicPhrases(text, [...reservedPhrases, ...state.reflection.filter(privateReflection), ...(state.host?.notes ?? []).filter(privateReflection)]);
+    assertPublicPhrases(text, [...reservedPhrases, ...state.reflection.filter(privateReflection),
+      ...(state.host?.notes ?? []).map(noteBody).filter(privateReflection)]);
     return true;
   } catch (error) {
     if (!(error instanceof InvalidProposal)) throw error;
@@ -287,7 +296,7 @@ export function approveNarrative(context: StoryContext, raw: unknown, warn?: (re
     ...context, previously_disclosed: [...(context.previously_disclosed ?? []), ...disclosed],
   } : context;
   assertVisible(text, visible);
-  const privateNotes = changes.flatMap(change => change.notes ?? []).filter(privateReflection);
+  const privateNotes = changes.flatMap(change => change.notes ?? []).map(noteBody).filter(privateReflection);
   assertPublicPhrases(text, privateNotes);
   const events: WorldEvent[] = [];
   let next = state;
@@ -306,8 +315,9 @@ export function approveNarrative(context: StoryContext, raw: unknown, warn?: (re
     events.push(event);
     if (next.visibility !== "offstage") heard = next;
     for (const value of [...(change.facts ?? []), ...(change.location_label ? [change.location_label] : [])]) {
-      assertPublicPhrases(value, privateNotes, "fact");
-      assertVisible(value, visible, "fact");
+      const existingFact = value !== change.location_label && state.facts.includes(value);
+      assertPublicPhrases(value, existingFact ? privateNotes.filter(note => note !== value) : privateNotes, "fact");
+      assertVisible(value, visible, "fact", existingFact);
       assertIdentityVisible(value, heard, "fact");
     }
   }

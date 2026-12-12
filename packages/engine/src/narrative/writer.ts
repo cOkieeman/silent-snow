@@ -10,6 +10,7 @@ import { isGateOpening } from "../retrieval/index.js";
 import { continuityInstructions, hostProtocol } from "./prompt-instructions.js";
 import { recentNotes, memoryWindows } from "./progress.js";
 import { labelRecords } from "./record-sources.js";
+import { privateJournal } from "./private-journal.js";
 import { inventoryReferences } from "./inventory-references.js";
 import { summarizeZodIssues } from "./diagnostics.js";
 import { decodeModelOutput, ModelOutputSyntaxError, type ModelOutputRepair } from "./model-output.js";
@@ -25,6 +26,7 @@ export interface WriterPromptMaterial {
   omitContinuityHints?: boolean;
   omitItemReferences?: boolean;
   recordBudget?: number;
+  matterBudget?: number;
   progress?: readonly string[];
 }
 
@@ -181,11 +183,13 @@ export function buildWriterPrompt(ctx: StoryContext, material: WriterPromptMater
       .filter(([npc]) => npc !== "pianpian" && npc !== "guard")
       .flatMap(([npc, entries]) => entries.map(entry => npc + "：" + entry)), 2400),
   };
-  const hostNotes = recentNotes(state.host?.notes ?? [], 9000);
+  const rawNotes = recentNotes(state.host?.notes ?? [], 9000);
+  const hostNotes = [...rawNotes];
   const intervals = labelRecords(ctx, {
     player: playerFacts, witnessed, shared: sameAccount ? [] : shared, notes: hostNotes,
     guard: memory.当值守卫所知, others: memory.其他人物所知,
   }, material.recordBudget ?? 0);
+  const journal = privateJournal(state.host?.notes ?? [], rawNotes, hostNotes, material.matterBudget ?? 0);
   const waitBudget = command.command_type === "fast_forward" ? fastForwardBudget(state, command.payload.minutes) : 0;
   const { clock: _clock, ...calendar } = state.calendar ?? {};
   const facts = {
@@ -195,8 +199,8 @@ export function buildWriterPrompt(ctx: StoryContext, material: WriterPromptMater
       : "见「她已听到或见到」，文字相同，知情来源各自为准。") : shared,
     知宥已知事实: playerFacts,
     主持记录: {
-      用途: ctx.witness_sources !== false && hostNotes.length
-        ? "仅据已发生的事接续，以本分支较新记录为准。私记不代表翩翩已听说。私下行止与未送达的消息不向玩家透露。"
+      用途: ctx.witness_sources !== false && (hostNotes.length || journal.待办事项)
+        ? "同一事项以本分支末次更新为准。私记不代表翩翩已听说。私下行止与未送达的消息不向玩家透露。"
         : "仅据已发生的事接续。旧档记录只代表当时经过，若有后续发展以本分支较新记录为准。私下行止与未送达的消息不向玩家透露。",
       在队: state.gate_queue, 已用教学骰: state.gate_tutorial_used, 专长: state.player_specialty,
       已相认: hasRecognizedPianpian(state),
@@ -204,17 +208,13 @@ export function buildWriterPrompt(ctx: StoryContext, material: WriterPromptMater
       ...(state.visibility === "face_to_face" && state.identity_known ? { 当前表情: state.active_stage } : {}),
       ...(state.calendar ? { 历次记载: calendar } : {}),
       王府: state.mansion, 夜宴: state.banquet_scene, 宴酒: state.banquet_wine, 结局: state.ending,
-      ...(state.host ? { ...state.host, notes: hostNotes } : {}),
+      ...(state.host ? { ...state.host, ...journal } : {}),
     },
   };
   // Put each character's actual knowledge next to the current scene, after
   // the mixed narration. A later remark need not be an accurate recollection.
   const current = {
     当前场景: { ...scene, "至今跨夜数（以子正换日）": intervals, 地点锚点: state.location, 当前已辨身份: state.identity_known, 时刻: `${Math.floor(minute_of_day / 60)}:${String(minute_of_day % 60).padStart(2, "0")}` },
-    幕后人物记忆: {
-      用途: "按人分开。前情纪要仅与当事人共享。不可照念或泄露知宥未知的事。",
-      ...memory,
-    },
     ...(material.illustrations ? { 插图候选: material.illustrations.map(({ kind, view }) => ({ kind, view })) } : {}),
     ...(state.response_point.type === "npc_question_pending" ? { 尚待答复的问题: state.response_point.question } : {}),
     ...(command.command_type === "fast_forward" ? { 获准等候上限分钟: waitBudget,
@@ -240,6 +240,12 @@ export function buildWriterPrompt(ctx: StoryContext, material: WriterPromptMater
     } : {}),
     出稿前核对: turnFormat(ctx) + storyFormat,
     ...corrections,
+    幕后人物记忆: {
+      用途: ctx.witness_sources !== false && witnessed.length
+        ? "见闻按人分列。私下行程和未传到的答案不算亲闻。勿照念或泄露知宥未知的事。"
+        : "按人分开。前情纪要仅与当事人共享。不可照念或泄露知宥未知的事。",
+      ...memory,
+    },
   };
   const input = command.command_type === "player_action" ? command.payload.text
     : command.command_type === "fast_forward" && command.payload.until ? command.payload.until

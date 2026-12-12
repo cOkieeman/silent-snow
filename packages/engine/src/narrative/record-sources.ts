@@ -7,7 +7,8 @@ import { recordedTime } from "./continuity.js";
 const stamp = /^【[正一二三四五六七八九十冬腊]{1,2}月[初一二三四五六七八九十廿]{1,3} [子丑寅卯辰巳午未申酉戌亥](?:初|正)(?:[一二三]刻)?后?\(约?\d{1,2}:\d{2}\)轮末记(?:·已跨\d{1,3}日)?(?:·(?:主持私记|知宥与[\p{Script=Han}A-Za-z0-9_-]{1,128}|[\p{Script=Han}A-Za-z0-9_-]{1,128}所知))?】\s*(?=\S)/u;
 
 export function withoutRecordStamp(text: string) {
-  return text.replace(stamp, "");
+  const labeled = text.replace(/^【连续\d{1,4}条同文，末条】/u, "");
+  return stamp.test(labeled) ? labeled.replace(stamp, "") : text;
 }
 
 interface Windows {
