@@ -152,6 +152,11 @@ export const StoryContextSchema = z.strictObject({
   // Request-local metadata from adopted candidates, never a model or archive field.
   history_moments: z.array(z.strictObject({
     candidate_id: identifier, clock: StoryMomentSchema, visibility: VisibilitySchema,
+    // Ordered evidence from the adopted event. No decisions or future state.
+    progress: z.array(z.strictObject({
+      notes: notes.optional(), witnessed: notes.optional(),
+      given: notes.optional(), received: notes.optional(),
+    })).optional(),
   })).optional(),
   previously_disclosed: stringList.optional(),
   fate: z.strictObject({survived:z.boolean()}).optional(),

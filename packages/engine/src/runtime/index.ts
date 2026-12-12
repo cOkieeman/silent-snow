@@ -28,6 +28,8 @@ export interface RuntimeOptions {
   http: HttpTransport;
   secrets: SecretStore;
   storySource: StorySourceLoader;
+  /** Beta only. Set false for a first-stage-only comparison on this runtime. */
+  progressReminders?: boolean;
 }
 export interface InternalRuntimeOptions extends RuntimeOptions { narrator?: Narrator }
 const modelConfigView = (settings: PublicModelConfig): PublicModelConfig => ({
@@ -104,7 +106,7 @@ async function initializeRuntime(options: InternalRuntimeOptions, initialState: 
       attempt.prompt_trace = { ...attempt.prompt_trace, ...trace };
       await tx.put("attempts", context.campaign_id, context.generation_attempt_id, attempt);
     }) : undefined,
-    campaignId => transaction(tx => tx.listExposures(campaignId)));
+    campaignId => transaction(tx => tx.listExposures(campaignId)), options.progressReminders);
   const jobs = new JobRunner(repo, narrator, options.sqlite, index.banquetAfterword, development);
   await safe(() => jobs.recover());
 

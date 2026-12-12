@@ -10,11 +10,12 @@ import { it } from "vitest";
 import { STORY_VERSION } from "@xueluo/contracts";
 import type { StoryContext } from "@xueluo/contracts/internal";
 import { displayBlocks } from "../../packages/engine/src/domain/expression.js";
-import { approveNarrative, projectBlocks } from "../../packages/engine/src/domain/narrative.js";
+import { approveNarrative, InvalidProposal, projectBlocks } from "../../packages/engine/src/domain/narrative.js";
 import { reduceEvents } from "../../packages/engine/src/domain/reducer.js";
 import { buildStoryContext } from "../../packages/engine/src/narrative/index.js";
+import { recordedProgress } from "../../packages/engine/src/narrative/progress.js";
 import { hostProposal } from "../../packages/engine/src/narrative/proposal-extractor.js";
-import { parseWriterDraft, storyHistoryCharacters, trimWriterSignoff } from "../../packages/engine/src/narrative/writer.js";
+import { parseWriterDraft, storyHistoryCharacters, trimWriterSignoff, WriterOutputError } from "../../packages/engine/src/narrative/writer.js";
 import { createModelService } from "../../packages/engine/src/providers/index.js";
 import { createStoryIndex } from "../../packages/engine/src/retrieval/index.js";
 import { loadBranch, loadCandidate } from "../../packages/engine/src/runtime/projection.js";
@@ -26,6 +27,7 @@ import { createSqliteSandbox } from "../support/sqlite-sandbox.js";
 const { SNOW_LONG_RUN: run, SNOW_BETA_REPLAY: picks, RUN_LIVE_LLM: mode } = process.env;
 const endpoint = "https://open.bigmodel.cn/api/coding/paas/v4";
 const live = mode === "1";
+const continuation = picks === "finish" ? [58, 59, 60] : picks === "continue54" ? [53, 54] : undefined;
 
 async function restore(tx: StoryTransaction, turn: TurnRow, attempt: string): Promise<StoryContext> {
   const { campaign_id, branch_id, turn_id, command, parent_state: state, parent_history: parents } = turn;
@@ -41,7 +43,8 @@ async function restore(tx: StoryTransaction, turn: TurnRow, attempt: string): Pr
     const blocks = displayBlocks({ expression_revisions }, candidate);
     const saved = candidate.result_state;
     if (saved?.calendar?.clock && blocks.some(b => b.kind !== "ooc_question" && b.kind !== "ooc_answer")) {
-      history_moments.unshift({ candidate_id, clock: saved.calendar.clock, visibility: saved.visibility });
+      history_moments.unshift({ candidate_id, clock: saved.calendar.clock, visibility: saved.visibility,
+        ...recordedProgress(candidate.events) });
     }
     history.unshift(...blocks);
     remaining -= blocks.reduce((n, b) => n + b.text.length, 0);
@@ -82,7 +85,7 @@ function visibleProse(ctx: StoryContext, text: string) {
     boat: state.inventory.some(s => s.includes("船")) };
 }
 
-it.runIf(!!run && !!picks && picks !== "finish" && (live || mode === "offline"))("replays selected beta prompts without committing",
+it.runIf(!!run && !!picks && !continuation && (live || mode === "offline"))("replays selected beta prompts without committing",
   { retry: 0, timeout: 12 * 60_000 }, async () => {
     const key = live ? process.env.GLM_API_KEY : undefined;
     if (!run || !/^snow-[a-z0-9-]{1,48}$/.test(run) || !picks || (live && !key?.trim())) throw new Error("Invalid replay settings");
@@ -116,18 +119,24 @@ it.runIf(!!run && !!picks && picks !== "finish" && (live || mode === "offline"))
             betaChars: writer.system.length + writer.user.length, betaOmitted: trace.history_omitted };
           if (!key) {
             const user = JSON.parse(writer.user);
+            const phaseOne = await buildStoryContext(index, ctx, new Set(), false);
             if (stats.betaChars > 180000 || user.本轮输入 !== ("text" in ctx.command.payload && ctx.command.payload.text) ||
-                writer.user.includes("白鹤桥")) throw new Error("Budget, action or OOC boundary mismatch");
-            console.log(JSON.stringify(stats));
+                writer.user.includes("白鹤桥") || JSON.parse(phaseOne.writer.user).主持记录摘记 ||
+                JSON.stringify(user.主持记录摘记 ?? {}).length > 700) throw new Error("Budget, action or OOC boundary mismatch");
+            console.log(JSON.stringify({ ...stats, firstOmitted: phaseOne.trace.history_omitted,
+              excerpts: user.主持记录摘记?.经过.length ?? 0 }));
             continue;
           }
           const text = await generateOnce(key, writer.system, writer.user);
           try {
             const result = visibleProse(ctx, text);
             console.log(JSON.stringify({ ...stats, ...result }).replaceAll(key, "[redacted]"));
-          } catch {
+          } catch (error) {
             rejected.push(i);
-            console.log(JSON.stringify(stats));
+            const rejectedBy = error instanceof WriterOutputError ? error.message.startsWith("writer schema: ")
+              ? error.message : error.syntaxKind ?? "writer" :
+              error instanceof InvalidProposal ? "proposal" : "other";
+            console.log(JSON.stringify({ ...stats, rejectedBy }));
           }
         } catch { throw new Error("Replay failed at turn " + i); }
       }
@@ -135,11 +144,11 @@ it.runIf(!!run && !!picks && picks !== "finish" && (live || mode === "offline"))
     if (rejected.length) throw new Error("Rejected turns: " + rejected.join(","));
   });
 
-// SNOW_BETA_REPLAY=finish replaces both final turns in a throwaway branch.
-// This keeps any original mistake in turn 59 out of turn 60's context.
-it.runIf(live && !!run && picks === "finish")("continues from turn 58 on a disposable SQLite copy", async () => {
+// Exercise the normal retry policy on a disposable branch. "finish" also
+// keeps any original mistake in turn 59 out of turn 60's context.
+it.runIf(live && !!run && !!continuation)("continues selected turns on a disposable SQLite copy", async () => {
   const key = process.env.GLM_API_KEY;
-  if (!run || !/^snow-[a-z0-9-]{1,48}$/.test(run) || !key) throw new Error("Invalid replay settings");
+  if (!run || !/^snow-[a-z0-9-]{1,48}$/.test(run) || !key || !continuation) throw new Error("Invalid replay settings");
   const sandbox = await createSqliteSandbox();
   try {
     const src = new DatabaseSync(join(".local-data", run, "story.sqlite"), { readOnly: true });
@@ -148,7 +157,7 @@ it.runIf(live && !!run && picks === "finish")("continues from turn 58 on a dispo
       const lookup = src.prepare(`SELECT t.payload FROM xl_turns t JOIN xl_attempts a ON t.campaign_id=a.campaign_id
         AND t.id=json_extract(a.payload,'$.turn_id') WHERE json_extract(a.payload,'$.status')='succeeded'
         AND json_extract(a.payload,'$.prompt_trace.status')='completed' AND json_array_length(t.payload,'$.parent_history')=?`);
-      for (const i of [58, 59, 60]) {
+      for (const i of continuation) {
         const rows = lookup.all(i);
         if (rows.length !== 1) throw new Error("Missing turn in recorded run");
         turns.push(JSON.parse(String(rows[0]!.payload)));
@@ -183,7 +192,9 @@ it.runIf(live && !!run && picks === "finish")("continues from turn 58 on a dispo
       if (turn.phase !== "committed") throw new Error("Continuation failed " + turn.phase);
       const prose = (await game.getPlayerState(cid)).latest_blocks
         .filter(b => b.kind === "dialogue" || b.kind === "narration").map(b => b.text);
-      console.log(JSON.stringify({ i: t.parent_history.length, prose }).replaceAll(key, "[redacted]"));
+      const trace = await game.getLastTurnTrace(cid);
+      console.log(JSON.stringify({ i: t.parent_history.length, repairs: trace?.repair_attempts?.length, prose })
+        .replaceAll(key, "[redacted]"));
     }
   } finally { await sandbox.dispose(); }
 }, 12 * 60_000);

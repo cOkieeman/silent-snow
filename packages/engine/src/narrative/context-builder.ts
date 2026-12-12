@@ -9,6 +9,7 @@ import { extractionInstructions } from "./prompt-instructions.js";
 import { scopedSupplement } from "./supplement-scope.js";
 import { buildWriterPrompt, storyHistoryCharacters } from "./writer.js";
 import { historyMarkers } from "./continuity.js";
+import { progressExcerpts } from "./progress.js";
 
 export interface NarrativeTrace {
   generation_attempt_id: string;
@@ -24,7 +25,8 @@ const maxSupplementCharacters = 16_000;
 
 type Excerpt = { ref: string; text: string; truncated: boolean };
 
-export async function buildStoryContext(index: StoryIndex, input: StoryContext, exposed: ReadonlySet<string> = new Set()) {
+export async function buildStoryContext(index: StoryIndex, input: StoryContext,
+  exposed: ReadonlySet<string> = new Set(), progressReminders = true) {
   const ctx = StoryContextSchema.parse(input);
   ctx.state.scene = currentScene(ctx.state);
   // The v22.8 W03 checkpoint used the front-hall anchor for the former temple wall.
@@ -112,15 +114,24 @@ export async function buildStoryContext(index: StoryIndex, input: StoryContext, 
     history.unshift({ kind: item.kind, text: item.text, speaker: item.speaker?.display_name, end });
     remaining -= item.text.length;
   }
+  const progress = progressReminders && !ooc ? progressExcerpts(ctx) : undefined;
   const writerPrompt = (corrections: readonly string[] = []) => {
     const lore = [...turnExcerpts];
     const oocSources = [...excerpts];
     let omitContinuityHints = false;
+    let reminders = progress;
     const build = (first: number) => buildWriterPrompt(ctx, { history: history.slice(first), standing, omitContinuityHints,
-      excerpts: oocSources, turnExcerpts: lore, illustrations: cgOptions, supplement, corrections });
+      excerpts: oocSources, turnExcerpts: lore, illustrations: cgOptions, supplement, corrections, progress: reminders });
     const size = (writer: ReturnType<typeof buildWriterPrompt>) => writer.system.length + writer.user.length;
     let first = 0;
     let writer = build(first);
+    // Drop the entire second stage before it can crowd out the last exchange
+    // or an original source. Recheck on each retry with its own corrections.
+    if (reminders && size(writer) > maxNarrativePromptCharacters &&
+        size(build(Math.max(0, history.length - 16))) > maxNarrativePromptCharacters) {
+      reminders = undefined;
+      writer = build(first);
+    }
     // Prefer the last exchange and the selected source over optional reminders.
     if (!ooc && size(writer) > maxNarrativePromptCharacters &&
         size(build(Math.max(0, history.length - 1))) > maxNarrativePromptCharacters) {

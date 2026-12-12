@@ -42,11 +42,12 @@ export function createModelNarrator(
   onRejectedProposal?: (ctx: StoryContext, reason: string) => Promise<boolean | void>,
   onTrace?: (ctx: StoryContext, trace: TurnSourceTrace) => Promise<void>,
   readExposedCg?: (campaignId: string) => Promise<readonly string[]>,
+  progressReminders = true,
 ): Narrator {
   return {
     async propose(ctx, signal, validate, onStage) {
       const exposed = new Set(await readExposedCg?.(ctx.campaign_id));
-      const prompt = await buildStoryContext(index, ctx, exposed).catch((error: unknown) => {
+      const prompt = await buildStoryContext(index, ctx, exposed, progressReminders).catch((error: unknown) => {
         if (error instanceof ZodError) throw new ModelError("GENERATION_FAILED", "story context schema: " + summarizeZodIssues(error.issues));
         if (error instanceof Error && sourceErrorCodes.has(error.message)) {
           throw new ModelError("GENERATION_FAILED", "story context source: " + error.message);

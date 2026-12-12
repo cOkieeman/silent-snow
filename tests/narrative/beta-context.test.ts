@@ -1,9 +1,10 @@
 import { expect, it } from "vitest";
 import { STORY_VERSION } from "@xueluo/contracts";
 import { internalFixtures } from "../../packages/contracts/src/fixtures/internal.js";
-import type { StoryContext } from "@xueluo/contracts/internal";
+import type { HostChange, StoryContext } from "@xueluo/contracts/internal";
 import { calendarFor, storyMoment } from "../../packages/engine/src/domain/calendar.js";
 import { nearbyTimes } from "../../packages/engine/src/narrative/continuity.js";
+import { progressExcerpts, recordedProgress } from "../../packages/engine/src/narrative/progress.js";
 import { buildStoryContext } from "../../packages/engine/src/narrative/context-builder.js";
 import { createStoryIndex } from "../../packages/engine/src/retrieval/index.js";
 import { storySource } from "../support/game.js";
@@ -121,4 +122,129 @@ it("never truncates an inventory into a misleading short list", async () => {
   const large = await prompt();
   expect(large.本轮收付前的物件原名).toBeUndefined();
   expect(large.主持记录.随身物件).toEqual(ctx.state.inventory);
+});
+
+function record(ctx: StoryContext, change: HostChange) {
+  const n = ctx.history.length;
+  const candidate_id = "chosen" + n;
+  ctx.history.push({ block_id: "b" + n, seq: 0, candidate_id, turn_id: "t" + n, kind: "narration", text: "灯花轻轻一跳。" });
+  ctx.history_moments!.push({ candidate_id, clock: storyMoment(2, 14, 10 + n / 2),
+    visibility: "face_to_face", ...recordedProgress([{ type: "host_recorded", change }]) });
+}
+
+it("retrieves earlier shared evidence alongside a later handoff without retelling a private contradiction", async () => {
+  const ctx = context();
+  const seen = "知宥当面展开纸，她看过鹭鸶和八字，却没收纸。";
+  const received = "她收下小船，纸仍由知宥带着。";
+  const mistaken = "鹭鸶八字纸尚未给她看";
+  const shared = (fact: string) => ({ npc: "pianpian", shared: true, fact });
+  record(ctx, { memories: [shared(seen)] });
+  record(ctx, { notes: [mistaken], memories: [shared(received)], items_given: ["纸船"] });
+  ctx.state.host = { notes: [mistaken], maps: [] };
+  ctx.state.knowledge = { pianpian: [seen, received] };
+  ctx.state.shared_knowledge = [seen, received];
+  const before = structuredClone(ctx);
+  const { writer, extractor } = await buildStoryContext(index, ctx);
+  const data = JSON.parse(writer.user);
+  expect(data.主持记录摘记.经过).toEqual([
+    "二月十四 10:00 两人共有见闻 " + seen, "二月十四 10:30 两人共有见闻 " + received,
+    "二月十四 10:30 知宥收付 交出或耗用「纸船」",
+  ]);
+  expect(data.主持记录.notes).toEqual([mistaken]);
+  expect(JSON.stringify(extractor)).not.toMatch(/主持记录摘记|鹭鸶|进展记法/u);
+  expect(ctx).toEqual(before);
+  const off = JSON.parse((await buildStoryContext(index, ctx, new Set(), false)).writer.user);
+  const { 主持记录摘记, 进展记法, ...base } = data;
+  expect(base).toEqual(off);
+  expect(off.当前场景.时刻换算).toContain("半个时辰60分钟");
+  expect(off.见闻核对).toContain("故意装忘");
+});
+
+it("does not assign another witness, an unshared thought, or an abandoned turn to the pair", async () => {
+  const ctx = context();
+  const shared = "她在桥头听到两声敲门";
+  record(ctx, { memories: [
+    { npc: "guard", fact: "守卫认得门后的声音", shared: true },
+    { npc: "pianpian", fact: "无人知道她袖中的短笺" },
+    { npc: "pianpian", fact: shared, shared: true },
+  ] });
+  ctx.state.knowledge = { pianpian: [shared] };
+  expect(progressExcerpts(ctx)).toEqual([]);
+  ctx.state.shared_knowledge = [shared];
+  expect(progressExcerpts(ctx)).toEqual(["二月十四 10:00 两人共有见闻 " + shared]);
+  ctx.state.identity_known = false;
+  expect(progressExcerpts(ctx)).toEqual([]);
+  ctx.state.identity_known = true;
+  ctx.state.visibility = "behind_wall";
+  expect(progressExcerpts(ctx)).toEqual([]);
+  ctx.state.visibility = "face_to_face";
+  ctx.history[0]!.candidate_id = "different";
+  expect(progressExcerpts(ctx)).toEqual([]);
+  ctx.history[0]!.candidate_id = "chosen0";
+  ctx.command = { ...ctx.command, command_type: "ooc_question", payload: { text: "我能改约吗？" } };
+  expect(progressExcerpts(ctx)).toEqual([]);
+  expect((await buildStoryContext(index, ctx)).writer.user).not.toMatch(/进展记法|主持记录摘记|桥头听到/);
+});
+
+it("never interprets a player's hypothetical, resurfacing only whole, attributable excerpts", async () => {
+  const ctx = context();
+  const note = "这次他只提议改去槐花铺，她说尚待考虑";
+  const long = "这趟确实谈过此事".repeat(24) + "但她没有同意";
+  ctx.state.host = { notes: ["早先另有隐情", note, long], maps: [] };
+  record(ctx, { notes: ["早先另有隐情"] });
+  record(ctx, { notes: [note, long] });
+  ctx.command = { ...ctx.command, command_type: "player_action", payload: { text: "我笑说要是早先另有隐情，明天便送你天上的月亮。" } };
+  expect(progressExcerpts(ctx)).toEqual(["二月十四 10:30 主持私记 " + note]);
+  record(ctx, {});
+  expect(progressExcerpts(ctx)).toEqual([]);
+  const unknown = await buildStoryContext(index, { ...ctx, history_moments: undefined });
+  expect(JSON.parse(unknown.writer.user).主持记录摘记).toBeUndefined();
+});
+
+it("drops the entire progress reminder before displacing a recent exchange on retry", async () => {
+  const ctx = context();
+  ctx.state.host = { notes: ["纸鸢由掌柜代为收着"], maps: [] };
+  record(ctx, { notes: ctx.state.host.notes });
+  const { writer, writerPrompt } = await buildStoryContext(index, ctx);
+  const fill = 180_000 - writer.system.length - writer.user.length;
+  expect(fill).toBeGreaterThan(0);
+  const retry = writerPrompt(["甲".repeat(fill)]);
+  expect(retry.writer.user).not.toMatch(/进展记法|主持记录摘记/);
+  expect(JSON.parse(retry.writer.user).近期经过).toHaveLength(1);
+  expect(retry.writer.system.length + retry.writer.user.length).toBeLessThanOrEqual(180_000);
+});
+
+it("distinguishes seeing a drawing, reading a line, and taking custody without guessing from a repeated word", () => {
+  const ctx = context();
+  const drawing = "她只看见纸角的鹭鸶，未见折痕里的字";
+  const read = "她看了鹭鸶，读了八字，纸仍放在桌上";
+  const kept = "她收下小船，知宥收起鹭鸶八字纸";
+  const unrelated = "她说从前曾吃了两个热汤团";
+  const add = (s: string) => {
+    ctx.state.knowledge.pianpian = [...ctx.state.knowledge.pianpian ?? [], s];
+    ctx.state.shared_knowledge = [...ctx.state.shared_knowledge ?? [], s];
+    record(ctx, { memories: [{ npc: "pianpian", fact: s, shared: true }] });
+  };
+  ctx.command = { ...ctx.command, command_type: "player_action", payload: { text: "我写的两个字，她可曾见过？" } };
+  add(unrelated);
+  add(drawing);
+  expect(progressExcerpts(ctx)).toEqual([expect.stringContaining(drawing)]);
+  add(read);
+  add(kept);
+  const lines = progressExcerpts(ctx);
+  expect(lines).toContainEqual(expect.stringContaining(read));
+  expect(lines.at(-1)).toContain(kept);
+  expect(lines.join("")).not.toContain(unrelated);
+});
+
+it("keeps the newest whole evidence inside the cap when earlier records are long", () => {
+  const ctx = context();
+  const notes = ["已收取", "已归还", "只是在玩笑，并未再次交付"].map(t => "寄存木牌".repeat(34) + t);
+  ctx.state.knowledge.pianpian = notes;
+  ctx.state.shared_knowledge = notes;
+  for (const fact of notes) record(ctx, { memories: [{ npc: "pianpian", fact, shared: true }] });
+  const lines = progressExcerpts(ctx);
+  expect(JSON.stringify(lines).length).toBeLessThanOrEqual(480);
+  expect(lines.at(-1)).toContain(notes[2]);
+  for (const line of lines) expect(notes.some(s => line.endsWith(s))).toBe(true);
 });

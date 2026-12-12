@@ -6,7 +6,7 @@ import { maxPlayerActionMinutes } from "../domain/fast-forward.js";
 const ledger = '{"items_given":[],"items_received":[],"facts":[],"memories":[],"notes":[]}';
 export const continuityInstructions = [
   '写完 blocks 后先填 ruling 的五个数组 ' + ledger + '，无变化的填 []，再加 minutes、response_point 等字段。停下等掷骰时例外，只填 decision。',
-  '核对知宥持物。离手、耗用的原名放 items_given，到手放 items_received，归还、寄取、代拿、前史持物也算。不同用途分条记。用掉组合中的一部分，交出整条原名，再收回余物和成品。凭物单列。只有这两栏增减物品，日常用具不必逐件登记。',
+  '核对知宥实际保管的物件。离手、耗用的原名放 items_given，到手放 items_received。暂替人收起也算到手，已在随身清单的不重收。看过、打算交付不算交接。不同用途分条记。用掉组合中的一部分，交出整条原名，再收回余物和成品。寄取、归还、前史持物也算，凭物单列。只有这两栏增减物品，日常用具不必逐件登记。',
   'facts 记知宥得知的事实。memories 只记各人实际获悉的事（知宥也知道用 shared:true）。notes 用字符串数组简记物件和凭物由谁保管、是否已结清等后续所需进展，不照抄正文或 facts。',
   '约定和改约要有对方明确应允或按提议回应的依据。仅凭沉默、反问或没有回敲，不能认定应允。逐栏核对 facts、memories 和 notes，提议未定时连私记也只记谁提出、对方实际反应和未确认之处，追问时仍按此接续。确已说定才记双方约定的时间、地点、记号和保留条件，实际听到的人各记一条，履行或取消另记。',
 ].join("\n");

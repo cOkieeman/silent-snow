@@ -12,6 +12,7 @@ import { makeDecision, resolveFateRoll } from "../domain/rules.js";
 import { ModelError } from "../providers/index.js";
 import { summarizeZodIssues } from "../narrative/diagnostics.js";
 import { storyHistoryCharacters } from "../narrative/writer.js";
+import { recordedProgress } from "../narrative/progress.js";
 import { ensureFateChoice } from "./fate.js";
 import { decisionView, failure, GameRuntimeError, loadBranch, loadCandidate, loadDecision, loadTurn, readingResponse } from "./projection.js";
 import { canonicalJson, newId } from "./records.js";
@@ -210,7 +211,8 @@ export class JobRunner {
         const saved = candidate.result_state;
         if (turn.command.command_type !== "ooc_question" && saved?.calendar &&
             blocks.some(b => b.kind !== "ooc_question" && b.kind !== "ooc_answer")) {
-          moments.push({ candidate_id: candidate.candidate_id, clock: saved.calendar.clock, visibility: saved.visibility });
+          moments.push({ candidate_id: candidate.candidate_id, clock: saved.calendar.clock, visibility: saved.visibility,
+            ...recordedProgress(candidate.events) });
         }
         remaining -= blocks.reduce((total, block) => total + block.text.length, 0);
         history.unshift(...blocks);

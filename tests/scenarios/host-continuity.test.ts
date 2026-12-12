@@ -13,7 +13,7 @@ afterEach(async () => { await db.dispose(); });
 
 // Synthetic scene. The host decides what changes. The helper deliberately tries
 // to contradict that record, even when the host reports no changes at all.
-async function session() {
+async function session(progressReminders?: boolean) {
   const secrets = memorySecrets();
   let sqlite = db.open();
   const requests: string[] = [];
@@ -26,7 +26,7 @@ async function session() {
       { finish_reason: "stop", message: { content: JSON.stringify(replies.shift()) } },
     ] }) };
   } };
-  const start = () => createDevelopmentGameRuntime({ sqlite, http, secrets, storySource });
+  const start = () => createDevelopmentGameRuntime({ sqlite, http, secrets, storySource, progressReminders });
   let game = await start();
   await game.saveModelConfig({ provider: "openai_compatible", model: "test", base_url: "https://example.test",
     api_key: "synthetic-test-only" });
@@ -57,7 +57,12 @@ async function session() {
     snapshot = await game.getPlayerState(cid);
     return JSON.parse(requests[index]!);
   }
-  return { state, reopen, turn };
+  async function backTo(turn_id: string) {
+    const branch = snapshot.branch_id;
+    snapshot = (await submit(game, snapshot, { command_type: "backtrack_to_turn", payload: { turn_id } })).snapshot;
+    expect(snapshot.branch_id).not.toBe(branch);
+  }
+  return { state, reopen, turn, backTo, here: () => snapshot };
 }
 
 const narration = (text: string) => [{ kind: "narration" as const, text }];
@@ -79,6 +84,9 @@ it("keeps a premise-only handoff, exchanged receipt and final settlement across 
   await run.reopen();
   const again = await run.turn("我还能再取一回么？", narration("掌柜指了指你怀里的布，摇摇头。"), {});
   expect(again.主持记录).toMatchObject({ 随身物件: ["青布"], notes: [stored, settled] });
+  expect(again.主持记录摘记.经过).toEqual([
+    expect.stringContaining(settled), expect.stringContaining("交出或耗用「木牌」，收到「青布」"),
+  ]);
   expect(await run.state()).toMatchObject({ inventory: ["青布"], host: { notes: [stored, settled] } });
 });
 
@@ -107,4 +115,38 @@ it("records only an accepted appointment, independently of dialogue history, sug
   expect(recall.前情纪要).toContain(agreed);
   expect(recall.幕后人物记忆.她已听到或见到).toContain(agreed);
   expect(JSON.stringify(recall)).not.toMatch(/槐花铺|假凭据|擅自另约/u);
+});
+
+it("remembers the last revision even when it repeats the first, then drops the abandoned plan on backtrack", async () => {
+  const run = await session();
+  const a = "明日之约定在石桥东头，凭纸燕相认";
+  const b = "明日之约改去槐花茶铺，凭纸燕相认";
+  const answer = (fact: string) => ({ memories: [{ npc: "pianpian", shared: true, fact }] });
+  await run.turn("就这么约好？", narration("她点头应了。"), answer(a));
+  const first = run.here().latest_blocks[0]!.turn_id;
+  await run.turn("咱们换个地方？", narration("她也说好。"), answer(b));
+  await run.turn("我又想去老地方了。", narration("她笑着答应。"), answer(a));
+  await run.reopen();
+  expect((await run.state()).knowledge.pianpian).toEqual([a, b]);
+  const prompt = await run.turn("明日之约，凭纸燕相认。今儿我只站在原处。", narration("你仍站在茶铺前。"), {});
+  expect(prompt.主持记录摘记.经过).toEqual([a, b, a].map(s => expect.stringContaining(s)));
+  expect(JSON.stringify(run.here())).not.toMatch(/主持记录摘记|进展记法/);
+  await run.backTo(first);
+  await run.reopen();
+  const next = await run.turn("我不打算赴约，先在这里看雪。", narration("一片雪落在你的袖上。"), {});
+  expect(next.主持记录摘记.经过).toEqual([expect.stringContaining(a)]);
+  expect(JSON.stringify(next)).not.toMatch(/槐花茶铺|擅自另约/);
+  expect((await run.state()).knowledge.pianpian).toEqual([a]);
+});
+
+it("disables stage two for one runtime without dropping the first stage or changing what the host recorded", async () => {
+  const run = await session(false);
+  const note = "掌柜收起青布，暂代保管";
+  await run.turn("我把布交给掌柜。", narration("掌柜点了点头。"), { notes: [note], items_given: ["青布"] });
+  await run.reopen();
+  const prompt = await run.turn("我在门口等。", narration("檐角在滴水。"), {});
+  expect(prompt.主持记录.notes).toEqual([note]);
+  expect(prompt.当前场景.时刻换算).toBeTruthy();
+  expect(prompt.主持记录摘记).toBeUndefined();
+  expect(prompt.进展记法).toBeUndefined();
 });

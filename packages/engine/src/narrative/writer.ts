@@ -20,6 +20,7 @@ export interface WriterPromptMaterial {
   illustrations?: readonly { kind: string; view: string }[];
   corrections?: readonly string[];
   omitContinuityHints?: boolean;
+  progress?: readonly string[];
 }
 
 const writerJsonFormat = "只输出一个闭合的 JSON 对象。正文里的引语用「……」或『……』。若须原样保留句内的半角双引号，用 JSON 转义。省去代码围栏、前后说明和尾逗号。";
@@ -80,6 +81,7 @@ function sceneGuidance(ctx: StoryContext, omitHints = false): string[] {
   if (command.command_type === "player_action") {
     guidance.push("依实际行动及其后果记录时间与地点，勿替玩家决定下一步。时间从当前时刻起算，别擅自跳过一段等候或睡眠。");
     guidance.push("按本轮原话区分可直接做、条件成立才做与明确不做。原计划受阻，未获授权的替代动作交还玩家，即便只挪几步也一样。");
+    if (!omitHints) guidance.push("若只获授权赶路，沿途际遇照常演，抵达后把下一步留给玩家，不顺手替他消费。");
     if (state.response_point.type === "npc_question_pending") {
       guidance.push("玩家可选择先不回答上一轮的问题。依此刻实际行动接续，不替他作答。");
     }
@@ -208,13 +210,13 @@ export function buildWriterPrompt(ctx: StoryContext, material: WriterPromptMater
   // the mixed narration. A later remark need not be an accurate recollection.
   const current = {
     当前场景: { ...scene, 地点锚点: state.location, 当前已辨身份: state.identity_known, 时刻: `${Math.floor(minute_of_day / 60)}:${String(minute_of_day % 60).padStart(2, "0")}`,
-      ...(!material.omitContinuityHints && { 时刻换算: nearbyTimes(now) + "。均从本轮起点算，抵达后扣去路程。半个时辰为一小时。" }) },
+      ...(!material.omitContinuityHints && { 时刻换算: nearbyTimes(now) + "。均从本轮起点算。抵达时刻先加上路程耗时，再从约定时刻减去抵达时刻。一个时辰120分钟，半个时辰60分钟。拿不准可只写早晚。" }) },
     幕后人物记忆: {
       用途: "按人分开。前情纪要仅与当事人共享。不可照念或泄露知宥未知的事。",
       ...memory,
     },
     ...(!material.omitContinuityHints && {
-      见闻核对: "轮末只标当时的时日与接触。知宥独处时的事，旁人未获知前可以猜，不能照引。若刚才的说法与亲历冲突，按实际经过接续。已当面展示、读过或归还的可以重提和打趣，别又当成从未见过或仍欠着。",
+      见闻核对: "轮末只标当时的时日与接触。知宥独处时的事，旁人未获知前可以猜，不能照引。已当面展示、读过或归还的可以重提、打趣或故意装忘。人物的误会和说辞不抹去亲历。",
     }),
     ...(material.illustrations ? { 插图候选: material.illustrations.map(({ kind, view }) => ({ kind, view })) } : {}),
     ...(state.response_point.type === "npc_question_pending" ? { 尚待答复的问题: state.response_point.question } : {}),
@@ -235,6 +237,13 @@ export function buildWriterPrompt(ctx: StoryContext, material: WriterPromptMater
     ...(!material.omitContinuityHints && items.length && JSON.stringify(items).length <= 200
       ? { 本轮收付前的物件原名: items } : {}),
     ...(quotes.length ? { 她此前亲口说过的原话: quotes } : {}),
+    ...(material.progress && !material.omitContinuityHints ? {
+      ...(material.progress.length ? { 主持记录摘记: {
+        用途: "从旧到新，时间为轮末。只核对有关的事，不照念、不催办。私记不算人物已知。后来的说法不能抹去已经发生的动作。亲眼看过、亲口读过或已经归还，后来索要再看、再听是新的心愿，不能凭空算作旧债。误会、装忘、说反话照人物原意演。",
+        经过: material.progress,
+      } } : {}),
+      进展记法: "重要事项有变化时才在 notes 里用原称简记目前进展。分开记提议与应允、改口与履行、看过与代管。玩笑不立约，旧约不替玩家决定去留。若知宥实际收起物件，逐件与随身清单核对，缺的用 items_received 记回，代管也算。",
+    } : {}),
     出稿前核对: turnFormat(ctx) + storyFormat,
     ...corrections,
   };
