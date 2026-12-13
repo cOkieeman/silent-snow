@@ -188,7 +188,7 @@ export function createModelNarrator(
               draft = parseWriterDraft(repair ? repair.confirm(text) : text, mode, kind => {
                 viewport.repair_attempts!.push({ attempt: attempts.writer, stage: "writing",
                   reason: "本地修正 JSON 格式 " + kind });
-              });
+              }, command.command_type === "player_action" && !ctx.decision && !ctx.fate ? command.payload.text : undefined);
             } catch (error) {
               // One short retry can use slot two. A rejected repair always
               // leaves slot three for a fresh draft, never a second patch.

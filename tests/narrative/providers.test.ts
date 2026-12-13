@@ -691,6 +691,47 @@ describe("model proposal parsing", () => {
     return messages[0]!.content.match(/^【[^】]+】/u)?.[0];
   }
 
+  it("handles a literal echo locally without changing the host request, reply, or helper call", async () => {
+    const text = "您这儿收信么？";
+    const action: StoryContext = { ...ctx, command: { ...ctx.command, command_type: "player_action",
+      payload: { text: "我问：「" + text + "」" } } };
+    const reply = { kind: "dialogue", speaker: "guard", text: "只查路引。" };
+    const echo = { kind: "dialogue", speaker: "知宥", text };
+    async function run(first: unknown[], firstRuling: unknown) {
+      const http = replies(JSON.stringify({ blocks: first, ruling: firstRuling }), '{"suggested_actions":[]}');
+      const service = createModelService(http, secretStore());
+      const settings = await service.save(config("openai_compatible"), null);
+      const rejected = vi.fn();
+      const result = await createModelNarrator(service, index, async () => settings, undefined, rejected).propose(action);
+      expect(rejected).not.toHaveBeenCalled();
+      const requests = outboundMessages(http);
+      expect(requests.map(stage)).toEqual(["【正文生成】", "【协议提取】"]);
+      return { result, requests };
+    }
+    const canonical = await run([reply], { items_received: ["信封"] });
+    const wrapped = await run([echo, reply], { items_received: [{ item: "信封" }] });
+    expect(wrapped).toEqual(canonical);
+    expect(wrapped.result.blocks).toEqual([reply]);
+    expect(wrapped.result.ruling?.items_received).toEqual(["信封"]);
+  });
+
+  it("keeps the usual rewrite path and discards consequences when a player line adds a promise", async () => {
+    const action: StoryContext = { ...ctx, command: { ...ctx.command, command_type: "player_action",
+      payload: { text: "「我只问问。」" } } };
+    const reply = { kind: "dialogue", speaker: "guard", text: "请便。" };
+    const bad = { blocks: [{ kind: "dialogue", speaker: "知宥", text: "我只问问。我答应了。" }, reply],
+      ruling: { facts: ["已经答应"], items_received: [{ item: "信封" }] } };
+    const http = replies(JSON.stringify(bad), JSON.stringify({ blocks: [reply], ruling: {} }), '{"suggested_actions":[]}');
+    const service = createModelService(http, secretStore());
+    const settings = await service.save(config("openai_compatible"), null);
+    const rejected = vi.fn();
+    const result = await createModelNarrator(service, index, async () => settings, undefined, rejected).propose(action);
+    expect(rejected).toHaveBeenCalledTimes(1);
+    expect(outboundMessages(http).map(stage)).toEqual(["【正文生成】", "【正文生成】", "【协议提取】"]);
+    expect(result.blocks).toEqual([reply]);
+    expect(result.ruling).toEqual({});
+  });
+
   it.each(["{", '{"events":"wrong shape","response_point":{"type":"free_action"}}'])("repairs one invalid form in the same task without rewriting blocks: %s", async invalid => {
     const http = replies(writerJson, invalid, json);
     const service = createModelService(http,secretStore());

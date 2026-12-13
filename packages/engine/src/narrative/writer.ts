@@ -289,13 +289,66 @@ const storyBlock = z.discriminatedUnion("kind", [
   z.strictObject({ kind: z.literal("narration"), text }),
   z.strictObject({ kind: z.literal("dialogue"), text, speaker: writerSpeaker }),
 ]);
-// Permit a single textual fact/note in the model wire format. Do not split prose
-// into items or infer a transfer. Saved events still use the strict array schema.
+
+// Keep the words and punctuation literal, including the boundaries of quoted
+// titles. A host sometimes switches the inner pair from ‘檐声’ to 「檐声」.
+function innerQuotes(line: string): string {
+  return line.replace(/「([^「」]+)」|『([^『』]+)』|'([^']+)'/gu,
+    (_match, single, double, ascii) => "‘" + (single ?? double ?? ascii) + "’");
+}
+
+function echoesSpokenLine(action: string, line: string): boolean {
+  const quote = /「([^「」]+)」|“([^“”]+)”|"([^"]+)"/u;
+  const utterance = quote.exec(action);
+  if (!utterance) return false;
+  const before = action.slice(0, utterance.index).trim();
+  const after = action.slice(utterance.index + utterance[0].length).trim();
+  // A single direct utterance, optionally alongside the player's own action.
+  // Decline reported speech, fragments, multiple quotations and unclear framing.
+  if (/[「」“”『』"]/u.test(before + after)) return false;
+  const actionBeat = /^我[^。！？：:\n]+。$/u;
+  const speechTag = /^我(?:[^。！？：:\n]+，)?(?:轻声|低声|小声|笑着|开口)?(?:说|问|道)(?:她|他|翩翩)?[：:]$/u;
+  if (before && !actionBeat.test(before) && !speechTag.test(before)) return false;
+  if (after && !/^(?:随即|随后|说完|我把|我将|把|将)[^。！？：:\n]+。$/u.test(after)) return false;
+  const uncertain = /心想|心里|心中|默念|没说|不说|假如|如果|假设|原话|听见|听到|回想|想起|转述|复述|写[下在]|咽[了回]|并未/u;
+  if (uncertain.test(before) || uncertain.test(after)) return false;
+  const words = utterance[1] ?? utterance[2] ?? utterance[3]!;
+  const spoken = line.trim();
+  const wrapped = quote.exec(spoken);
+  const body = wrapped?.[0] === spoken ? (wrapped[1] ?? wrapped[2] ?? wrapped[3]!) : spoken;
+  return !!words.trim() && innerQuotes(body) === innerQuotes(words);
+}
+
+// Only reached for a single rejected player speaker. Nothing else, including
+// another malformed block or ruling, may be discarded to obtain a valid draft.
+function withoutPlayerEcho(input: unknown, index: number, action: string): unknown {
+  if (!input || typeof input !== "object" || !("blocks" in input) || !Array.isArray(input.blocks)) return;
+  const { blocks } = input;
+  const block = blocks[index];
+  if (blocks.length > 64 || blocks.findIndex(b => b?.kind === "dialogue") !== index ||
+      !blocks.slice(index + 1).some(b => b?.kind === "dialogue") ||
+      !echoesSpokenLine(action, block.text)) return;
+  return { ...input, blocks: blocks.filter((_, i) => i !== index) };
+}
+
+// A lone item label is lossless. Leave any other shape (including extra
+// ownership or quantity fields) intact for the strict ruling schema to reject.
+function unwrapItemLabel(entry: unknown): unknown {
+  if (!entry || typeof entry !== "object" || Array.isArray(entry) || !("item" in entry)) return entry;
+  const keys = Object.keys(entry);
+  return keys.length === 1 && keys[0] === "item" && typeof entry.item === "string" && entry.item.trim()
+    ? entry.item : entry;
+}
+
+// Wire-only normalization. Never split prose into items or infer a transfer.
 export const modelRuling = z.preprocess(value => {
   if (!value || typeof value !== "object" || Array.isArray(value)) return value;
   const fields: Record<string, unknown> = { ...value };
   for (const key of ["facts", "notes"]) {
     if (typeof fields[key] === "string") fields[key] = [fields[key]];
+  }
+  for (const key of ["items_given", "items_received"]) {
+    if (Array.isArray(fields[key])) fields[key] = fields[key].map(unwrapItemLabel);
   }
   if (fields.decision) {
     for (const key of ["items_given", "items_received", "facts", "memories", "notes"]) {
@@ -326,7 +379,7 @@ export function trimWriterSignoff(blocks: NarrativeProposal["blocks"]): void {
 }
 
 export function parseWriterDraft(value: string, mode: "story" | "ooc" | "wait" = "story",
-  onRepair?: (kind: ModelOutputRepair) => void): {
+  onRepair?: (kind: ModelOutputRepair) => void, playerAction?: string): {
   blocks: NarrativeProposal["blocks"]; ruling?: HostRuling; waited_minutes?: number; latin_words?: string[];
 } {
   let input: unknown;
@@ -336,7 +389,16 @@ export function parseWriterDraft(value: string, mode: "story" | "ooc" | "wait" =
     if (!(error instanceof ModelOutputSyntaxError)) throw error;
     throw new WriterOutputError(error.message.replace(/^proposal /u, "writer "), error.kind);
   }
-  const parsed = (mode === "ooc" ? oocOutput : mode === "wait" ? waitOutput : storyOutput).safeParse(input);
+  let parsed = (mode === "ooc" ? oocOutput : mode === "wait" ? waitOutput : storyOutput).safeParse(input);
+  if (!parsed.success && mode === "story" && playerAction && parsed.error.issues.length === 1) {
+    const issue = parsed.error.issues[0]!;
+    const [field, index, key] = issue.path;
+    if (issue.code === "invalid_enum_value" && issue.received === "player" &&
+        field === "blocks" && typeof index === "number" && key === "speaker") {
+      const clean = withoutPlayerEcho(input, index, playerAction);
+      if (clean) parsed = storyOutput.safeParse(clean);
+    }
+  }
   if (!parsed.success) {
     const { issues } = parsed.error;
     const [issue] = issues;
