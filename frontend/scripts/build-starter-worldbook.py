@@ -1,14 +1,7 @@
-"""
-Pre-splits high-value original novel scenes from read-only `哀鸿·雪落无声_v25.1/02_原作文本.md`
-(and merges clean hand-curated entries from `哀鸿·雪落无声_v25.1/04_原文世界书.json`)
-into a starter Writer Worldbook (`frontend/public/default-worldbook.json`) with clean
-keywords & curated excerpts (~400-650 chars per entry) so writers don't have to manually
-dig through 4,023,395 characters.
-
-READ-ONLY on `哀鸿·雪落无声_v25.1/`. Never modifies original manuscripts.
-"""
+"""按原作编号或关键词摘取候选段落，只写到标准输出，供编剧核对后手动选用。"""
 from __future__ import annotations
 
+import argparse
 import difflib
 import json
 import re
@@ -17,9 +10,6 @@ from pathlib import Path
 FRONTEND_ROOT = Path(__file__).resolve().parent.parent
 REPO_ROOT = FRONTEND_ROOT.parent
 ORIGINAL_PATH = REPO_ROOT / "哀鸿·雪落无声_v25.1" / "02_原作文本.md"
-OFFICIAL_WORLDBOOK_PATH = REPO_ROOT / "哀鸿·雪落无声_v25.1" / "04_原文世界书.json"
-HAND_CURATED_IDS = ("wb_1645_final_farewell", "r2_07_exact_example")
-OUT_PATH = FRONTEND_ROOT / "public" / "default-worldbook.json"
 
 # Strict 2-char "TradSimp" pairs (guaranteed 1:1 with zero index drift) used to detect
 # consecutive Traditional duplicates in 02_原作文本.md without dropping genuine prose.
@@ -74,115 +64,6 @@ UI_OR_ASSET_RE = re.compile(
     r"^(?:默认|表情|立绘|BGM|SFX|CG|Se_|特效|截图|背景|关闭对话框|關閉對話方塊|载入此存盘|解锁条件|\(没有足够)",
     re.I,
 )
-
-ENTRY_SPECS = [
-    {
-        "id": "wb_lantern_floorbed",
-        "title": "提灯与地铺（扬州旧夜）",
-        "keywords": ["提灯", "地铺", "守夜", "客栈旧夜", "灯笼"],
-        "range": (56888, 57287),
-        "max_chars": 580,
-    },
-    {
-        "id": "wb_flower_sachet",
-        "title": "挑花与赠香囊",
-        "keywords": ["香囊", "挑花", "梅花", "赠囊", "二十四桥", "绣囊"],
-        "range": (61283, 61474),
-        "max_chars": 580,
-    },
-    {
-        "id": "wb_porridge_grievance",
-        "title": "病榻夺酒、白粥碗与旧委屈",
-        "keywords": ["白粥", "粥碗", "夺酒", "打落", "旧委屈", "病榻"],
-        "range": (112945, 113020),
-        "max_chars": 600,
-    },
-    {
-        "id": "wb_remember_first_meet",
-        "title": "听见知宥记起初遇",
-        "keywords": ["初遇", "记起", "扬州初见", "记得我"],
-        "range": (59219, 59255),
-        "max_chars": 560,
-    },
-    {
-        "id": "wb_stern_parting",
-        "title": "后仓相别（扬州分别）",
-        "keywords": ["后仓", "船仓", "相别", "扬州分别", "临别"],
-        "range": (59484, 59680),
-        "max_chars": 580,
-    },
-    {
-        "id": "wb_cold_shoulder_name",
-        "title": "听见名字时的冷落",
-        "keywords": ["冷落", "喊名字", "疏离", "装作不识"],
-        "range": (60755, 60772),
-        "max_chars": 500,
-    },
-    {
-        "id": "wb_mistaken_forgotten",
-        "title": "被错认与被忘记（苏怜烟）",
-        "keywords": ["错认", "认错", "忘记", "苏怜烟", "怜烟", "雁儿姐"],
-        "range": (93639, 93721),
-        "max_chars": 580,
-    },
-    {
-        "id": "wb_heroine_history",
-        "title": "女侠与史书（她的志气）",
-        "keywords": ["女侠", "史书", "侠客", "留名", "做大事"],
-        "range": (82072, 82106),
-        "max_chars": 580,
-    },
-    {
-        "id": "wb_jingke_teahouse",
-        "title": "荆轲与茶馆之约",
-        "keywords": ["荆轲", "茶馆", "刺客", "茶摊", "说书"],
-        "range": (82129, 82248),
-        "max_chars": 580,
-    },
-    {
-        "id": "wb_shadowplay_noodles",
-        "title": "影子戏与吃面（扬州烟火）",
-        "keywords": ["影子戏", "皮影", "吃面", "阳春面", "戏台"],
-        "range": (85985, 86049),
-        "max_chars": 560,
-    },
-    {
-        "id": "wb_oldlin_river",
-        "title": "老林头 · 水上营生与旧貌",
-        "keywords": ["老林头", "艄公", "牙人", "摆渡", "水上营生"],
-        "range": (29548, 29745),
-        "max_chars": 520,
-    },
-    {
-        "id": "wb_oldlin_debt",
-        "title": "老林头 · 带路旧账与认可知宥",
-        "keywords": ["带路", "旧账", "挨打", "老林头旧事"],
-        "range": (106938, 107264),
-        "max_chars": 520,
-    },
-    {
-        "id": "wb_oldlin_care",
-        "title": "老林头 · 亏欠与照护",
-        "keywords": ["亏欠", "照护", "照料", "托付"],
-        "range": (113146, 113262),
-        "max_chars": 560,
-    },
-    {
-        "id": "wb_folding_fan",
-        "title": "团扇旧忆",
-        "keywords": ["团扇", "扇面", "折扇", "题诗"],
-        "range": (52516, 52622),
-        "max_chars": 520,
-    },
-    {
-        "id": "wb_lingyin_pavilion",
-        "title": "泠音阁旧事",
-        "keywords": ["泠音阁", "花魁", "教坊", "琴艺", "弹琴", "琵琶"],
-        "range": (61738, 61885),
-        "max_chars": 580,
-    },
-]
-
 
 def clean_simplified_line(raw_body: str) -> str:
     """Keep only genuine Simplified Chinese dialogue/prose lines, dropping voice paths, IDs, Japanese/English."""
@@ -240,89 +121,34 @@ def parse_original_entries(text: str) -> dict[int, str]:
     return entries
 
 
-def append_deduped(lines: list[str], clean: str, total: int, max_chars: int) -> tuple[int, bool]:
-    if clean in lines or is_trad_duplicate(lines, clean):
-        return total, False
-    if total + len(clean) + 1 > max_chars and lines:
-        return total, True
-    lines.append(clean)
-    return total + len(clean) + 1, False
-
-
-def extract_range_excerpt(entries: dict[int, str], start_id: int, end_id: int, max_chars: int) -> str:
-    lines: list[str] = []
-    total = 0
-    for eid in range(start_id, end_id + 1):
-        clean = entries.get(eid)
-        if not clean:
-            continue
-        total, stop = append_deduped(lines, clean, total, max_chars)
-        if stop:
-            break
-    return "\n".join(lines)
-
-
-def extract_keyword_excerpt(entries: dict[int, str], sorted_ids: list[int], kw: str, max_chars: int) -> tuple[str, str]:
-    for idx, eid in enumerate(sorted_ids):
-        if eid < STORY_START_ID:
-            continue
-        if kw in entries[eid]:
-            window = sorted_ids[max(0, idx - 2) : min(len(sorted_ids), idx + 36)]
-            lines: list[str] = []
-            total = 0
-            for wid in window:
-                total, stop = append_deduped(lines, entries[wid], total, max_chars)
-                if stop:
-                    break
-            return f"02#{window[0]}-{window[-1]}", "\n".join(lines)
-    return "", ""
-
-
 def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__)
+    query = parser.add_mutually_exclusive_group(required=True)
+    query.add_argument("--range", dest="bounds", nargs=2, type=int, metavar=("START", "END"),
+                       help="原作编号范围，包含首尾")
+    query.add_argument("--keyword", help="寻找正文中首次出现的关键词并摘取上下文")
+    args = parser.parse_args()
     if not ORIGINAL_PATH.exists():
-        raise SystemExit(f"Missing original novel: {ORIGINAL_PATH}")
-    raw = ORIGINAL_PATH.read_text(encoding="utf-8")
-    entries = parse_original_entries(raw)
-    sorted_ids = sorted(entries.keys())
-
-    output_entries = []
-    if OFFICIAL_WORLDBOOK_PATH.exists():
-        official_doc = json.loads(OFFICIAL_WORLDBOOK_PATH.read_text(encoding="utf-8"))
-        by_id = {
-            e.get("id"): e
-            for e in official_doc.get("entries", [])
-            if isinstance(e, dict) and isinstance(e.get("id"), str)
-        }
-        for cid in HAND_CURATED_IDS:
-            if cid in by_id:
-                output_entries.append(by_id[cid])
-
-    for spec in ENTRY_SPECS:
-        if "range" in spec:
-            s_id, e_id = spec["range"]
-            content = extract_range_excerpt(entries, s_id, e_id, spec["max_chars"])
-            source_ref = f"02#{s_id}-{e_id}"
-        else:
-            source_ref, content = extract_keyword_excerpt(
-                entries, sorted_ids, spec["search_keyword"], spec["max_chars"]
-            )
-        if not content:
-            continue
-        output_entries.append(
-            {
-                "id": spec["id"],
-                "title": spec["title"],
-                "enabled": True,
-                "keywords": spec["keywords"],
-                "source_ref": source_ref,
-                "content": content,
-            }
-        )
-
-    doc = {"version": 1, "entries": output_entries}
-    OUT_PATH.parent.mkdir(parents=True, exist_ok=True)
-    OUT_PATH.write_text(json.dumps(doc, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-    print(f"[worldbook] Generated {len(output_entries)} curated starter entries -> {OUT_PATH}")
+        parser.error(f"缺少原作文件 {ORIGINAL_PATH}")
+    entries = parse_original_entries(ORIGINAL_PATH.read_text(encoding="utf-8"))
+    ids = sorted(entries)
+    if args.bounds:
+        start, end = args.bounds
+        selected = [eid for eid in ids if start <= eid <= end]
+    else:
+        keyword = args.keyword.strip()
+        hit = next((i for i, eid in enumerate(ids)
+                    if keyword and eid >= STORY_START_ID and keyword in entries[eid]), None)
+        selected = ids[max(0, hit - 2):hit + 36] if hit is not None else []
+    if not selected:
+        parser.error("没有找到可用的原文段落")
+    lines: list[str] = []
+    for eid in selected:
+        text = entries[eid]
+        if text not in lines and not is_trad_duplicate(lines, text):
+            lines.append(text)
+    excerpt = {"source_ref": f"02#{selected[0]}-{selected[-1]}", "content": "\n".join(lines)}
+    print(json.dumps(excerpt, ensure_ascii=False, indent=2))
 
 
 if __name__ == "__main__":

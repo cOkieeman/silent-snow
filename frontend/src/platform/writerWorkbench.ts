@@ -5,6 +5,7 @@ import type {
   WriterRelationshipStage
 } from '../contracts/public';
 import {
+  createMobileStorySourceLoader,
   getMobileStoryOverrideFiles as getAndroidStoryOverrideFiles,
   getOrCreateMobileEngineRuntime as getOrCreateAndroidEngineRuntime,
   isCapacitorNativeHostReady as isAndroidNativeHostReady,
@@ -885,24 +886,12 @@ export async function readWorldbook(): Promise<WorldbookDocument> {
     return desktop.storyOverride.readWorldbook();
   }
   if (isAndroidNativeHostReady()) {
-    const overrides = getAndroidStoryOverrideFiles();
-    const raw = overrides[WORLDBOOK_FILENAME];
-    if (typeof raw === 'string') {
-      try {
-        const parsed = JSON.parse(raw) as WorldbookDocument;
-        if (Array.isArray(parsed?.entries)) return { version: 1, entries: parsed.entries };
-      } catch {
-        // fall through to starter
-      }
-    }
     try {
-      const res = await fetch('./default-worldbook.json');
-      if (res.ok) {
-        const parsed = (await res.json()) as WorldbookDocument;
-        if (Array.isArray(parsed?.entries)) return { version: 1, entries: parsed.entries };
-      }
+      const raw = await createMobileStorySourceLoader().readText(WORLDBOOK_FILENAME);
+      const parsed = JSON.parse(raw) as WorldbookDocument;
+      if (parsed?.version === 1 && Array.isArray(parsed.entries)) return parsed;
     } catch {
-      // ignore
+      // An unreadable file must not fall through to a different edition.
     }
     return { version: 1, entries: [] };
   }
@@ -911,15 +900,6 @@ export async function readWorldbook(): Promise<WorldbookDocument> {
     if (res.ok) {
       const body = (await res.json()) as { ok?: boolean; doc?: WorldbookDocument };
       if (body.ok && body.doc) return body.doc;
-    }
-  } catch {
-    // ignore
-  }
-  try {
-    const res = await fetch('./default-worldbook.json');
-    if (res.ok) {
-      const parsed = (await res.json()) as WorldbookDocument;
-      if (Array.isArray(parsed?.entries)) return { version: 1, entries: parsed.entries };
     }
   } catch {
     // ignore

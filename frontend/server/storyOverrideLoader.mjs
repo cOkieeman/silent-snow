@@ -126,7 +126,7 @@ function resolveDiskFileWithPrefixFallback(rootDir, cleanRel) {
   return direct;
 }
 
-export function createOverlayStoryLoader(officialRoot, getConfig, defaultWorldbookPath = null) {
+export function createOverlayStoryLoader(officialRoot, getConfig) {
   const resolveFileSource = (rel) => {
     const cleanRel = String(rel || '').replace(/\\/g, '/').replace(/^\/+/, '');
     const cfg = getConfig();
@@ -144,13 +144,6 @@ export function createOverlayStoryLoader(officialRoot, getConfig, defaultWorldbo
           // fall through to official baseline
         }
       }
-    }
-    if (
-      cleanRel === WORLDBOOK_FILE &&
-      defaultWorldbookPath &&
-      fs.existsSync(defaultWorldbookPath)
-    ) {
-      return { kind: 'disk', fullPath: defaultWorldbookPath };
     }
     const officialPath = resolveDiskFileWithPrefixFallback(officialRoot, cleanRel);
     return { kind: 'disk', fullPath: officialPath };
@@ -184,14 +177,9 @@ export const SUPPLEMENT_TEMPLATE = `# 编剧临时补充规则（保存即自动
 
 `;
 
-export async function exportEditableStoryCopy(
-  officialRoot,
-  targetDir,
-  config = null,
-  defaultWorldbookPath = null
-) {
+export async function exportEditableStoryCopy(officialRoot, targetDir, config = null) {
   await fsp.mkdir(targetDir, { recursive: true });
-  const loader = createOverlayStoryLoader(officialRoot, () => config, defaultWorldbookPath);
+  const loader = createOverlayStoryLoader(officialRoot, () => config);
   const exported = [];
   for (const fname of [MANUAL_FILE, CHARACTERS_FILE]) {
     try {
@@ -207,7 +195,7 @@ export async function exportEditableStoryCopy(
   await fsp.writeFile(supDst, currentSup.trim() ? currentSup : SUPPLEMENT_TEMPLATE, 'utf8');
   exported.push(SUPPLEMENT_FILE);
 
-  const wb = await readWorldbook(officialRoot, config, defaultWorldbookPath);
+  const wb = await readWorldbook(officialRoot, config);
   await fsp.writeFile(
     path.join(targetDir, WORLDBOOK_FILE),
     JSON.stringify(wb, null, 2) + '\n',
@@ -257,9 +245,9 @@ function normalizeWorldbook(parsed) {
   return { version: 1, entries };
 }
 
-export async function readWorldbook(officialRoot, config, defaultWorldbookPath = null) {
+export async function readWorldbook(officialRoot, config) {
   try {
-    const loader = createOverlayStoryLoader(officialRoot, () => config, defaultWorldbookPath);
+    const loader = createOverlayStoryLoader(officialRoot, () => config);
     const raw = await loader.readText(WORLDBOOK_FILE);
     return normalizeWorldbook(JSON.parse(raw));
   } catch {

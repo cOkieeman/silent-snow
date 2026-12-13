@@ -39,8 +39,6 @@ function copyReadOnlyMarkdownTree(srcDir, dstDir) {
       if (entry.name.toUpperCase() === 'CG' || entry.name === '王府图') continue;
       copyReadOnlyMarkdownTree(src, dst);
     } else if (entry.isFile() && /\.(md|txt|json)$/i.test(entry.name)) {
-      // Let mobile fall back to cleaned/merged ./default-worldbook.json unless user overrides it
-      if (entry.name === '04_原文世界书.json') continue;
       fs.copyFileSync(src, dst);
       copiedCount += 1;
     }

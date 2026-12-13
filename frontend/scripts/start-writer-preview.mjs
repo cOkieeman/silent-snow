@@ -141,7 +141,7 @@ async function serveStaticFile(req, res, targetPath) {
   const stat = await fs.promises.stat(targetPath);
   const ext = path.extname(targetPath).toLowerCase();
   const mime = MIME_TYPES[ext] || 'application/octet-stream';
-  const isMutable = ext === '.html' || path.basename(targetPath) === 'default-worldbook.json';
+  const isMutable = ext === '.html';
 
   res.setHeader('Content-Type', mime);
   res.setHeader('Accept-Ranges', 'bytes');

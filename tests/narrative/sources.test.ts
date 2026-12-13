@@ -552,6 +552,21 @@ describe("v25.1 author materials", () => {
     }));
   });
 
+  it("sends the bridge, song and both reactions together when only 琵琶 matches", async () => {
+    const ctx = context("S02");
+    ctx.command = { ...ctx.command, command_type: "player_action", payload: { text: "还记得那晚的琵琶声吗？" } };
+    const index = createStoryIndex({ readText });
+    const entry = (await index.worldbook()).find(row => row.id === "wb_lingyin_pavilion")!;
+    const { writer } = await buildStoryContext(index, ctx);
+    const lore = writer.segments.filter(s => s.kind === "lore_excerpt");
+    expect(lore).toEqual([expect.objectContaining({
+      id: "世界书 · 泠音阁旧事", text: entry.content, truncated: false,
+    })]);
+    expect(entry.content).toMatch(/林翩翩踮起脚尖.*一曲清歌.*我愣愣地看着她.*林翩翩：“好美……她就像天上的仙子一样。”/su);
+    expect(entry.content.match(/那位泠音阁头牌花魁/g)).toHaveLength(1);
+    expect(writer.user).toContain(JSON.stringify(entry.content));
+  });
+
   it("skips disabled, unusable, missing and malformed worldbook entries", async () => {
     const entry = { id: "sachet", title: "香囊细节", enabled: false, keywords: ["香囊"], content: "这段不应进入正文上下文。" };
     let raw: string | undefined = JSON.stringify({ version: 1, entries: [

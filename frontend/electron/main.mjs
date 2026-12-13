@@ -114,9 +114,6 @@ const storyRoot = app.isPackaged
 const engineBundlePath = path.join(frontendRoot, 'dist-electron', 'engine.mjs');
 const recallEncoder = localRecall(path.join(frontendRoot, 'dist-electron', 'recall'));
 const distRoot = path.join(frontendRoot, 'dist');
-const defaultWorldbookPath = fs.existsSync(path.join(distRoot, 'default-worldbook.json'))
-  ? path.join(distRoot, 'default-worldbook.json')
-  : path.join(frontendRoot, 'public', 'default-worldbook.json');
 const appIconPath = path.join(__dirname, 'icon.png');
 
 const ALLOWED_RPC_METHODS = new Set([
@@ -611,7 +608,7 @@ async function ensureRuntime(forceRebuild = false) {
     sqlite: sqliteDriver,
     http: nativeHttpTransport,
     secrets: secretStore,
-    storySource: createOverlayStoryLoader(storyRoot, getStoryOverrideConfig, defaultWorldbookPath)
+    storySource: createOverlayStoryLoader(storyRoot, getStoryOverrideConfig)
   });
 
   // Auto-activate default built-in experience model on first launch when no API key is saved yet
@@ -1141,12 +1138,7 @@ ipcMain.handle('xueluo:story-override:export-starter', async () => {
     return { canceled: true };
   }
   const folderPath = result.filePaths[0];
-  const exported = await exportEditableStoryCopy(
-    storyRoot,
-    folderPath,
-    getStoryOverrideConfig(),
-    defaultWorldbookPath
-  );
+  const exported = await exportEditableStoryCopy(storyRoot, folderPath, getStoryOverrideConfig());
   storyOverrideConfig = {
     enabled: true,
     mode: 'folder',
@@ -1196,7 +1188,7 @@ ipcMain.handle('xueluo:story-override:list-chapters', async (_event, fileName) =
 });
 
 ipcMain.handle('xueluo:story-override:read-worldbook', async () => {
-  return readWorldbook(storyRoot, getStoryOverrideConfig(), defaultWorldbookPath);
+  return readWorldbook(storyRoot, getStoryOverrideConfig());
 });
 
 ipcMain.handle('xueluo:story-override:save-worldbook', async (_event, doc) => {

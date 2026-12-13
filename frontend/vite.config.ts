@@ -3,6 +3,8 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
+import { STORY_VERSION } from '../packages/contracts/src/public';
+import { validateWorldbook } from '../scripts/validate-worldbook.mjs';
 import { localEngineHostPlugin } from './server/localEnginePlugin';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -14,6 +16,15 @@ const privateAssetNames = ['runtime-preset.bin', 'runtime-preset.dat', 'builtin-
 
 export default defineConfig({
   plugins: [react(), localEngineHostPlugin(repoRoot), {
+    name: 'check-story-worldbook',
+    apply: 'build',
+    buildStart() {
+      const source = path.join(repoRoot, '哀鸿·雪落无声_' + STORY_VERSION, '04_原文世界书.json');
+      const report = validateWorldbook(fs.readFileSync(source, 'utf8'));
+      for (const warning of report.warnings) this.warn(warning);
+      if (report.errors.length) this.error(report.errors.join('\n'));
+    }
+  }, {
     name: 'private-native-preview-assets',
     configurePreviewServer(server) {
       // vite preview serves dist directly and does not use the dev server's fs.deny.

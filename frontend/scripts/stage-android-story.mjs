@@ -3,7 +3,7 @@
  * (`frontend/android/app/src/main/assets/public/xueluo-story/`).
  *
  * STRICT RULE: NEVER modifies, renames, or writes inside `哀鸿·雪落无声_v25.1/`.
- * Run right before `npx cap sync android` when compiling the standalone Android APK.
+ * Run right after `npx cap sync android` when compiling the standalone Android APK.
  */
 import fs from 'node:fs';
 import path from 'node:path';
@@ -48,8 +48,6 @@ function copyReadOnlyMarkdownTree(srcDir, dstDir) {
       if (entry.name.toUpperCase() === 'CG' || entry.name === '王府图') continue;
       copyReadOnlyMarkdownTree(src, dst);
     } else if (entry.isFile() && /\.(md|txt|json)$/i.test(entry.name)) {
-      // Let mobile fall back to cleaned/merged ./default-worldbook.json unless user overrides it
-      if (entry.name === '04_原文世界书.json') continue;
       fs.copyFileSync(src, dst);
       copiedCount += 1;
     }

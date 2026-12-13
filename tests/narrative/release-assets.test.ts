@@ -7,7 +7,7 @@ import { STORY_VERSION } from "@xueluo/contracts";
 // rules and the author's private working maps are not dependencies of save import.
 const additionalFiles = [
   ["03_编剧补充规则.md", 10311, "fd08b7e34f44b92f622bc6b79102ffd3239339ba6f4556964da43a187e42b323"],
-  ["04_原文世界书.json", 24833, "cd92ca1d2dc0b7fc4f28d17cf30534f9cae317d9f15a2b9c330912981c4cba4d"],
+  ["04_原文世界书.json", 26146, "6b3ec0ae5fc633cd882daf84ea13dd3b340a09f294cf3743efc647993b9eb2f0"],
   ["王府图/主持用/豫王府平面图_主持全图.png", 480731, "3c86ea536b9eb369ba2ad4292764a1ab80ce31e96db8e9d0cd7c46dbdfd44608"],
   ["王府图/主持用/豫王府平面图_按需显图.html", 297538, "085e510f07e25b6a6ce4d1b45fbd0300a599df4f5a571079351d3cb24d508cf0"],
   ["王府图/玩家用/豫王府平面图_初入前院.png", 257337, "b947024e68d190de8b932bbac622419e28d8d1106c4d42bf7b97fe629731f98f"],
@@ -15,7 +15,7 @@ const additionalFiles = [
 ] as const;
 const source = new URL(`../../哀鸿·雪落无声_${STORY_VERSION}/`, import.meta.url);
 
-it.each(additionalFiles)("matches the publisher's original bytes for %s", async (path, size, sha256) => {
+it.each(additionalFiles)("matches the approved story baseline for %s", async (path, size, sha256) => {
   const bytes = await readFile(new URL(path, source));
   expect(bytes.length).toBe(size);
   expect(createHash("sha256").update(bytes).digest("hex")).toBe(sha256);

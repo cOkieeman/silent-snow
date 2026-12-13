@@ -10,11 +10,13 @@
  *   and increments story baseline + SQLite migration deterministically.
  */
 import crypto from "node:crypto";
+import { validateWorldbook } from "./validate-worldbook.mjs";
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { isDeepStrictEqual } from "node:util";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const defaultRepoRoot = path.resolve(__dirname, "..");
@@ -150,7 +152,6 @@ Options:
   --allow-shrink               Allow 02_原作文本.md size shrink > 15% vs baseline
   --force                      Overwrite target 哀鸿·雪落无声_<nextVersion>/ if it already exists
   --no-fetch                   Skip git fetch origin script
-  --skip-worldbook             Skip regenerating frontend/public/default-worldbook.json during apply
   --report-out <path>          Write Markdown report to file
   --json                       Print JSON summary to stdout
   --repo-root <path>           Override repo root path (default: parent of scripts/)
@@ -171,7 +172,6 @@ function parseArgs(argv) {
     allowShrink: false,
     force: false,
     noFetch: false,
-    skipWorldbook: false,
     reportOut: null,
     json: false,
     repoRoot: defaultRepoRoot,
@@ -204,7 +204,7 @@ function parseArgs(argv) {
     } else if (arg === "--no-fetch") {
       opts.noFetch = true;
     } else if (arg === "--skip-worldbook") {
-      opts.skipWorldbook = true;
+      // Backward-compatible no-op. The incoming 04 is always copied as supplied.
     } else if (arg === "--report-out" && argv[i + 1]) {
       opts.reportOut = argv[++i];
     } else if (arg === "--json") {
@@ -489,43 +489,9 @@ function validateStoryDirectory(dir, baselineDir, allowShrink = false) {
 
   const wbPath = path.join(dir, "04_原文世界书.json");
   if (fs.existsSync(wbPath)) {
-    try {
-      const doc = JSON.parse(fs.readFileSync(wbPath, "utf8"));
-      if (!doc || typeof doc !== "object" || doc.version !== 1 || !Array.isArray(doc.entries)) {
-        errors.push('04_原文世界书.json 顶层必须为 { "version": 1, "entries": [...] }');
-      } else {
-        const seenIds = new Set();
-        const junkTail = /([。！？…—”」』])\s*(?:[\]］]|[\\/`<>$+@!&:~^(){}|,;0-9A-Za-z"'])+$/u;
-        const uiNoise = /關閉對話方塊|载入此存盘|是否初始化所有设定|解锁条件：阅读/u;
-        for (const [idx, entry] of doc.entries.entries()) {
-          if (!entry || typeof entry !== "object") {
-            errors.push(`04_原文世界书.json entries[${idx}] 不是有效对象`);
-            continue;
-          }
-          const id = typeof entry.id === "string" ? entry.id.trim() : "";
-          const title = typeof entry.title === "string" ? entry.title.trim() : "";
-          const content = typeof entry.content === "string" ? entry.content.trim() : "";
-          if (!id) errors.push(`04_原文世界书.json entries[${idx}] 缺少非空 id`);
-          else if (seenIds.has(id)) errors.push(`04_原文世界书.json 存在重复 id: ${id}`);
-          else seenIds.add(id);
-          if (!title) errors.push(`04_原文世界书.json [${id || idx}] 缺少非空 title`);
-          if (typeof entry.enabled !== "boolean") errors.push(`04_原文世界书.json [${id || idx}] enabled 必须为布尔值`);
-          if (!Array.isArray(entry.keywords)) errors.push(`04_原文世界书.json [${id || idx}] keywords 必须为字符串数组`);
-          if (!content) {
-            errors.push(`04_原文世界书.json [${id || idx}] content 不能为空`);
-            continue;
-          }
-          if (uiNoise.test(content)) errors.push(`04_原文世界书.json [${id || idx}] 含疑似菜单/UI解包噪声`);
-          for (const [lno, line] of content.split(/\r?\n/).entries()) {
-            if (junkTail.test(line)) {
-              errors.push(`04_原文世界书.json [${id || idx}] 第 ${lno + 1} 行末尾含疑似解包残留字符`);
-            }
-          }
-        }
-      }
-    } catch (err) {
-      errors.push(`04_原文世界书.json 解析失败: ${err instanceof Error ? err.message : String(err)}`);
-    }
+    const report = validateWorldbook(fs.readFileSync(wbPath, "utf8"));
+    errors.push(...report.errors);
+    warnings.push(...report.warnings);
   }
 
   return { ok: errors.length === 0, errors, warnings, files };
@@ -615,9 +581,14 @@ function inspectScriptDiff(incomingDir, baselineDir) {
   const wbChanged = changedFiles.some((f) => f.path === "04_原文世界书.json");
   if (wbChanged) {
     try {
-      const oldCount = JSON.parse(fs.readFileSync(path.join(baselineDir, "04_原文世界书.json"), "utf8")).entries.length;
-      const newCount = JSON.parse(fs.readFileSync(path.join(incomingDir, "04_原文世界书.json"), "utf8")).entries.length;
-      worldbookDelta = { oldCount, newCount };
+      const byId = dir => new Map(JSON.parse(fs.readFileSync(path.join(dir, "04_原文世界书.json"), "utf8"))
+        .entries.map(entry => [entry.id, entry]));
+      const before = byId(baselineDir);
+      const after = byId(incomingDir);
+      const titles = [...new Set([...before.keys(), ...after.keys()])]
+        .filter(id => !isDeepStrictEqual(before.get(id), after.get(id)))
+        .map(id => (after.get(id) ?? before.get(id)).title);
+      worldbookDelta = { oldCount: before.size, newCount: after.size, titles };
     } catch {
       worldbookDelta = { parseError: true };
     }
@@ -626,6 +597,12 @@ function inspectScriptDiff(incomingDir, baselineDir) {
   const cgChanged = changedFiles.some((f) => f.path.startsWith("CG/"));
   const originalChanged = changedFiles.some((f) => f.path === "02_原作文本.md");
   const ruleAttentionReasons = [];
+  if (worldbookDelta && !worldbookDelta.parseError) {
+    const { oldCount, newCount, titles } = worldbookDelta;
+    const details = titles.length ? "请核对「" + titles.join("」「") + "」" : "请核对词条顺序及文件格式";
+    const count = oldCount === newCount ? `仍为 ${newCount} 条` : `由 ${oldCount} 条变为 ${newCount} 条`;
+    ruleAttentionReasons.push(`04 世界书${count}。新稿将整本替换，${details}。`);
+  }
   if (gateOpeningChanged) ruleAttentionReasons.push("开场逐字正文（gateOpening）有改动，需核对 packages/engine/src/retrieval/index.ts 与旧档兼容判断");
   if (bookChanges["00_开团与主持手册.md"]) ruleAttentionReasons.push("00_开团与主持手册.md 有章节变更，需核查日历/地点/阶段规则（calendar.ts / turn-preset.ts / writer.ts）");
   if (bookChanges["01_人物.md"]) ruleAttentionReasons.push("01_人物.md 有章节变更，需核查 Reflection 锚点与 tests/narrative/sources.test.ts 断言");
@@ -810,6 +787,15 @@ function updateTests(repoRoot, vOld, vNew, latestMigration, nextMigration, curre
   const prevLegacyMigStr = migrationStr(latestMigration - 1);
   const oldHyphen = slugHyphen(vOld);
 
+  // 04 is pinned for release checks, but does not participate in the save fingerprint.
+  const assetsTestPath = path.join(repoRoot, "tests/narrative/release-assets.test.ts");
+  const assetsTest = fs.readFileSync(assetsTestPath, "utf8");
+  const book = fs.readFileSync(path.join(repoRoot, "哀鸿·雪落无声_" + vNew, "04_原文世界书.json"));
+  const pin = /\["04_原文世界书\.json", \d+, "[a-f0-9]{64}"\]/;
+  if (!pin.test(assetsTest)) throw new Error("Missing 04 fingerprint in release-assets.test.ts");
+  const updated = assetsTest.replace(pin, '["04_原文世界书.json", ' + book.length + ', "' + sha256Buffer(book) + '"]');
+  if (updated !== assetsTest) fs.writeFileSync(assetsTestPath, updated, "utf8");
+
   const sourcesTestPath = path.join(repoRoot, "tests/narrative/sources.test.ts");
   let sourcesTest = fs.readFileSync(sourcesTestPath, "utf8");
   sourcesTest = sourcesTest.replace(`describe("${vOld} author materials"`, `describe("${vNew} author materials"`);
@@ -869,7 +855,7 @@ function migrationStr(n) {
   return String(n).padStart(3, "0");
 }
 
-function updateFrontendReferences(repoRoot, vOld, vNew, skipWorldbook) {
+function updateFrontendReferences(repoRoot, vOld, vNew) {
   const oldHyphen = slugHyphen(vOld);
   const newHyphen = slugHyphen(vNew);
 
@@ -915,13 +901,6 @@ function updateFrontendReferences(repoRoot, vOld, vNew, skipWorldbook) {
     }
   }
 
-  if (!skipWorldbook) {
-    const pyScript = path.join(repoRoot, "frontend/scripts/build-starter-worldbook.py");
-    if (fs.existsSync(pyScript)) {
-      const pyRes = runCommand("python", [pyScript], repoRoot, true);
-      if (pyRes.ok) touched.push("frontend/public/default-worldbook.json");
-    }
-  }
   return touched;
 }
 
@@ -1165,7 +1144,7 @@ function main() {
         currentState.currentManifestHash,
         migInfo.newManifestHash
       );
-      const frontendTouched = updateFrontendReferences(repoRoot, currentState.currentVersion, nextVersion, opts.skipWorldbook);
+      const frontendTouched = updateFrontendReferences(repoRoot, currentState.currentVersion, nextVersion);
       applied = { ...migInfo, frontendTouched };
       const interimReport = buildMarkdownReport({ currentState, nextVersion, branchName, sourceMeta: source.meta, validation, diff, patrolPrs, applied });
       applied.traceability = writeReleaseTraceability(repoRoot, {

@@ -288,7 +288,6 @@ export function createLocalEngineRequestHandler({
   const secretsPath = path.join(dataDir, 'secrets.json');
   const storyOverridePath = path.join(dataDir, 'story-override.json');
   const storyRoot = path.join(repoRoot, '哀鸿·雪落无声_v25.1');
-  const defaultWorldbookPath = path.join(repoRoot, 'frontend', 'public', 'default-worldbook.json');
   const sqliteFileLabel = path.relative(repoRoot, dbPath).replace(/\\/g, '/');
 
   let sqliteDriver = null;
@@ -377,11 +376,7 @@ export function createLocalEngineRequestHandler({
           sqlite: sqliteDriver,
           http: createLocalHttpTransport(),
           secrets: secretStore,
-          storySource: createOverlayStoryLoader(
-            storyRoot,
-            () => storyOverrideConfig,
-            defaultWorldbookPath
-          )
+          storySource: createOverlayStoryLoader(storyRoot, () => storyOverrideConfig)
         });
         const builtin = resolveBuiltinProfile(getAllowedBuiltinProfiles());
         if (builtin) {
@@ -653,7 +648,7 @@ export function createLocalEngineRequestHandler({
           sendJson(res, 200, { ok: true, status });
           return true;
         }
-        const doc = await readWorldbook(storyRoot, storyOverrideConfig, defaultWorldbookPath);
+        const doc = await readWorldbook(storyRoot, storyOverrideConfig);
         sendJson(res, 200, { ok: true, doc });
       } catch (err) {
         sendJson(res, 400, {

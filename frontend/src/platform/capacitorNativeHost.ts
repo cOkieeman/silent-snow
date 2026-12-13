@@ -497,10 +497,6 @@ export function createMobileStorySourceLoader(baseDir = './xueluo-story/'): Mobi
       }
       const res = await fetch(resolveAssetUrl(clean));
       if (!res.ok) {
-        if (clean === '04_原文世界书.json') {
-          const fallback = await fetch('./default-worldbook.json');
-          if (fallback.ok) return fallback.text();
-        }
         throw new Error(`Story asset unreadable (${res.status}): ${relPath}`);
       }
       return res.text();
@@ -513,10 +509,6 @@ export function createMobileStorySourceLoader(baseDir = './xueluo-story/'): Mobi
       }
       const res = await fetch(resolveAssetUrl(clean));
       if (!res.ok) {
-        if (clean === '04_原文世界书.json') {
-          const fallback = await fetch('./default-worldbook.json');
-          if (fallback.ok) return new Uint8Array(await fallback.arrayBuffer());
-        }
         throw new Error(`Story asset unreadable (${res.status}): ${relPath}`);
       }
       return new Uint8Array(await res.arrayBuffer());
