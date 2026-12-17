@@ -401,7 +401,7 @@ it("announces HE with the actual death news, waits for the reconciliation answer
       response_point:{type:"npc_question_pending",question:firstLine}},
     { ...proposal("",{notes:["旧事谈到一半"]}),blocks:[{kind:"dialogue",speaker:"pianpian",text:"后来的事，你也想听么？"}],
       response_point:{type:"npc_question_pending",question:"后来的事，你也想听么？"} },
-    { ...proposal("",{ending:{phase:"afterword"}}),blocks:[{kind:"dialogue",speaker:"pianpian",text:lastLine}],
+    { ...proposal("",{ending:{phase:"afterword",together:true}}),blocks:[{kind:"dialogue",speaker:"pianpian",text:lastLine}],
       response_point:{type:"continue_allowed"} },
     {...proposal(afterword,{ending:{phase:"finished"}}),presentation:[cue]}];
   // The death has occurred offstage. Neither character has received the news when this route opens.
@@ -435,6 +435,8 @@ it("announces HE with the actual death news, waits for the reconciliation answer
     expect(state.allowed_commands).not.toContain(unavailable);
   }
   expect(state.cues.map(c => c.asset_id)).toContain("cg_07");
+  expect(state.latest_blocks.at(-1)?.text).toBe("欢迎回到永定门外。");
+  expect(state.cues.find(c => c.asset_id === "cg_07")?.anchor_block_id).toBe(state.latest_blocks.at(-1)?.block_id);
 });
 
 it("separates an unescaped NE from an escaped survivor whose pursuer died by an unlisted cause", async () => {

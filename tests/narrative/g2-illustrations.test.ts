@@ -45,7 +45,7 @@ const samples: Record<IllustrationId, { state: WorldState; text: string; evidenc
   cg06: { state: at("courtyard", 25), text: "她坐在你面前，迟迟不提去留。灯芯一晃，双眼像要滴下水来。",
     evidence: "当面看见翩翩含泪默然思量去留。", alternate: at("road", 11) },
   cg07: { state: escaped, text: "檐下晒着两双鞋。她替你挪了凳儿，你把粥碗端到她面前。",
-    evidence: "出京后两人在新住处一起用饭。", alternate: { ...outside, ending: { ...endingFor(outside), phase: "finished", outcome: "HE" } } },
+    evidence: "出京后两人在新住处一起用饭。", alternate: { ...outside, ending: { ...endingFor(outside), together: true, phase: "finished", outcome: "HE" } } },
 };
 function context(state:WorldState): StoryContext {
   return { story_version:STORY_VERSION,campaign_id:"c",branch_id:"b",turn_id:"t",generation_attempt_id:"g",state_version:4,session_revision:2,
@@ -166,6 +166,8 @@ describe("seven formal illustrations", () => {
 
   it("keeps CG07 private until the host opens the afterword, including a transition during this turn", async () => {
     expect(cues("cg07", { ...escaped, ending: { ...escaped.ending!, phase: "finished" } })).toHaveLength(1);
+    expect(cues("cg07", { ...escaped, ending: { ...escaped.ending!, together: false } })).toEqual([]);
+    expect(cues("cg07", { ...escaped, ending: { ...escaped.ending!, outcome: null } })).toEqual([]);
     for (const phase of ["playing", "announced", "reconciliation"] as const) {
       const before = { ...escaped, ending: { ...escaped.ending!, phase } };
       expect(cues("cg07", before)).toEqual([]);

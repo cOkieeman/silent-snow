@@ -23,7 +23,7 @@ export function planLocationRepair(ctx: StoryContext, error: unknown, text: stri
   const { location, ...rest } = original.ruling;
   if (typeof location !== "string" || !location.trim() || location.length > 128 ||
       typeof rest.location_label !== "string" || !rest.location_label.trim() ||
-      rest.decision || rest.ending || rest.request_fate || rest.authored_passage) return;
+      rest.decision || rest.ending || rest.request_fate || rest.ice_rescue || rest.authored_passage) return;
 
   // Keep a fixed serialized candidate in this turn's closure only. Preflight
   // without the runtime commit hook. The confirmed draft traverses every check again.

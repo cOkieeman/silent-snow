@@ -32,6 +32,12 @@ export const SupplementStageSchema = z.enum([
 const notes = z.array(label).max(32);
 // Private append-only story changes. The model cannot patch arbitrary state,
 // write control events or supply die results, identifiers, clocks or revisions.
+const storyProgress = {
+  // The host's planned date is distinct from a milestone that actually occurred.
+  onset_day: z.number().int().min(18).max(25).optional(),
+  gate_wine: z.enum(["asked_aside", "stood_aside", "arrived"]).optional(),
+  ice_rescue: z.literal(true).optional(),
+};
 export const HostChangeSchema = z.strictObject({
   minutes: z.number().int().min(0).max(10_080).optional(),
   location: LocationSchema.optional(), location_label: SceneMetaSchema.shape.location_label.optional(),
@@ -41,11 +47,13 @@ export const HostChangeSchema = z.strictObject({
   inspection_result: CalendarStateSchema.shape.inspection_result,
   facts: notes.optional(), notes: notes.optional(), items_received: notes.optional(), items_given: notes.optional(),
   memories: z.array(z.strictObject({ npc: z.string().regex(/^[\p{Script=Han}a-zA-Z0-9_-]+$/u).max(128), fact: label, shared: z.boolean().optional() })).max(32).optional(),
+  ...storyProgress,
   request_fate: z.literal(true).optional(),
   ending: z.strictObject({
     outcome: EndingOutcomeSchema.optional(), phase: EndingPhaseSchema.exclude(["playing"]).optional(),
+    together: z.boolean().optional(),
   }).optional(),
-  authored_passage: z.literal("banquet_afterword").optional(),
+  authored_passage: z.enum(["banquet_afterword", "banquet_afterword_part_one"]).optional(),
 });
 export type HostChange = z.infer<typeof HostChangeSchema>;
 export const WorldStateSchema = z.strictObject({
@@ -63,6 +71,7 @@ export const WorldStateSchema = z.strictObject({
   active_stage: z.string().regex(/^char_pianpian_exp_(?:0[1-9]|1[0-5])$/u).optional(),
   host: z.strictObject({
     notes: stringList, maps, supplement_stage: SupplementStageSchema.optional(),
+    ...storyProgress,
     fate_requested: z.boolean().optional(), fate_survived: z.boolean().optional(),
   }).optional(),
 });
@@ -130,8 +139,10 @@ export const HostRulingSchema = HostTurnSchema.extend({
   presentation: z.array(PresentationSuggestionSchema).max(16).optional(), suggested_actions: z.unknown().optional(),
 });
 export type HostRuling = z.infer<typeof HostRulingSchema>;
+// The continuous ice scene alone has 68 paragraphs in the manuscript.
+export const maxStoryBlocks = 96;
 export const NarrativeProposalSchema = z.strictObject({
-  blocks: z.array(ProposalBlockSchema).min(1).max(64),
+  blocks: z.array(ProposalBlockSchema).min(1).max(maxStoryBlocks),
   events: z.array(WorldEventSchema).max(32), response_point: NarrativeResponsePointSchema,
   decision: DecisionProposalSchema.optional(), presentation: z.array(PresentationSuggestionSchema).max(16).optional(),
   sources: z.array(label).max(64),

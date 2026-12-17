@@ -121,10 +121,10 @@ export async function canonicalSource(value: string, refs: readonly string[], in
     const aliases = [title, book + "§" + title, book + "#" + title];
     const section = /^(\d+\.\d+[a-z]?)\s/.exec(title)?.[1];
     if (section) aliases.push(section, book + "§" + section);
-    const reflection = /^(?:[四五六七八] (R[1-6])|(R0(?:\.5)?|R7|R4\.[1-4]))[\s\u3000]/.exec(title);
+    const reflection = /^(?:[四五六七八] (R[1-6])|(R0(?:\.5)?|R[78]|R4\.[1-4]))[\s\u3000]/.exec(title);
     const refTag = reflection?.[1] ?? reflection?.[2];
     if (refTag) aliases.push(refTag, book + "§" + refTag);
-    if (refTag === "R0" || refTag === "R7") aliases.push("ref-" + refTag.toLowerCase());
+    if (refTag === "R0" || refTag === "R7" || refTag === "R8") aliases.push("ref-" + refTag.toLowerCase());
     if (refTag === "R0.5") aliases.push("ref-r05");
     if (title.startsWith("七 R4 与 R5 合并")) aliases.push("R5", book + "§R5");
     if (book === "02") aliases.push("[" + title + "]", "条目" + title);

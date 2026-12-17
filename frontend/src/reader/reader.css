@@ -151,6 +151,12 @@
   letter-spacing: 0.015em;
 }
 
+.story-host-voice {
+  font-family: var(--font-host);
+  font-weight: 500;
+  letter-spacing: 0.05em;
+}
+
 /* Player original action beat — literary left-brass-line cue (zero chat-bubble look!) */
 .story-player-beat {
   margin: 4px 0 6px 6px;

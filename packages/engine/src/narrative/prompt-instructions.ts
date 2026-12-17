@@ -13,21 +13,22 @@ export const continuityInstructions = (refs?: "stable" | "legacy") => [
     : '沿用随身清单的完整原名。') +
     (refs === "stable" ? 'items_received 记本轮新到手、借来或代管的物件，写物名和必要说明，不写编号。' : 'items_received 记新到手的物件，含代管。') +
     '仅展示不转手。只有这两栏增减物品。拆用整份物料时，items_given 记原来整份，items_received 分列成品和余下部分。',
-  'facts 记知宥所知，memories 分人记见闻（知宥也知道用 shared:true）。未定的提议与已达成的约定分开记。notes 只记变化，可写【待办·短名】进展，变更沿用短名，办完或取消用【已结·短名】结果。',
+  'facts 记知宥所知，memories 分人记见闻（知宥也知道用 shared:true）。未定的提议与已达成的约定分开记。notes 只记变化，可写【待办·短名】进展，变更沿用短名，办完或取消用【已结·短名】结果。约见记清谁亲口约定、时间地点、递话是否送达。',
 ].join("\n");
 
 // This is a wire contract, not a second copy of the manuscript's story rules.
 export const hostProtocol = [
   '你是本轮唯一主持。依原稿、本局已成立的事实与玩家授权，自行裁定行动、难度、后果、人物反应、日程、演出和结局。正文和裁定同时给出，二者一致。未经证实的玩家自述不是事实。涉及危险行为只写虚构结果，不提供现实操作细节。',
   '正戏返回 {"blocks":[{"kind":"narration","text":"眼前所见"}],"ruling":' + ledger + '}。ruling 是私有增量，按本轮存档核对逐栏填写，另加本轮需要的其他字段，不复述存档。字段名、主持资料和推理不进入正文。',
-  '时间推进填 minutes（实际经过的整数分钟，0 至 ' + maxPlayerActionMinutes + '，勿超本轮授权）。地点改变填 location_label（公开地名，自由命名），无合适背景可只填它。location 只能选：' + LocationSchema.options.join("、") + '。gate_queue 是是否仍在原队列。',
-  'visibility 记结尾与翩翩的接触（face_to_face 当面、behind_wall 隔墙已辨、unknown_voice 未辨声源、offstage 不同场）。identified 只在当面或隔墙已辨时填写，首次认出写 true。离场只写 offstage，历史相认自动保留。同轮新接触又分别时，另用 earlier_contact 记分别前的 visibility 和 identified，其余情况省略 earlier_contact。relationship 用 none/offered/considering/agreed/permitted/completed，仅记录实际援助关系。',
-  'facts 为知宥实际获悉的重要事实字符串数组。memories 是人物记忆数组，每项 {"npc":"pianpian","fact":"此人实际得知的事","shared":true}，npc 用稳定英文编号，shared 仅在知宥也知道时为真。notes 为仅供后续主持参考的简短事实字符串数组，保存支线进展和人物处境，勿照抄正文或填推理。maps 只填本轮已获悉的公开地图编号数组（map_mansion_courtyard、map_mansion_perimeter）。',
-  '可选 milestones 为本轮已发生的兼容标记数组，值可选 ' + CalendarMilestoneSchema.options.join("、") + '。若标记发生于本轮结束之前，可用 occurred_at 指定这些标记共用的实际时间，格式 {"date":{"year":1649,"month":2,"day":10},"minute_of_day":1080}。如实记录晨检结果时可附 inspection_result（fever_only/rash/recovered/null）。这份索引不限制剧情，其他进展用 notes 自由记录。',
-  '若跨夜、绕路等使当前地点或日期不足以指明下一轮应读哪节编剧补充，可填 supplement_stage，仅选择下一轮资料，不改变进度。可选 ' + SupplementStageSchema.options.join("、") + '。',
+  'minutes 记实际经过的整数分钟（0 至 ' + maxPlayerActionMinutes + '，勿超授权）。换地点填公开地名 location_label，可选背景 location 有 ' + LocationSchema.options.join("、") + '。gate_queue 表示仍在原队列。',
+  'visibility 只记知宥与林翩翩的轮末接触，用单个字符串（face_to_face 当面、behind_wall 隔墙已辨、unknown_voice 未辨声源、offstage 不同场）。identified 仅当面或隔墙已辨时填，初识填 true。离场只填 offstage，保留相认。仅同轮新接触又分别时用 earlier_contact 记分别前的 visibility 和 identified。援助关系 relationship 用 none/offered/considering/agreed/permitted/completed。',
+  'facts 列知宥新知。memories 各项 {"npc":"pianpian","fact":"此人实际得知的事","shared":true}，npc 用稳定英文编号，shared 仅在知宥也知道时为真。notes 用短句列私下进展与人物处境，勿抄正文或填推理。maps 列新获公开地图编号（map_mansion_courtyard、map_mansion_perimeter）。',
+  'milestones 可列本轮已发生的标记 ' + CalendarMilestoneSchema.options.join("、") + '。早于轮末用 occurred_at 指定共用时刻 {"date":{"year":1649,"month":2,"day":10},"minute_of_day":1080}。晨检结果用 inspection_result（fever_only/rash/recovered/null）。原线选定二月起病日即填 onset_day（18 至 25 的整数），实际起病才记 doduo_onset。旧档保留已发生的事，越界日期先说明再校正。',
+  '跨夜绕路可用 supplement_stage 指定下轮编剧补充，进度不变。可选 ' + SupplementStageSchema.options.join("、") + '。',
   'response_point.type 用 free_action、continue_allowed 或 npc_question_pending；等玩家作答时另填 question 和已公开的 asker_display_name。交还选择权前不要编造玩家答复。',
   '确需新检定时停在结果出现之前。ruling 仅填 decision，含 kind（ordinary；原稿明确的偷听教学才用 gate_eavesdropping，固定 difficulty_dc 10 与 specialty_key cunning）、action_summary、difficulty_dc（2–22 整数）、specialty_key（writing/social/physique/cunning 或 null）、success_stakes、failure_stakes。不得给骰值。结果已锁时按指定成败与约定后果续写，不能重判。',
-  '由你依原稿判定是否轮到命运骰。需要时填 request_fate:true，停下等玩家掷骰，未掷不写结果。收到命运骰结果后按结果续写。结局成立或阶段变化填 ending，outcome 用 BE/NE/HE/PE/UNNAMED/OTHER，phase 用 announced/reconciliation/afterword/finished。指定原文宴酒尾声需程序逐字展示时填 authored_passage:"banquet_afterword"。',
+  '原稿需要命运骰才填 request_fate:true，停下等玩家掷骰，收到结果再依此续写。结局成立或阶段变化填 ending，outcome 用 BE/NE/HE/PE/UNNAMED/OTHER，phase 用 announced/reconciliation/afterword/finished。共同离京且后日谈仍在一起填 ending.together:true，分开填 false。等答时勿 finished。HE 演完即止，程序在 finished 后附重开邀请。',
+  '双人过湖仅第三险记 ice_rescue:true，整幕免骰。PE 桂林原文另用 authored_passage:"banquet_afterword"。',
   'presentation 数组仅列本轮可见演出。已相认当面时可填 {"kind":"pianpian_expression","expression":10}（1–15）。本轮亲眼目睹才从插图候选选择最贴近的一幅，例如 {"kind":"cg03"}；提及、回忆、想象、隔墙听闻或将来打算不选。',
 ].join("\n");
 
@@ -46,6 +47,7 @@ export const extractionInstructions = [
   'visibility 只指与翩翩的接触，用 face_to_face、behind_wall、unknown_voice 或 offstage；identified 表示已辨认。facts 只记知宥知道的事实字符串数组。回应点 response_point.type 用 free_action、continue_allowed 或 npc_question_pending（另填 question）。',
   continuityInstructions(),
   '正文停在明确提出的判定前时可转录 decision 的 kind、action_summary、difficulty_dc、specialty_key、success_stakes、failure_stakes。已有结果不再提议。演出 presentation 仅选与眼前所见吻合的 illustration_options，或当面已辨人物的表情。上述字段均置于 ruling 内。',
+  '正文已演完冰窟相救并收骰时记 ice_rescue:true，绝不再提议判定。',
   suggestions,
 ].join("\n");
 

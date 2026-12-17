@@ -224,7 +224,7 @@ async function main() {
     builtinProfileFilter: opts.allModels ? null : isMonthlyOrZeroSurchargeProfile
   });
 
-  // Pre-warm SQLite, v25.1 story loader, and engine bundle once before printing ready banner
+  // Pre-warm SQLite, the official story loader, and engine bundle once before printing ready banner
   await localEngine.getRuntime();
   const allowedProfiles = localEngine.getAllowedBuiltinProfiles();
 

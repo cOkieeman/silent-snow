@@ -1,5 +1,7 @@
 import type { TurnRepairAttempt, TurnSourceTrace } from "./development-checkpoints.js";
+import type { StoryIndex } from "../retrieval/index.js";
 import { ZodError } from "zod";
+import { maxStoryBlocks } from "@xueluo/contracts/internal";
 import type { GameRuntimePort, StreamEvent } from "@xueluo/contracts";
 import type { GenerationStage, NarrativeProposal, StoryContext, Narrator, WorldEvent } from "@xueluo/contracts/internal";
 import type { SqliteDriver } from "@xueluo/contracts/ports";
@@ -21,6 +23,22 @@ import { decisionView, failure, GameRuntimeError, loadBranch, loadCandidate, loa
 import { canonicalJson, newId } from "./records.js";
 import type { AttemptRow, BranchRow, CampaignRow, CandidateRow, DecisionRow, JobRow, TurnRow } from "./records.js";
 import { emit, invalidateJob, queueJob, updateBranch, writeDomainEvents } from "./transitions.js";
+
+// One final public passage, never a restart or a second host turn. Some
+// writers echo the invitation despite the protocol. Keep only the scene.
+function withInvitation(proposal: NarrativeProposal, paragraphs: string[]): NarrativeProposal {
+  const blocks = [...proposal.blocks];
+  const start = blocks.findIndex(b => b.text.includes(paragraphs[0]!));
+  if (start >= 0) {
+    const block = blocks[start]!;
+    const before = block.text.slice(0, block.text.indexOf(paragraphs[0]!)).trimEnd();
+    blocks.splice(start);
+    if (before) blocks.push({ ...block, text: before });
+  }
+  if (!/^(?:---|——)$/u.test(blocks.at(-1)?.text.trim() ?? "")) blocks.push({ kind: "narration", text: "——" });
+  for (const text of paragraphs) blocks.push({ kind: "narration", text });
+  return { ...proposal, blocks };
+}
 
 interface ClaimedJob {
   job: JobRow;
@@ -75,7 +93,7 @@ export class JobRunner {
   private readonly live: LiveJobs;
 
   constructor(private readonly repo: SqliteRepository, private readonly narrator: Narrator, driver: SqliteDriver,
-    private readonly readBanquetAfterword: () => Promise<string[]>, private readonly tracePrompts = false,
+    private readonly story: Pick<StoryIndex, "banquetAfterword" | "heInvitation">, private readonly tracePrompts = false,
     private readonly progressReminders = true,
     private readonly flags: Pick<StoryContext, "record_times" | "witness_sources" | "stable_item_refs"> = {},
     private readonly semanticEnabled = false) {
@@ -332,7 +350,9 @@ export class JobRunner {
           throw new InvalidProposal("Unavailable authored passage");
         }
         const blocks = projectBlocks(planned.proposal, claim.context, candidateId, resultState, planned.events);
-        return { proposal, planned, blocks };
+        const closingHE = command.command_type !== "ooc_question" && claim.context.state.ending?.phase !== "finished" &&
+          resultState.ending?.outcome === "HE" && resultState.ending.phase === "finished";
+        return { proposal, planned, blocks, closingHE, resultState };
       };
       const checked: { result?: ReturnType<typeof prepare> } = {};
       let accepted: ReturnType<typeof prepare>;
@@ -342,10 +362,28 @@ export class JobRunner {
         }, controller.signal, (proposal, warn) => { checked.result = prepare(proposal, warn); }, stage => this.notifyStage(claim, stage));
         // Fixed or injected narrators may not call the validation hook.
         accepted = checked.result?.proposal === proposed ? checked.result : prepare(proposed);
-        if (proposed.ruling?.authored_passage === "banquet_afterword") {
+        if (proposed.ruling?.authored_passage) {
           // A host requests a verbatim passage. Workbench overrides still cross the same public-text boundary.
-          const paragraphs = await this.readBanquetAfterword();
-          accepted = prepare({ ...proposed, blocks: paragraphs.map(text => ({ kind: "narration", text })) });
+          const paragraphs = await this.story.banquetAfterword(proposed.ruling.authored_passage === "banquet_afterword_part_one");
+          // Both editions of the authored coda move the scene to Guilin. A custom
+          // replacement set elsewhere retains the host's own location.
+          const ruling = paragraphs.some(text => text.includes("桂林")) && !proposed.ruling.location_label?.includes("桂林")
+            ? { ...proposed.ruling, location_label: "桂林" } : proposed.ruling;
+          accepted = prepare({ ...proposed, ruling, blocks: paragraphs.map(text => ({ kind: "narration", text })) });
+        } else if (accepted.closingHE) {
+          const invitation = await this.story.heInvitation();
+          if (invitation.length) {
+            const combined = withInvitation(accepted.planned.proposal, invitation);
+            if (combined.blocks.length <= maxStoryBlocks) {
+              accepted = prepare(combined);
+            } else {
+              // A full-length host turn is already approved. Check the additional
+              // author text separately and project both with one set of events.
+              prepare({ ...proposed, blocks: invitation.map(text => ({ kind: "narration", text })) });
+              accepted.blocks = projectBlocks(guardProposal(combined), claim.context, candidateId,
+                accepted.resultState, accepted.planned.events);
+            }
+          }
         }
       } catch (error) {
         await this.failJob(claim, error, "Narration", amendTrace);

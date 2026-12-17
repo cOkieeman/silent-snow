@@ -144,6 +144,7 @@ Options:
   --source <spec>              zip:<path>, dir:<path>, origin/script, or pr:<number>
   --next-version <vXX.X>       Explicit next story version (default: auto-increment minor, e.g. v24.1 -> v24.2)
   --changelog <path>           Optional writer changelog (.md) to archive under docs/story-releases/<nextVersion>/
+  --engine-only                Apply the baseline without writing any frontend files
   --from <vXX.X>               Base archived version for diff subcommand
   --to <vXX.X>                 Target archived version for diff subcommand
   --date <YYYYMMDD>            Date stamp for branch name & ledger (default: today's Asia/Shanghai YYYYMMDD)
@@ -168,6 +169,7 @@ function parseArgs(argv) {
     toVersion: null,
     date: null,
     createBranch: false,
+    engineOnly: false,
     allowProtectedBranch: false,
     allowShrink: false,
     force: false,
@@ -195,6 +197,8 @@ function parseArgs(argv) {
       opts.date = argv[++i];
     } else if (arg === "--create-branch") {
       opts.createBranch = true;
+    } else if (arg === "--engine-only") {
+      opts.engineOnly = true;
     } else if (arg === "--allow-protected-branch") {
       opts.allowProtectedBranch = true;
     } else if (arg === "--allow-shrink") {
@@ -787,13 +791,16 @@ function updateTests(repoRoot, vOld, vNew, latestMigration, nextMigration, curre
   const prevLegacyMigStr = migrationStr(latestMigration - 1);
   const oldHyphen = slugHyphen(vOld);
 
-  // 04 is pinned for release checks, but does not participate in the save fingerprint.
+  // Both editable assets are pinned for release checks, outside the save fingerprint.
   const assetsTestPath = path.join(repoRoot, "tests/narrative/release-assets.test.ts");
   const assetsTest = fs.readFileSync(assetsTestPath, "utf8");
-  const book = fs.readFileSync(path.join(repoRoot, "哀鸿·雪落无声_" + vNew, "04_原文世界书.json"));
-  const pin = /\["04_原文世界书\.json", \d+, "[a-f0-9]{64}"\]/;
-  if (!pin.test(assetsTest)) throw new Error("Missing 04 fingerprint in release-assets.test.ts");
-  const updated = assetsTest.replace(pin, '["04_原文世界书.json", ' + book.length + ', "' + sha256Buffer(book) + '"]');
+  let updated = assetsTest;
+  for (const name of ["03_编剧补充规则.md", "04_原文世界书.json"]) {
+    const bytes = fs.readFileSync(path.join(repoRoot, "哀鸿·雪落无声_" + vNew, name));
+    const pin = new RegExp('\\["' + name.replace(".", "\\.") + '", \\d+, "[a-f0-9]{64}"\\]');
+    if (!pin.test(updated)) throw new Error("Missing release fingerprint for " + name);
+    updated = updated.replace(pin, '["' + name + '", ' + bytes.length + ', "' + sha256Buffer(bytes) + '"]');
+  }
   if (updated !== assetsTest) fs.writeFileSync(assetsTestPath, updated, "utf8");
 
   const sourcesTestPath = path.join(repoRoot, "tests/narrative/sources.test.ts");
@@ -886,6 +893,8 @@ function updateFrontendReferences(repoRoot, vOld, vNew) {
     if (rel === "frontend/scripts/build-all-in-one-zip.py") {
       text = text.split(`默认故事基线 ${vOld}`).join(`默认故事基线 ${vNew}`);
       text = text.split(`内含 ${vOld} 本地引擎`).join(`内含 ${vNew} 本地引擎`);
+      const oldDir = `    "哀鸿·雪落无声_${vOld}",`;
+      text = text.replace(oldDir, `    "哀鸿·雪落无声_${vNew}",\n${oldDir}`);
       text = text.replace(`哀鸿·雪落无声_${vOld}/、`, `哀鸿·雪落无声_${vNew}/、哀鸿·雪落无声_${vOld}/、`);
     } else {
       text = text.split(`哀鸿·雪落无声_${vOld}`).join(`哀鸿·雪落无声_${vNew}`);
@@ -1003,14 +1012,20 @@ function writeReleaseTraceability(repoRoot, { vOld, vNew, dateStamp, baselineDir
   fs.writeFileSync(path.join(repoRoot, diffReportRel), report, "utf8");
 
   const patchFiles = [];
+  const relative = file => path.relative(repoRoot, file).split(path.sep).join("/");
   for (const f of diff.fileDiffs) {
     if (f.status !== "changed" || !isTextFile(f.path)) continue;
     const oldFile = path.join(baselineDir, f.path);
     const newFile = path.join(targetDir, f.path);
     if (!fs.existsSync(oldFile) || !fs.existsSync(newFile)) continue;
-    const res = runCommand("git", ["diff", "--no-index", "--no-color", "-U3", oldFile, newFile], repoRoot, true);
+    const res = runCommand("git", ["-c", "core.quotepath=false", "diff", "--no-index", "--no-color", "-U3", "--",
+      relative(oldFile), relative(newFile)], repoRoot, true);
+    if (!res.stdout?.startsWith("diff --git ")) throw new Error("No patch produced for " + f.path);
     const patchName = `${f.path.replace(/[\\/]/g, "_")}.patch`;
-    fs.writeFileSync(path.join(patchesDir, patchName), res.stdout || "", "utf8");
+    // Like the archived v25.1 patches, apply from a copy of the previous source root with -p1.
+    const patch = res.stdout.replace(/^diff --git .*$/m, () => "diff --git a/" + f.path + " b/" + f.path)
+      .replace(/^--- a\/.*$/m, () => "--- a/" + f.path).replace(/^\+\+\+ b\/.*$/m, () => "+++ b/" + f.path);
+    fs.writeFileSync(path.join(patchesDir, patchName), patch, "utf8");
     patchFiles.push(`docs/story-releases/${vNew}/patches/${patchName}`);
   }
 
@@ -1144,7 +1159,7 @@ function main() {
         currentState.currentManifestHash,
         migInfo.newManifestHash
       );
-      const frontendTouched = updateFrontendReferences(repoRoot, currentState.currentVersion, nextVersion);
+      const frontendTouched = opts.engineOnly ? [] : updateFrontendReferences(repoRoot, currentState.currentVersion, nextVersion);
       applied = { ...migInfo, frontendTouched };
       const interimReport = buildMarkdownReport({ currentState, nextVersion, branchName, sourceMeta: source.meta, validation, diff, patrolPrs, applied });
       applied.traceability = writeReleaseTraceability(repoRoot, {

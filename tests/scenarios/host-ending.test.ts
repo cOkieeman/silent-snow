@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, expect, it } from "vitest";
+import { maxStoryBlocks } from "@xueluo/contracts/internal";
 import type { HostChange, NarrativeProposal, StoryContext, WorldState } from "@xueluo/contracts/internal";
 import { internalFixtures } from "../../packages/contracts/src/fixtures/internal.js";
 import { endingFor } from "../../packages/engine/src/domain/ending.js";
@@ -119,6 +120,89 @@ it.each(["announced", "afterword"] as const)("preserves legacy %s continuation w
   expect(next.latest_blocks.at(-1)?.text).toBe("这就走么？");
   expect(next.allowed_commands).toContain("player_action");
   expect(next.allowed_commands).not.toContain("continue_narration");
+});
+
+it("lets the player answer both carriage questions before the already-printed variant of the PE", async () => {
+  const ask = (question: string): NarrativeProposal => ({
+    ...proposal({}), blocks: [{ kind: "dialogue", speaker: "pianpian", text: question }],
+    response_point: { type: "npc_question_pending", question },
+  });
+  const questions = ["你还记得么？", "你说，回去的路上，他们会聊些什么呀？"];
+  const { runtime, state, reads } = await boot(pe, [
+    ...questions.map(ask),
+    { ...proposal({}), blocks: [{ kind: "narration", text: "你们还在说扬州。" }], response_point: { type: "continue_allowed" } },
+    proposal({ authored_passage: "banquet_afterword_part_one", location_label: "南下官道", ending: { phase: "finished" } }),
+  ]);
+  let next = state;
+  for (const [i, question] of questions.entries()) {
+    const turn = await submit(runtime, next, i ? { command_type: "player_action", payload: { text: "记得那一碗面。" } } : continueStory);
+    await waitTurn(runtime, state.campaign_id, turn.turn_id!, t => t.phase === "committed");
+    next = await runtime.getPlayerState(state.campaign_id);
+    expect(next.latest_blocks.at(-1)?.text).toBe(question);
+    expect(next.allowed_commands).not.toContain("continue_narration");
+    expect(next.allowed_commands).toContain("player_action");
+    expect(reads).toEqual([]);
+  }
+  const last = await submit(runtime, next, { command_type: "player_action", payload: { text: "他们会说起家乡。" } });
+  await waitTurn(runtime, state.campaign_id, last.turn_id!, t => t.phase === "committed");
+  next = await runtime.getPlayerState(state.campaign_id);
+  expect(next.latest_blocks.at(-1)?.text).toBe("你们还在说扬州。");
+  const finish = await submit(runtime, next, continueStory);
+  await waitTurn(runtime, state.campaign_id, finish.turn_id!, t => t.phase === "committed");
+  next = await runtime.getPlayerState(state.campaign_id);
+  expect(next.ending).toEqual({ outcome: "PE", phase: "finished" });
+  expect(next.latest_blocks).toHaveLength(21);
+  expect(next.scene_meta.location_label).toBe("桂林");
+  expect(next.latest_blocks[9]?.text).toBe("桂林有家书坊，正等着你写完《狮驼国》的下半部。为了这桩事，你们便在桂林住了下来。");
+  expect(JSON.stringify(next)).not.toMatch(/未能刊印|隐藏结局|欢迎回到永定门外|authored_passage/u);
+});
+
+it.each(["HE", "PE"] as const)("does not replace a pending question with the %s ending", async outcome => {
+  const question = "你还记得么？";
+  const { runtime, state, reads } = await boot({ ...pe, ending: { ...endingFor(pe), outcome } }, [
+    { ...proposal({ ending: { phase: "finished" } }), blocks: [{ kind: "dialogue", speaker: "pianpian", text: question }],
+      response_point: { type: "npc_question_pending", question } },
+  ]);
+  const turn = await submit(runtime, state, continueStory);
+  const refused = await waitTurn(runtime, state.campaign_id, turn.turn_id!, t => ["failed", "committed"].includes(t.phase));
+  expect(refused.error?.code).toBe("INVALID_PROPOSAL");
+  expect(reads).toEqual([]);
+});
+
+it("prints the HE invitation only once even when the host started quoting it", async () => {
+  const first = "感谢你游玩《雪落无声》。";
+  const { runtime, state } = await boot({ ...pe, ending: { ...endingFor(pe), outcome: "HE" } }, [
+    { ...proposal({ ending: { phase: "finished" } }), blocks: [{ kind: "narration", text: "窗外雪仍在下。\n\n" + first }] },
+  ]);
+  const turn = await submit(runtime, state, continueStory);
+  await waitTurn(runtime, state.campaign_id, turn.turn_id!, t => t.phase === "committed");
+  const text = (await runtime.getPlayerState(state.campaign_id)).latest_blocks.map(b => b.text);
+  expect(text.slice(0, 3)).toEqual(["窗外雪仍在下。", "——", first]);
+  expect(text.filter(t => t === first)).toHaveLength(1);
+  expect(text.at(-1)).toBe("欢迎回到永定门外。");
+});
+
+it("appends the invitation without taking any of the host's 96 blocks", async () => {
+  const blocks = Array.from({ length: maxStoryBlocks }, (_, i) => ({ kind: "narration" as const, text: "雪落。" + i }));
+  const { runtime, state } = await boot({ ...pe, ending: { ...endingFor(pe), outcome: "HE" } }, [
+    { ...proposal({ ending: { phase: "finished" } }), blocks },
+  ]);
+  const turn = await submit(runtime, state, continueStory);
+  await waitTurn(runtime, state.campaign_id, turn.turn_id!, t => t.phase === "committed");
+  const output = (await runtime.getPlayerState(state.campaign_id)).latest_blocks;
+  expect(output.slice(0, maxStoryBlocks).map(b => b.text)).toEqual(blocks.map(b => b.text));
+  expect(output.at(-1)).toMatchObject({ seq: maxStoryBlocks + 15, text: "欢迎回到永定门外。" });
+});
+
+it("keeps the HE workbench passage behind the same private-text checks", async () => {
+  const book = '<a id="he-again"></a>\n#### 提示\n> 主持私记不得公开';
+  const { runtime, state } = await boot({ ...pe, ending: { ...endingFor(pe), outcome: "HE" } },
+    [proposal({ ending: { phase: "finished" } })], book);
+  const turn = await submit(runtime, state, continueStory);
+  const refused = await waitTurn(runtime, state.campaign_id, turn.turn_id!, t => ["failed", "committed"].includes(t.phase));
+  expect(refused.error?.code).toBe("INVALID_PROPOSAL");
+  expect(refused.candidates).toHaveLength(0);
+  expect((await runtime.getPlayerState(state.campaign_id)).ending).toEqual(state.ending);
 });
 
 it.each(["playing", "other ending", "ooc", "check", "private override"])("blocks an unauthorized authored passage (%s)", async mode => {

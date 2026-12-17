@@ -467,7 +467,7 @@ function translateToCodexCommand(cmd: PlayerCommand): Record<string, unknown> {
 
 /**
  * Production Local-First Engine Bridge connecting directly to Codex's @xueluo/engine
- * (real disk SQLite + CORS-free native HTTP + read-only v20.0 story index).
+ * (real disk SQLite + CORS-free native HTTP + read-only story index).
  */
 export class LocalEngineBridgeRuntime implements GameRuntimePort {
   public readonly adapterName = 'codex_local_engine_v0.2';

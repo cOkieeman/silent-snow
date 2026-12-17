@@ -2,6 +2,7 @@ import { memo, useCallback, useEffect, useRef, useState } from 'react';
 import type { PendingDecision, StoryBlock } from '../contracts/public';
 import { IconCheck, IconCopy, IconHistoryBack, IconRefresh } from '../design/icons';
 import { CheckSlip } from './CheckSlip';
+import { splitVoiceLines } from './hostVoice';
 
 function hydrateDecisionFromResultBlock(block: StoryBlock): PendingDecision | null {
   if (block.decision_snapshot) return block.decision_snapshot;
@@ -69,6 +70,7 @@ export interface TurnActionContext {
 
 interface StoryBlockRowProps {
   block: StoryBlock;
+  hostLines?: ReadonlySet<number>;
   isFirstIntro: boolean;
   isFresh: boolean;
   typewriterReveal?: boolean;
@@ -92,6 +94,7 @@ interface StoryBlockRowProps {
  */
 export const StoryBlockRow = memo(function StoryBlockRow({
   block,
+  hostLines,
   isFirstIntro,
   isFresh,
   typewriterReveal = false,
@@ -238,14 +241,18 @@ export const StoryBlockRow = memo(function StoryBlockRow({
     }
 
     if (block.kind === 'narration') {
-      const paras = displayText
+      // Use the completed line's voice from the first character of the reveal.
+      const paras = hostLines ? splitVoiceLines(displayText) : displayText
         .split(/\r?\n\s*\r?\n/)
         .map((p) => p.trim())
         .filter(Boolean);
       return (
         <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
           {paras.map((para, pIdx) => (
-            <p key={`${block.block_id}_${pIdx}`} className="story-narration">
+            <p
+              key={`${block.block_id}_${pIdx}`}
+              className={hostLines?.has(pIdx) ? 'story-narration story-host-voice' : 'story-narration'}
+            >
               {para}
             </p>
           ))}
@@ -288,13 +295,13 @@ export const StoryBlockRow = memo(function StoryBlockRow({
           <span className="story-ooc-tag">
             {block.kind === 'ooc_question' ? '场外提问 · 不推时间' : '场外答复'}
           </span>
-          <div>{block.text}</div>
+          <div className={block.kind === 'ooc_answer' ? 'story-host-voice' : undefined}>{block.text}</div>
         </div>
       );
     }
 
     if (block.kind === 'decision_proposal') {
-      return <p className="story-narration">{block.text}</p>;
+      return <p className="story-narration story-host-voice">{block.text}</p>;
     }
 
     if (block.kind === 'decision_result') {

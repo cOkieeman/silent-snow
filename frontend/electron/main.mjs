@@ -39,6 +39,7 @@ import {
   inspectStoryOverrideStatus,
   listBookChapters,
   loadStoryOverrideConfig,
+  resolveOfficialStoryRoot,
   readSectionBody,
   readSupplementRule,
   readWorldbook,
@@ -100,17 +101,7 @@ const legacySecretsPath = path.join(dataDir, 'secrets.json');
 const windowStatePath = path.join(dataDir, 'window-state.json');
 const storyOverridePath = path.join(dataDir, 'story-override.json');
 
-const storyRoot = app.isPackaged
-  ? (fs.existsSync(path.join(process.resourcesPath, 'story-v25-1'))
-      ? path.join(process.resourcesPath, 'story-v25-1')
-      : fs.existsSync(path.join(process.resourcesPath, '哀鸿·雪落无声_v25.1'))
-        ? path.join(process.resourcesPath, '哀鸿·雪落无声_v25.1')
-        : fs.existsSync(path.join(process.resourcesPath, 'story-v23-4'))
-          ? path.join(process.resourcesPath, 'story-v23-4')
-          : fs.existsSync(path.join(process.resourcesPath, 'story-v22-8'))
-            ? path.join(process.resourcesPath, 'story-v22-8')
-            : path.join(process.resourcesPath, 'story-v22'))
-  : path.join(repoRoot, '哀鸿·雪落无声_v25.1');
+const storyRoot = resolveOfficialStoryRoot(repoRoot, app.isPackaged ? process.resourcesPath : undefined);
 const engineBundlePath = path.join(frontendRoot, 'dist-electron', 'engine.mjs');
 const recallEncoder = localRecall(path.join(frontendRoot, 'dist-electron', 'recall'));
 const distRoot = path.join(frontendRoot, 'dist');

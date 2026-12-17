@@ -45,6 +45,27 @@
         "docs/story-releases/v25.1/patches/01_人物.md.patch",
         "docs/story-releases/v25.1/patches/03_编剧补充规则.md.patch"
       ]
+    },
+    {
+      "version": "v26.5",
+      "base_version": "v25.1",
+      "archived_at": "2026-12-16",
+      "directory": "哀鸿·雪落无声_v26.5",
+      "migration": "013",
+      "manifest_sha256": "4814e97b7f68132ab29ff1e2a59da1a34855185bc6291295062d0019aa12297d",
+      "file_count": 16,
+      "changed_files": [
+        "00_开团与主持手册.md",
+        "01_人物.md",
+        "03_编剧补充规则.md"
+      ],
+      "changelog": "docs/story-releases/v26.5/changelog.md",
+      "diff_report": "docs/story-releases/v26.5/diff-from-v25.1.md",
+      "patches": [
+        "docs/story-releases/v26.5/patches/00_开团与主持手册.md.patch",
+        "docs/story-releases/v26.5/patches/01_人物.md.patch",
+        "docs/story-releases/v26.5/patches/03_编剧补充规则.md.patch"
+      ]
     }
   ]
 }

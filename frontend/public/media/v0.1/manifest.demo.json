@@ -1,6 +1,6 @@
 {
   "manifest_version": "0.6.1",
-  "story_version": "v25.1",
+  "story_version": "v26.5",
   "note": "Public technical asset manifest. Contains no private trigger conditions, GM notes, or source paths.",
   "assets": {
     "char_pianpian_exp_01": {
@@ -534,7 +534,7 @@
       "orientation": "landscape",
       "label_hidden": true,
       "is_temporary_demo": false,
-      "version": "v25.1"
+      "version": "v26.5"
     },
     "map_mansion_perimeter": {
       "asset_id": "map_mansion_perimeter",
@@ -546,7 +546,7 @@
       "orientation": "landscape",
       "label_hidden": true,
       "is_temporary_demo": false,
-      "version": "v25.1"
+      "version": "v26.5"
     }
   }
 }

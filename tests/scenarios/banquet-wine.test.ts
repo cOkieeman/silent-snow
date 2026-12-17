@@ -130,7 +130,7 @@ it("replays legacy completed dance history and suppresses the superseded summons
 it("has a concise afterword for workbench overrides without published epilogue prose", async () => {
   for (const text of ["# 旧版主持手册", '<a id="banquet-pe-epilogue"></a>\n### 历史尾声\n主持备忘']) {
     const index = createStoryIndex({ readText: async () => text });
-    expect((await index.banquetAfterword()).join("")).toMatch(/桂林守住.*湘南反攻.*江上会师.*扬州光复。$/u);
+    expect((await index.banquetAfterword()).join("")).toMatch(/桂林守住.*永历六年.*永历八年夏末，扬州光复。$/u);
   }
 });
 
@@ -212,9 +212,9 @@ it("round-trips the wine route, grants the next-day audience and gate answer, an
   const quoted = (await storySource.readText("00_开团与主持手册.md")).split('<a id="banquet-pe-epilogue"></a>')[1]!.split("# 第八章")[0]!
     .split(/\r?\n/u).filter(line => line.startsWith("> ")).map(line => line.slice(2));
   expect(paragraphs).toEqual(quoted);
-  expect(paragraphs).toHaveLength(5);
+  expect(paragraphs).toHaveLength(21);
   const history = paragraphs.join("");
-  expect(history).toMatch(/桂林城里仍用永历年号.*李定国率军大举反攻.*舟师相应.*扬州光复。$/u);
+  expect(history).toMatch(/桂林城里仍用永历年号.*李定国率军大举反攻.*与海上舟师遥相呼应.*永历八年夏末，扬州光复。.*决定也要回扬州看一看。$/u);
   expect(history.match(/扬州光复/g)).toHaveLength(1);
   expect(script).toHaveLength(0);
 });

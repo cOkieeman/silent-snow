@@ -14,7 +14,10 @@
 | `v23.4` | `v23.3` | 2026-12-09 | `哀鸿·雪落无声_v23.4/` | `009` | `30d5a64e1b89` | — | 历史归档 |
 | `v24.1` | `v23.4` | 2026-12-10 | `哀鸿·雪落无声_v24.1/` | `010` | `3893611f5afe` | — | 历史归档 |
 | `v24.5` | `v24.1` | 2026-12-11 | `哀鸿·雪落无声_v24.5/` | `011` | `c04a3d95a30e` | [changelog.md](v24.5/changelog.md) | [diff-from-v24.1.md](v24.5/diff-from-v24.1.md) · [patches/](v24.5/patches/) |
-| **`v25.1`** | `v24.5` | 2026-12-12 | `哀鸿·雪落无声_v25.1/` | `012` | `8f29072dba8d` | [changelog.md](v25.1/changelog.md) | [diff-from-v24.5.md](v25.1/diff-from-v24.5.md) · [patches/](v25.1/patches/) |
+| `v25.1` | `v24.5` | 2026-12-12 | `哀鸿·雪落无声_v25.1/` | `012` | `8f29072dba8d` | [changelog.md](v25.1/changelog.md) | [diff-from-v24.5.md](v25.1/diff-from-v24.5.md) · [patches/](v25.1/patches/) |
+| **`v26.5`** | `v25.1` | 2026-12-16 | `哀鸿·雪落无声_v26.5/` | `013` | `4814e97b7f68` | [changelog.md](v26.5/changelog.md) | [diff-from-v25.1.md](v26.5/diff-from-v25.1.md) · [patches/](v26.5/patches/) |
+
+v26.5 已接入本地引擎与[桌面、移动端及编剧预览](../handoff/FRONTEND_STORY_V26_5.md)，沿用 12 月 13 日校订的世界书。
 
 自 `v24.5` 起的机读记录见 [registry.json](registry.json)。较早的历史版本仍可按表中目录查阅。新版本归档后，按机读记录核对本表、原稿目录与补丁链接。
 
@@ -25,5 +28,5 @@
 从仓库根目录运行以下命令可查看两版核心文稿和 CG 的差异。额外素材请单独比对原稿目录。
 
 ```powershell
-node ./scripts/sync-from-script.mjs diff --from v24.5 --to v25.1
+node ./scripts/sync-from-script.mjs diff --from v25.1 --to v26.5
 ```

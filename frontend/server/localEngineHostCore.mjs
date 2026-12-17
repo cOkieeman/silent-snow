@@ -15,10 +15,13 @@ import { collectSqliteCampaignDiagnostics } from './diagnosticsCollector.mjs';
 import { fetchAvailableModels } from './modelListFetcher.mjs';
 import {
   ALLOWED_OVERRIDE_FILES,
+  CHARACTERS_FILE,
+  MANUAL_FILE,
   createOverlayStoryLoader,
   inspectStoryOverrideStatus,
   listBookChapters,
   loadStoryOverrideConfig,
+  resolveOfficialStoryRoot,
   readSectionBody,
   readSupplementRule,
   readWorldbook,
@@ -287,7 +290,7 @@ export function createLocalEngineRequestHandler({
   const dbPath = path.join(dataDir, 'xueluo.sqlite');
   const secretsPath = path.join(dataDir, 'secrets.json');
   const storyOverridePath = path.join(dataDir, 'story-override.json');
-  const storyRoot = path.join(repoRoot, '哀鸿·雪落无声_v25.1');
+  const storyRoot = resolveOfficialStoryRoot(repoRoot);
   const sqliteFileLabel = path.relative(repoRoot, dbPath).replace(/\\/g, '/');
 
   let sqliteDriver = null;
@@ -664,6 +667,17 @@ export function createLocalEngineRequestHandler({
         const body = await readJsonBody(req);
         const fileName = String(body?.fileName || '');
         const target = String(body?.target || '');
+        if (body?.action === 'export') {
+          // Only the two editable Markdown books belong in the writer export.
+          if (fileName !== MANUAL_FILE && fileName !== CHARACTERS_FILE) {
+            sendJson(res, 400, { ok: false, message: '只允许导出 00 主持手册和 01 人物设定' });
+            return true;
+          }
+          const loader = createOverlayStoryLoader(storyRoot, () => storyOverrideConfig);
+          const content = await loader.readText(fileName);
+          sendJson(res, 200, { ok: true, content });
+          return true;
+        }
         if (body?.action === 'list') {
           const chapters = await listBookChapters(storyRoot, storyOverrideConfig, fileName);
           sendJson(res, 200, { ok: true, chapters });

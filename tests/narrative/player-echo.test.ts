@@ -1,4 +1,5 @@
 import { expect, it } from "vitest";
+import { maxStoryBlocks } from "@xueluo/contracts/internal";
 import { parseWriterDraft, WriterOutputError } from "../../packages/engine/src/narrative/writer.js";
 
 const ask = "你平日爱喝浓茶，还是淡茶？";
@@ -57,7 +58,7 @@ it("cannot mask another invalid field, a second player line or a missing respons
   for (const blocks of [
     [echo], [lead, echo], [echo, echo, reply], [reply, echo, reply],
     [{ ...echo, extra: true }, reply], [{ ...echo, kind: "narration" }, reply],
-    [echo, { ...reply, other: "extra" }], [echo, ...Array(64).fill(reply)],
+    [echo, { ...reply, other: "extra" }], [echo, ...Array(maxStoryBlocks).fill(reply)],
   ]) expect(() => parse(action, blocks)).toThrow(WriterOutputError);
   const invalid = JSON.stringify({ blocks: [echo, reply], ruling: { ...ruling, date: "二月十四" } });
   expect(() => parseWriterDraft(invalid, "story", undefined, action)).toThrow(WriterOutputError);

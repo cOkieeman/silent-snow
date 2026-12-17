@@ -882,6 +882,7 @@ describe("model proposal parsing", () => {
     ["title", ["第三段 偷听教学"], sourced.sources],
     ["qualified alias", ["00§5.1 第三段"], sourced.sources],
     ["numbered chapter", ["00§1.1"], [manualPath + "#1.1 玩家授权与NPC行动"]],
+    ["Reflection R8", ["ref-r8"], [charactersPath + "#R8　知宥独自完成刺杀以后，翩翩听见了他的名字"]],
     ["Reflection R0 and R7", ["ref-r0", "01§R7"], [charactersPath + "#R0　她也认出了知宥", charactersPath + "#R7　临别才答的那一句"]],
   ] as const)("normalizes %s source references", async (_label,sources,normalized) => {
     await expect(propose(JSON.stringify({...fields,sources}))).resolves.toEqual({...sourced,sources:normalized});

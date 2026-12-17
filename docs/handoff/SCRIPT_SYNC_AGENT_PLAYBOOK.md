@@ -66,6 +66,8 @@ git diff --stat
 git diff --check
 ```
 
+仅负责引擎时，在 `apply` 命令末尾加 `--engine-only`。此时脚本跳过 `frontend/` 的更新，平台测试仍检查真实客户端路径。交接后由前端组切换资源根目录并复跑这些检查。示例见 [v26.5 接入记录](FRONTEND_STORY_V26_5.md)。
+
 有单独的改动说明时，可在 `apply` 命令末尾追加 `--changelog "改动说明.md"`。脚本生成版本目录、机器总账、差异报告与变更文本补丁。自行核对新文件和差异，再补写[版本总账](../story-releases/INDEX.md)、[更新记录](../../CHANGELOG.md)及受影响的教程。仅有换行差异的文件会沿用上一版字节。
 
 ## 四、验收与恢复

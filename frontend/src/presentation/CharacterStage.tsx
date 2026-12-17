@@ -54,10 +54,21 @@ function preloadAndDecode(url: string): Promise<void> {
   });
 }
 
-/**
- * Dedicated background mapping across all 17 v20.0 locations using all 11
- * staged 1920x1080 WebP backgrounds in the public asset manifest.
- */
+const lakeLabel = /什刹海|前海|湖岸|湖畔|湖心|湖面|冰面|冰水中/;
+
+// Frame the distant shore above the boats for the winter lake. The ferry
+// scene keeps its original composition, including the foreground pier.
+function backgroundStyle(asset: PublicAssetEntry, locationLabel: string) {
+  const lake = asset.asset_id === 'bg_river_ferry' && lakeLabel.test(locationLabel);
+  return {
+    backgroundImage: `url(${asset.url})`,
+    backgroundPosition: lake
+      ? '8% 0%'
+      : `${Math.round((asset.focal_x ?? 0.5) * 100)}% ${Math.round((asset.focal_y ?? 0.45) * 100)}%`,
+    bottom: lake ? '-93%' : undefined
+  };
+}
+
 export function resolveFallbackBgId(locationLabel: string): string {
   if (/渡口|水路|河岸|江南|船/.test(locationLabel)) {
     return 'bg_river_ferry';
@@ -77,10 +88,10 @@ export function resolveFallbackBgId(locationLabel: string): string {
   if (/痘神庙|前殿|晾衣/.test(locationLabel)) {
     return 'bg_pox_temple';
   }
-  if (/王府|主府|花朝|夜宴/.test(locationLabel)) {
+  if (/王府|主府|花朝|夜宴|岸上宴区/.test(locationLabel)) {
     return 'bg_prince_residence';
   }
-  if (/街面|书坊|衣饰铺|戏院/.test(locationLabel)) {
+  if (/街面|街巷|胡同|书坊|衣饰铺|戏院/.test(locationLabel)) {
     return 'bg_city_street';
   }
   if (/偏院门边|偏院/.test(locationLabel) && !/门外|外墙|墙/.test(locationLabel)) {
@@ -89,6 +100,7 @@ export function resolveFallbackBgId(locationLabel: string): string {
   if (/门外|外墙|墙/.test(locationLabel) && !/永定门/.test(locationLabel)) {
     return 'bg_courtyard_outer_wall';
   }
+  if (lakeLabel.test(locationLabel)) return 'bg_river_ferry';
   return 'bg_yongding_gate_dusk';
 }
 
@@ -297,10 +309,7 @@ export function CharacterStage({
           initial={{ opacity: canShowCharacter ? 0.56 : 0.72 }}
           animate={{ opacity: 0 }}
           transition={TRANSITION_SCENE}
-          style={{
-            backgroundImage: `url(${prevBg.url})`,
-            backgroundPosition: `${Math.round((prevBg.focal_x ?? 0.5) * 100)}% ${Math.round((prevBg.focal_y ?? 0.45) * 100)}%`
-          }}
+          style={backgroundStyle(prevBg, scene.location_label)}
         />
       )}
 
@@ -311,10 +320,7 @@ export function CharacterStage({
           initial={{ opacity: prevBg ? 0.25 : 0 }}
           animate={{ opacity: desktopGaze ? 0.92 : canShowCharacter ? 0.68 : 0.78 }}
           transition={TRANSITION_SCENE}
-          style={{
-            backgroundImage: `url(${shownBg.url})`,
-            backgroundPosition: `${Math.round((shownBg.focal_x ?? 0.5) * 100)}% ${Math.round((shownBg.focal_y ?? 0.45) * 100)}%`
-          }}
+          style={backgroundStyle(shownBg, scene.location_label)}
         />
       )}
 

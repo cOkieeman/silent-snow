@@ -9,10 +9,12 @@
   /* Fonts */
   --font-display: 'XueLuoSerif', 'Noto Serif SC', 'Source Han Serif SC', 'Songti SC', 'STSong', serif;
   --font-serif: 'XueLuoSerif', 'Noto Serif SC', 'Source Han Serif SC', 'Songti SC', 'STSong', Georgia, serif;
-  --font-kai: 'LXGW WenKai', 'Kaiti SC', 'STKaiti', 'KaiTi', 'FangSong', 'XueLuoSerif', serif;
+  --kai-faces: 'LXGW WenKai', 'Kaiti SC', 'STKaiti', 'KaiTi', 'FangSong';
+  --font-kai: var(--kai-faces), 'XueLuoSerif', serif;
   --font-sans: 'Noto Sans SC', -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'PingFang SC',
     'Microsoft YaHei UI', sans-serif;
   --font-reader: var(--font-serif);
+  --font-host: var(--kai-faces), var(--font-sans);
 
   /* Brand Stage Surface (always ink-pine across themes for authentic theatrical framing) */
   --stage-pine-deep: #132018;
@@ -104,10 +106,12 @@
 
 :root[data-reader-font='kai'] {
   --font-reader: var(--font-kai);
+  --font-host: var(--font-sans);
 }
 
 :root[data-reader-font='sans'] {
   --font-reader: var(--font-sans);
+  --font-host: var(--font-kai);
 }
 
 /* Dark Theme — 寒夜墨卷 */

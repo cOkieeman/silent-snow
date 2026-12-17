@@ -8,6 +8,7 @@
  * SECURITY: Never collects or outputs API keys, credentials, or secrets.
  */
 
+import { STORY_VERSION } from '@xueluo/contracts';
 import { Capacitor } from '@capacitor/core';
 import type {
   PlayerSnapshot,
@@ -298,7 +299,7 @@ export function buildFullDiagnosticReport(opts: {
     exported_at: new Date().toISOString(),
     environment: {
       app_version: appVersion,
-      story_version: snapshot?.story_version ?? sqliteDiagnostics?.campaign.story_version ?? 'v24.1',
+      story_version: snapshot?.story_version ?? sqliteDiagnostics?.campaign.story_version ?? STORY_VERSION,
       platform: platformLabel,
       engine_kind: engineKind,
       user_agent: typeof navigator !== 'undefined' ? navigator.userAgent : 'unknown',
@@ -881,7 +882,7 @@ async function collectDiagnosticsFromMobileSqlite(
     campaign: sanitizeDiagnosticObject({
       campaign_id: String(campaign.campaign_id ?? safeId),
       title: String(campaign.title ?? ''),
-      story_version: String(campaign.story_version ?? 'v24.1'),
+      story_version: String(campaign.story_version ?? STORY_VERSION),
       active_branch_id: String(campaign.active_branch_id ?? ''),
       session_revision: Number(campaign.session_revision ?? 0),
       updated_at: typeof campaign.updated_at === 'string' ? campaign.updated_at : null

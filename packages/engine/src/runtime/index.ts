@@ -111,7 +111,7 @@ async function initializeRuntime(options: InternalRuntimeOptions, initialState: 
       await tx.put("attempts", context.campaign_id, context.generation_attempt_id, attempt);
     }) : undefined,
     campaignId => transaction(tx => tx.listExposures(campaignId)), options.progressReminders, options.recallEncoder);
-  const jobs = new JobRunner(repo, narrator, options.sqlite, index.banquetAfterword, development, options.progressReminders, {
+  const jobs = new JobRunner(repo, narrator, options.sqlite, index, development, options.progressReminders, {
     ...(options.recordTimes === false && { record_times: false }),
     ...(options.witnessSources === false && { witness_sources: false }),
     ...(options.stableItemRefs === false && { stable_item_refs: false }),

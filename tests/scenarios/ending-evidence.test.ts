@@ -63,16 +63,29 @@ it("keeps the reconciliation dialogue and a real question, then closes the same 
     const afterword = await runtime.getPlayerState(initial.campaign_id);
     expect(afterword.ending).toEqual({ outcome: "HE", phase: "afterword" });
     expect(afterword.branch_id).toBe(initial.branch_id);
+    expect(JSON.stringify(afterword)).not.toContain("隐藏结局");
 
     const final = await submit(runtime, afterword, { command_type: "continue_narration", payload: {} });
     expect(await waitTurn(runtime, initial.campaign_id, final.turn_id!, t => ["committed", "failed"].includes(t.phase)))
       .toMatchObject({ phase: "committed", error: null });
-    expect((await runtime.getPlayerState(initial.campaign_id)).ending).toEqual({ outcome: "HE", phase: "finished" });
+    const closed = await runtime.getPlayerState(initial.campaign_id);
+    expect(closed.ending).toEqual({ outcome: "HE", phase: "finished" });
+    const invitation = (await storySource.readText("00_开团与主持手册.md"))
+      .split('<a id="he-again"></a>')[1]!.split('<a id="pe-yangzhou"></a>')[0]!
+      .split(/\r?\n/u).filter(line => line.startsWith("> ")).map(line => line.slice(2).replace(/\*\*/gu, ""));
+    expect(invitation).toHaveLength(15);
+    expect(closed.latest_blocks.map(b => b.text)).toEqual(["两人在城外的小屋留了下来。", "——", ...invitation]);
+    expect(invitation).toContain("而那瓶酒，早在五天以前，便随一骑快马，从永定门外的长队旁掠过。");
+    expect(invitation.at(-1)).toBe("欢迎回到永定门外。");
+    expect(closed.branch_id).toBe(initial.branch_id);
+    expect(closed.allowed_commands).not.toContain("continue_narration");
     expect(replies).toHaveLength(0);
     expect(prompts.some(messages => messages[1]!.content.includes("有一件未完的事"))).toBe(true);
     const saved = await runtime.importSaveArchive(await runtime.exportSaveArchive(initial.campaign_id));
     if (!saved.ok) throw new Error(saved.error.code);
-    expect((await runtime.getPlayerState(saved.campaign_id)).ending).toEqual({ outcome: "HE", phase: "finished" });
+    const reloaded = await runtime.getPlayerState(saved.campaign_id);
+    expect(reloaded.ending).toEqual(closed.ending);
+    expect(reloaded.latest_blocks.map(b => b.text)).toEqual(closed.latest_blocks.map(b => b.text));
   } finally { await db.dispose(); }
 });
 

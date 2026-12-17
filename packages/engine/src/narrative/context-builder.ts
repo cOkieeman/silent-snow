@@ -139,13 +139,16 @@ export async function buildStoryContext(index: StoryIndex, input: StoryContext,
     const oocSources = [...excerpts];
     let omitContinuityHints = false;
     let omitItemReferences = ctx.stable_item_refs !== false;
-    let matterBudget = 0;
+    // Budget only whole, still-open matters before selecting the oldest
+    // history to retain. The latest exchange and source text take priority.
+    let matterBudget = !ooc && ctx.state.host?.notes.some(note => note.startsWith("【待办·")) ? 1200 : 0;
     const build = (first: number, progress?: string[], recordBudget = 0) => buildWriterPrompt(ctx, {
       history: history.slice(first), standing, omitContinuityHints, omitItemReferences, recordBudget, matterBudget,
       excerpts: oocSources, turnExcerpts: lore, illustrations: cgOptions, supplement, corrections, progress,
       semantic: related.length > 0 });
     const size = (writer: ReturnType<typeof buildWriterPrompt>) => writer.system.length + writer.user.length;
     let first = 0;
+    if (matterBudget && size(build(Math.max(0, history.length - 1))) > maxNarrativePromptCharacters) matterBudget = 0;
     let writer = build(first);
     // Prefer the last exchange and the selected source over optional reminders.
     if (!ooc && size(writer) > maxNarrativePromptCharacters &&
@@ -191,7 +194,7 @@ export async function buildStoryContext(index: StoryIndex, input: StoryContext,
         lines.shift();
       }
     }
-    if (!ooc && !omitContinuityHints && size(writer) < maxNarrativePromptCharacters &&
+    if (!matterBudget && !ooc && !omitContinuityHints && size(writer) < maxNarrativePromptCharacters &&
         ctx.state.host?.notes.some(note => note.startsWith("【待办·"))) {
       matterBudget = maxNarrativePromptCharacters - size(writer);
       const pending = build(first, selectedProgress);

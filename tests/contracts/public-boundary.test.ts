@@ -82,6 +82,9 @@ const privateMarkers = [
   "request_fate",
   "fate_survived",
   "authored_passage",
+  "ice_rescue",
+  "gate_wine",
+  "onset_day",
 ];
 
 const contractsRoot = fileURLToPath(new URL("../../packages/contracts/", import.meta.url));

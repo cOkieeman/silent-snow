@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { OFFICIAL_STORY_VERSION } from '../frontend/server/storyOverrideLoader.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(__dirname, '..');
@@ -70,7 +71,10 @@ const CG_SPECS = [
   { id: 'cg_07', file: '07.png', width: 1536, height: 1024, orientation: 'landscape' }
 ];
 
-const assets = {};
+// Keep maps, music and other entries that are staged by separate tools.
+const manifestPath = path.join(outDir, 'manifest.demo.json');
+const existing = fs.existsSync(manifestPath) ? JSON.parse(fs.readFileSync(manifestPath, 'utf8')) : {};
+const assets = { ...existing.assets };
 let copiedCount = 0;
 
 function stageFile(srcPath, assetId) {
@@ -136,11 +140,11 @@ for (const cg of CG_SPECS) {
 }
 
 const manifest = {
-  manifest_version: '0.2.0',
-  story_version: 'v20.0',
+  manifest_version: existing.manifest_version ?? '0.2.0',
+  story_version: OFFICIAL_STORY_VERSION,
   note: 'Public technical asset manifest. Contains no private trigger conditions, GM notes, or source paths.',
   assets
 };
 
-fs.writeFileSync(path.join(outDir, 'manifest.demo.json'), JSON.stringify(manifest, null, 2), 'utf8');
+fs.writeFileSync(manifestPath, JSON.stringify(manifest, null, 2), 'utf8');
 console.log(`Synced ${copiedCount} assets into ${outDir} and wrote manifest.demo.json`);

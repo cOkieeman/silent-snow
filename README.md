@@ -4,8 +4,8 @@
 
 **顺治六年早春北京 · 完全本地优先（Local-First）单故事 AI 互动叙事与轻跑团客户端**
 
-![应用版本](https://img.shields.io/badge/App-v0.9.3-8c2d19?style=flat-square)
-![故事基线](https://img.shields.io/badge/Story-v25.1-2f4858?style=flat-square)
+![应用版本](https://img.shields.io/badge/App-v0.9.4-8c2d19?style=flat-square)
+![故事基线](https://img.shields.io/badge/Story-v26.5-2f4858?style=flat-square)
 ![平台支持](https://img.shields.io/badge/Platforms-Windows%20%7C%20macOS%20%7C%20Android%20%7C%20iOS-4a6b53?style=flat-square)
 ![自动化测试](https://img.shields.io/badge/Tests-See%20VERIFICATION.md-3a5a40?style=flat-square)
 
@@ -22,7 +22,9 @@
 
 </div>
 
-> **[0.9.3 更新说明](docs/0.9.3更新说明.md)**　可以直接从永定门开局。问起「咱们之前一起折的那个东西」时，主持能回查共同见闻。故事基线仍为 v25.1。另见[给编剧的说明](docs/引擎更新说明-编剧版.md)、[试戏与实测](docs/Beta旧事语义回查.md)和[独立 Beta 开发计划](docs/BETA.md)。
+> **[0.9.4 更新说明](docs/0.9.4更新说明.md)**　桌面、移动端与编剧预览已接入 [v26.5](docs/story-releases/v26.5/diff-from-v25.1.md)。主持提示换用独立字体。Windows 和 Android 已在本机打包，未上传。[真实模型与验包记录](tests/VERIFICATION.md) · [客户端接入](docs/handoff/FRONTEND_STORY_V26_5.md)
+
+> 上一版见 [0.9.3 更新说明](docs/0.9.3更新说明.md)。另见[给编剧的说明](docs/引擎更新说明-编剧版.md)、[试戏与实测](docs/Beta旧事语义回查.md)和[独立 Beta 开发计划](docs/BETA.md)。
 
 ---
 
@@ -69,7 +71,7 @@
 - **严格因果与反剧透护栏**：
   - 顺治六年农历日历 DAG（支持 `v23.3` 痘神庙前殿/后殿合并、每日晨检出疹时程、动态 `D0` 窗口 `二月十六–二月廿五`、自由快进目标与精确子时/丑时跨夜校时）；
   - 教学骰 / 普通 d20 骰 / 命运骰锁定、隔墙与未知声源零身份/神态泄漏、OOC 场外快通道严格拦截内部字段与私有文档名。
-- **跨平台四端口抽象 & 存档升级**：通过 `SqliteDriver`、`HttpTransport`、`SecretStore`、`StorySourceLoader` 四个纯接口端口运行于 Node/Vitest、Electron 桌面端与 Capacitor Android/iOS 客户端；SQLite 迁移链已演进至 `migration 012`，无损自动升级 `v19.0` / `v20.0` / `v22.0` / `v22.8` / `v23.3` / `v23.4` / `v24.1` / `v24.5` 旧库与口令加密存档包至 `v25.1`。
+- **跨平台四端口抽象 & 存档升级**：通过 `SqliteDriver`、`HttpTransport`、`SecretStore`、`StorySourceLoader` 四个纯接口端口运行于 Node/Vitest、Electron 桌面端与 Capacitor Android/iOS 客户端；SQLite 迁移链已演进至 `migration 013`，无损自动升级 `v19.0` / `v20.0` / `v22.0` / `v22.8` / `v23.3` / `v23.4` / `v24.1` / `v24.5` / `v25.1` 旧库与口令加密存档包至 `v26.5`。
 
 ### 2. 四端书卷美学客户端（`frontend/`）
 - **书卷美学与视听舞台**：宣纸日卷 / 寒夜墨卷双主题，内置离线 `Noto Serif SC` 子集与宋体/楷体/黑体字号行距调节；33 张高分 WebP 立绘差分（`winter-sumptuous`）、11 张全场景背景、7 席正式 CG 曝光回执、时辰光氛、飘雪画布，以及 OGG / AAC `.m4a` 双格式 10 轨古风配乐与拟音。
@@ -99,10 +101,10 @@
 ```text
 silent-snow/
 ├── packages/contracts/          # 公共 / 内部严格 TypeScript 契约、Zod Schema 与 S01–S04 夹具
-├── packages/engine/             # Local-First 领域规则、叙事管线、模型适配器、检索与 SQLite 迁移 (001–012)
+├── packages/engine/             # Local-First 领域规则、叙事管线、模型适配器、检索与 SQLite 迁移 (001–013)
 ├── frontend/                    # React 19 + Vite 6 + Electron 35 + Capacitor 6 四端客户端与打包脚本
 ├── tests/                       # 契约隔离、真实 SQLite 确定性联调与故障注入验收（最近实测见 tests/VERIFICATION.md）
-├── 哀鸿·雪落无声_v25.1/         # 当前默认只读故事基线原稿（另保留 v19.0–v24.5 只读历史基线）
+├── 哀鸿·雪落无声_v26.5/         # 引擎默认只读故事基线原稿（另保留 v19.0–v25.1 只读历史基线）
 ├── docs/                        # 玩家/编剧使用教程、剧本版本档案（story-releases）、构建指南与 UI 截图
 └── .github/workflows/           # Apple (macOS/iOS) 平台构建工作流（Win/Android 改走本机出包）
 ```

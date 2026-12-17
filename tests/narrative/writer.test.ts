@@ -2,6 +2,8 @@ import { expect, it } from "vitest";
 import { STORY_VERSION } from "@xueluo/contracts";
 import { internalFixtures } from "../../packages/contracts/src/fixtures/internal.js";
 import type { StoryContext } from "@xueluo/contracts/internal";
+import { approveNarrative } from "../../packages/engine/src/domain/narrative.js";
+import { reduceEvents } from "../../packages/engine/src/domain/reducer.js";
 import { calendarFor, describeStoryMoment, storyMoment } from "../../packages/engine/src/domain/calendar.js";
 import { buildWriterPrompt, parseWriterDraft, parseWriterOutput, trimWriterSignoff, WriterOutputError } from "../../packages/engine/src/narrative/writer.js";
 import { developmentCheckpoint } from "../../packages/engine/src/runtime/development-checkpoints.js";
@@ -14,6 +16,26 @@ const ctx: StoryContext = {
 };
 const material = { history: [{ kind: "player_action", text: "刚回答过来处。" }], excerpts: [{ ref: "人物与图#cg07", text: "内部图案触发" }],
   turnExcerpts: [{ ref: "02#321", text: "守卫抬眼。" }] };
+
+it.each([18, 25])("keeps the host's planned day %i private and distinct from an actual onset", onset_day => {
+  const proposal = { blocks: [{ kind: "narration", text: "风卷起了细雪。" }], events: [], sources: [],
+    ruling: { onset_day }, response_point: { type: "free_action" } };
+  const plan = approveNarrative(ctx, proposal);
+  const state = reduceEvents(ctx.state, plan.events);
+  expect(state.host?.onset_day).toBe(onset_day);
+  expect(state.calendar?.milestones.doduo_onset).toBeUndefined();
+  expect(JSON.parse(buildWriterPrompt({ ...ctx, state }, material).user).主持记录.onset_day).toBe(onset_day);
+  for (const day of [17, 26, 23]) {
+    expect(() => approveNarrative({ ...ctx, state }, { ...proposal, ruling: { onset_day: day } })).toThrow();
+  }
+  expect(() => approveNarrative(ctx, { ...proposal, blocks: [{ kind: "narration", text: "onset_day" }] })).toThrow();
+});
+
+it("keeps only the declared ending name out of language repairs", () => {
+  const draft = parseWriterDraft(JSON.stringify({ blocks: [{ kind: "narration", text: "本局结局 HE。PE hello" }],
+    ruling: { ending: { outcome: "HE", phase: "announced" } } }));
+  expect(draft.latin_words).toEqual(["PE", "hello"]);
+});
 
 it("supplies the host with the ruling format, private memory, visible history and the last question", () => {
   const { system, user } = buildWriterPrompt({ ...ctx, state: { ...ctx.state,

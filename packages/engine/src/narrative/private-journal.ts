@@ -37,7 +37,7 @@ export function privateJournal(all: readonly string[], raw: readonly string[], l
     notes.push(i === first ? labeled[i]! : "【连续" + (i - first + 1) + "条同文，末条】" + labeled[i]);
   }
   // An explicitly pending matter can outlive the 9,000-character private
-  // window. Take only whole entries, and only when existing prose fits.
+  // window. Take only whole entries within the reserved space.
   if (start > 0 && spare > 0 && latest.size) {
     let remaining = Math.min(spare, 1200);
     for (let i = start - 1; i >= 0 && remaining > 0; i--) {

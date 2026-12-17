@@ -9,7 +9,7 @@ from pathlib import Path
 
 FRONTEND_ROOT = Path(__file__).resolve().parent.parent
 REPO_ROOT = FRONTEND_ROOT.parent
-ORIGINAL_PATH = REPO_ROOT / "哀鸿·雪落无声_v25.1" / "02_原作文本.md"
+ORIGINAL_PATH = REPO_ROOT / "哀鸿·雪落无声_v26.5" / "02_原作文本.md"
 
 # Strict 2-char "TradSimp" pairs (guaranteed 1:1 with zero index drift) used to detect
 # consecutive Traditional duplicates in 02_原作文本.md without dropping genuine prose.

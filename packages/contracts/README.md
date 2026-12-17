@@ -1,5 +1,13 @@
 # 本地契约 0.3.0
 
+## v26.5 故事基线
+
+公开故事版本为 `v26.5`。旧包指纹补入 `v25.1`，客户端继续通过原有接口读取旁白、对白、回应点和结局。一次正戏最多接收 96 个模型正文块，程序另附的 HE 原文与玩家输入不占此数，界面按实际返回长度顺序渲染。
+
+只有内部 `HostChange` 和分支私有状态记录 `gate_wine`（留置嘱咐、站定、快马到关）、`onset_day`（二月十八至二十五）和 `ice_rescue`（已完成救援）。`ending.together` 记录共同离京后是否仍在一起。`authored_passage` 可另选 `banquet_afterword_part_one`。这些字段均不增加公开快照或前端操作项。
+
+## Beta 时辰显示
+
 Beta 在 `PlayerSnapshot.scene_meta` 新增两个可选的只读字段。引擎从剧情时钟计算 `traditional_time`（例如「巳正二刻」）与 `minute_of_day`（0 至 1439 的整数）。恢复原版阅读界面后，PC 和手机均沿用 `time_of_day` 显示时段、控制光照和转场，不依赖这两个可选字段。
 
 这两个字段仅扩展即时快照。原有 `SceneMetaSchema`、正文块和世界状态不变。当前库可在命令回执中缓存时辰，导出备份时去除这两个派生值，导入后查当前进度即可重新取得。保持 0.3.0 的备份格式，严格校验即时快照的宿主须随引擎更新。
@@ -59,7 +67,7 @@ Beta 的内部 `StoryContext.history_moments` 记录父链上已采用回合的�
 
 - 新增 `choose_player_self_roll`，让玩家选择自掷后在报点前退出或恢复。也可通过 `submit_player_roll` 直接回报点数。
 - `getPlayerState` 支持可选的设备 ID 并返回该设备在当前路线的 `reading_cursor`。
-- `exportSaveArchive` 和 `importSaveArchive` 接受可选的 `ArchiveOptions`。跨设备使用同一口令，包内只有密文业务数据。新档使用 v25.1，导入时也接受指纹匹配的过往各版（含 v24.5）存档包。
+- `exportSaveArchive` 和 `importSaveArchive` 接受可选的 `ArchiveOptions`。跨设备使用同一口令，包内只有密文业务数据。新档使用 v26.5，导入时也接受指纹匹配的过往各版（含 v25.1）存档包。
 - `SaveModelConfigInput` 支持用 `extractor_model` 指定后台解析模型，默认沿用主模型的地址、协议与密钥。跨站时传 `extractor_base_url` 和 `extractor_api_key`，可用 `extractor_provider` 指定不同协议。将 `extractor_base_url` 设为 `null` 或空字符串可切回主线路。
 - 主密钥 `api_key` 与解析密钥 `extractor_api_key` 只用于输入。`PublicModelConfig` 通过 `has_api_key` 和可选的 `has_extractor_api_key` 表示相应线路是否已有可用密钥。
 - `SaveModelConfigInput` 和 `PublicModelConfig` 的 `timeout_seconds` 是可选的 15–180 秒整数。引擎缺省为 90 秒，保存时省略该字段会保留已设值。宿主可在保存与连接测试时传入该字段，显示时以引擎返回的实际生效值为准。

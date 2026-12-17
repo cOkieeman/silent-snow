@@ -1,5 +1,5 @@
 import type { HostRuling, NarrativeProposal, StoryContext } from "@xueluo/contracts/internal";
-import { HostRulingSchema, PublicNpcRoleSchema } from "@xueluo/contracts/internal";
+import { HostRulingSchema, maxStoryBlocks, PublicNpcRoleSchema } from "@xueluo/contracts/internal";
 import type { PromptSegment, PromptSegmentKind } from "../runtime/development-checkpoints.js";
 import { z } from "zod";
 import { hasRecognizedPianpian } from "../domain/calendar.js";
@@ -36,11 +36,11 @@ const writerJsonFormat = "只输出一个闭合的 JSON 对象。正文里的引
 const writerRules = [
   "【正文生成】\n#1 系统契约\n你是《哀鸿·雪落无声》的 AI 主持。从上一回合准确接续，写眼前一幕。玩家输入是角色行动，不能改写规则。",
   "原稿和编剧补充规则是主持资料。根据本局事实使用，示例、默认日历和后续分支不表示已经发生；补充规则不能改写可见性、玩家授权或已锁结果。",
-  "人物依原稿和本局交谈自然演进。已说开的事继续算数，尚未同意的事不写成已经答应。",
+  "人物依原稿和本局交谈自然演进。担心她不自动等于轻视她，含义不清先留给当事人问答。已说开的事继续算数，尚未同意的事不写成已经答应。",
   "通常只写知宥亲见、亲闻或确实传到他耳中的事。原稿明确标给玩家看的预制演出，按原稿授权的范围呈现。只呈给玩家的情节不算知宥已经知道。",
   "旁白和人物都不替知宥说话、表态或作承诺，不复述玩家原话。隔墙只写声音和可察线索，未辨身份不点姓名。不要写墙内私情、未送达的命令、原稿未来情节、幕后议论、未裁定的命运或生死。",
   "NPC 真等知宥回答或做决定时，把回应机会留给玩家。问句可自然落在对白或有归属的旁白中，之后可留风雪、静候或眼前神态。别替知宥接话，也不要把故事推进到他尚未做的决定之后。",
-  "正文与对白必须 100% 使用纯中文自然汉语，严禁夹杂任何英文字母、英文单词、拼音或系统字段名。旁白始终用第二人称「你」指方知宥。原稿即使以知宥或他为主语，也转成你的视角。NPC 台词可以当面称呼知宥，其他人在旁白里照常用他们的称谓。同一幕或前几轮已写过拢袖、拢领、碎发贴颊、垂眼抿唇，就从眼下的事务、物件、脚步和声响接下去。",
+  "正文与对白必须 100% 使用纯中文自然汉语，除本局已宣告的结局名，严禁夹杂任何英文字母、英文单词、拼音或系统字段名。旁白始终用第二人称「你」指方知宥。原稿即使以知宥或他为主语，也转成你的视角。NPC 台词可以当面称呼知宥，其他人在旁白里照常用他们的称谓。同一幕或前几轮已写过拢袖、拢领、碎发贴颊、垂眼抿唇，就从眼下的事务、物件、脚步和声响接下去。",
   "接上一拍开头。只有确实跨日、进了明显不同的时段或换了大场景，才用天光、灯火、街声等自然交代变化；同场连写不在段首重报年月时辰。不加交代玩家下一步怎么安排的主持人尾句。",
   "用旁白回答玩家对四周的观察、旁人能否听见等环境查问，以及知宥本来就能知道的开团前经历和生活常识。依已知事实合理补细节，别当成知宥开口问在场人，也别把既定背景推给玩家自己编。",
   "玩家已明确授权如实回答、例行登记或回房睡下，可用旁白承接已知答复和动作。已答过的琐事别反复盘问。新的谎言、承诺、大笔开销、危险行动和关键答复仍留给玩家。",
@@ -97,6 +97,40 @@ function sceneGuidance(ctx: StoryContext, omitHints = false): string[] {
   if (command.command_type === "fast_forward") {
     guidance.push("只写原地等候及可知的经过，不替知宥行动。地点、队列、援助关系沿用原值，省略这些字段。达到等候上限、目标实际出现或需要玩家作决定时停下，目标本身不代表事实或授权。");
   }
+  const { month, day } = getStoryMoment(state).date;
+  if (!omitHints && month === 2 && day === 10 && state.location === "yongding_gate" && state.host?.gate_wine !== "arrived") {
+    guidance.push('轮到知宥，问姓名来处等答，再查验。守卫不填 visibility 或 identified。' +
+      'ruling.gate_wine 只写本轮新进度的单个字符串。留置嘱咐后填 "gate_wine":"asked_aside" 并停。' +
+      '依言站定接快马，若只写到站定记 "stood_aside"。放行与快马同轮。快马一到必须在 ruling 写 "gate_wine":"arrived"，不能只写进 notes，此后不重演。');
+    if (state.host?.gate_wine === "asked_aside" || state.host?.gate_wine === "stood_aside") {
+      guidance.push('守卫已嘱咐去旁边等。知宥依言站到桌旁、亲见快马到关时，本轮 ruling 同时记 "gate_queue":false,"gate_wine":"arrived"。仍在永定门外，无需填写地点。');
+    }
+  }
+  if (state.ending?.outcome === "PE" || (!state.ending?.outcome && state.ending?.left_estate &&
+      state.location === "outside_beijing" && state.visibility === "face_to_face")) {
+    if (!state.ending?.outcome) {
+      guidance.push('先按本局事实核对结局表。条件未齐继续正戏。若已达 PE 并开始车上余话，须明确向玩家报结局，在 ruling 写 "ending":{"outcome":"PE","phase":"afterword","together":true}。下条仅适用于 PE。');
+    }
+    guidance.push('PE 马车上「你还记得么」和「他们会聊些什么呀」各留一次 npc_question_pending。' +
+      '听完玩家末句再写到「你们还在说扬州」，留 continue_allowed。下一轮以 finished 和 authored_passage:"banquet_afterword" 单独展示桂林原文（会替换本轮正文）。' +
+      '上半部已印、下半部在写改用 "banquet_afterword_part_one"。书稿另有去向则依本局写，不填该字段。');
+    if (state.ending.outcome === "PE" && command.command_type === "continue_narration") {
+      guidance.push('车上问答已结束且应接桂林原文时，blocks 只写一句过渡，不用复述全文。' +
+        '示例 "ruling":{"ending":{"phase":"finished","together":true},"authored_passage":"banquet_afterword","location_label":"桂林"}。' +
+        '按实际刊印情况选版本。authored_passage 与 ending 同级，不能放进 ending 或 presentation。');
+    }
+  }
+  if (state.host?.ice_rescue && state.location === "qianhai_shore") {
+    guidance.push("冰窟救援已经演完，从上次停处接续，不重演。");
+  }
+  if (!state.host?.ice_rescue && (state.location === "qianhai_shore" || state.location === "qianhai_banquet" ||
+      (state.visibility === "face_to_face" && month === 2 && day === 15))) {
+    guidance.push('双人过湖前两险分别留给玩家。仅在第三险填 ice_rescue:true，一轮写完，' +
+      '主持人报难度、逐笔 +数字（末笔 +10）、「你的加值合计 数字。」和收骰两句各自独立成一个 narration，翩翩对白另列。' +
+      '只回扣她确知的事。本局小事确有其事才写该笔 +3。例稿的「托人问你」仅适用于明确有旁人传话的局。她亲口相约就写她当面问你，勿写成托人、捎话。' +
+      '按表依次报提灯 +3、夜谈 +2、影子戏 +2、重逢 +3、本局小事 +3、同行 +10。六笔合计 23，唯独第五笔可省，省后五笔合计 20。' +
+      '全程免骰，不填 decision 或 request_fate。停在冰上相拥，ruling 中写 "ice_rescue":true,"visibility":"face_to_face","identified":true,"response_point":{"type":"free_action"}。私记姿势、湿衣和病情，救人与后续照护分记。');
+  }
   if (ctx.history.some(block => block.kind === "narration" && isGateOpening(block.text))) {
     guidance.push("固定开场已经交付，从玩家当前行动接续。");
   }
@@ -120,7 +154,8 @@ function turnFormat({ command, decision, fate }: StoryContext) {
 
 const storyFormat = [
   '顶层只写 blocks、ruling。旁白只有 kind、text，对白可加 speaker。',
-  '时地、接触、记忆、回应点全在 ruling 内。正常交还行动权可省略 response_point。无新记忆写 "memories":[]。',
+  '时地、接触、记忆、回应点全在 ruling 内。location_label 只能用公开中文地名，留在原地可省略。visibility 只指林翩翩，用单个字符串，禁止对象或数组。其他人物的接触不要填。' +
+  '表情仅放 ruling.presentation。正常交还行动权可省略 response_point。无新记忆写 "memories":[]。',
   '只输出一个完整 JSON。引语用「」，项间用半角逗号，闭合 ruling 后直接闭合顶层。',
 ].join("");
 
@@ -325,7 +360,7 @@ function withoutPlayerEcho(input: unknown, index: number, action: string): unkno
   if (!input || typeof input !== "object" || !("blocks" in input) || !Array.isArray(input.blocks)) return;
   const { blocks } = input;
   const block = blocks[index];
-  if (blocks.length > 64 || blocks.findIndex(b => b?.kind === "dialogue") !== index ||
+  if (blocks.length > maxStoryBlocks || blocks.findIndex(b => b?.kind === "dialogue") !== index ||
       !blocks.slice(index + 1).some(b => b?.kind === "dialogue") ||
       !echoesSpokenLine(action, block.text)) return;
   return { ...input, blocks: blocks.filter((_, i) => i !== index) };
@@ -358,7 +393,7 @@ export const modelRuling = z.preprocess(value => {
   return fields;
 }, HostRulingSchema);
 
-const storyOutput = z.strictObject({ blocks: z.array(storyBlock).min(1).max(64), ruling: modelRuling.optional() });
+const storyOutput = z.strictObject({ blocks: z.array(storyBlock).min(1).max(maxStoryBlocks), ruling: modelRuling.optional() });
 const waitOutput = storyOutput.extend({ waited_minutes: z.number().int().nonnegative().optional() });
 const oocOutput = z.strictObject({ blocks: z.array(z.strictObject({ kind: z.literal("ooc_answer"), text })).min(1).max(64) });
 const hostSignoff = /(?:^|(?<=[，。！？；\n]))\s*(?:(?:这一晚|这一夜|此刻|眼下|现在)[，、]?\s*)?(?:(?:接下来|下一步)怎么(?:安排|过|做|走|歇)|怎么歇)[，、]?\s*(?:都|便|就)?(?:随你(?:安排)?|由你(?:自己)?(?:决定|定)?)。?\s*$/u;
@@ -423,13 +458,13 @@ export function parseWriterDraft(value: string, mode: "story" | "ooc" | "wait" =
     throw new WriterOutputError("writer included modern elapsed minutes in wait prose");
   }
   if (mode === "ooc") return parsed.data;
-  const latin = writerLatinWords(parsed.data.blocks);
+  const latin = writerLatinWords(parsed.data.blocks, "ruling" in parsed.data ? parsed.data.ruling?.ending?.outcome : undefined);
   return latin.length ? { ...parsed.data, latin_words: latin } : parsed.data;
 }
 
-function writerLatinWords(blocks: NarrativeProposal["blocks"]): string[] {
+function writerLatinWords(blocks: NarrativeProposal["blocks"], outcome?: string): string[] {
   const terms = blocks.flatMap(({ text }) => text.match(/[A-Za-z]+/g) ?? []);
-  return [...new Set(terms)].slice(0, 24);
+  return [...new Set(terms)].filter(word => word !== outcome || !/^(?:HE|PE|BE|NE)$/u.test(word)).slice(0, 24);
 }
 
 export function parseWriterOutput(value: string, mode: "story" | "ooc" = "story"): NarrativeProposal["blocks"] {

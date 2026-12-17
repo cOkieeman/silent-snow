@@ -1,3 +1,4 @@
+import { STORY_VERSION } from '@xueluo/contracts';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type {
   VisibilityMode,
@@ -13,12 +14,10 @@ import {
   applyStoryOverrideFiles,
   clearStoryOverrideNow,
   exportDesktopStarterFolder,
-  exportOfficialDocOnMobile,
-  exportWorldbookFile,
+  exportEditableStoryFile,
   fetchStoryOverrideStatus,
   openDesktopStoryFolder,
   pickDesktopStoryFolder,
-  readSupplementRuleText,
   reloadStoryOverrideNow,
   subscribeStoryOverrideChanged,
   WRITER_CHECKPOINT_PRESETS,
@@ -27,7 +26,6 @@ import {
   WRITER_TIME_OPTIONS,
   WRITER_VISIBILITIES
 } from '../platform/writerWorkbench';
-import { exportTextFile } from '../platform/fileExport';
 import {
   PermanentDocEditor,
   TailReminderEditor,
@@ -40,6 +38,13 @@ interface WriterWorkbenchPanelProps {
 }
 
 type WorkbenchTab = 'permanent' | 'worldbook' | 'tail' | 'jump' | 'export';
+
+const writerExports = [
+  ['00_开团与主持手册.md', '00 主持手册', 'btn-primary'],
+  ['01_人物.md', '01 人物设定', 'btn-primary'],
+  ['03_编剧补充规则.md', '03 尾部强提醒', 'btn-ghost'],
+  ['04_原文世界书.json', '04 原文世界书', 'btn-ghost']
+] as const;
 
 /**
  * Clean 5-block Writer Workbench (Settings -> 编剧模式):
@@ -89,6 +94,18 @@ export function WriterWorkbenchPanel({ session }: WriterWorkbenchPanelProps) {
       setStatus(payload.status);
     });
   }, [refreshStatus]);
+
+  const handleExportFile = async (fileName: (typeof writerExports)[number][0]) => {
+    setWorking(true);
+    try {
+      const result = await exportEditableStoryFile(fileName);
+      if (result.saved) session.showToast(result.message || `已导出 ${fileName}`);
+    } catch (err) {
+      session.showToast(err instanceof Error ? err.message : '导出文稿失败');
+    } finally {
+      setWorking(false);
+    }
+  };
 
   const handleExportAllDesktop = async () => {
     setWorking(true);
@@ -439,7 +456,7 @@ export function WriterWorkbenchPanel({ session }: WriterWorkbenchPanelProps) {
         <div className="mac-group" style={{ padding: 14, display: 'flex', flexDirection: 'column', gap: 12 }}>
           <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
             <strong style={{ fontSize: 13.5 }}>
-              {status?.active ? '当前状态：自定义修改生效中' : '当前状态：官方原稿 v25.1'}
+              {status?.active ? '当前状态：自定义修改生效中' : '当前状态：官方原稿 ' + STORY_VERSION}
             </strong>
             <span className="mac-row-desc">
               改完测试满意后，把整套剧本文件（00 主持 + 01 人物 + 03 尾部强提醒 + 04 原文世界书）导出发给程序即可直接封进正式版。
@@ -480,65 +497,18 @@ export function WriterWorkbenchPanel({ session }: WriterWorkbenchPanelProps) {
               </>
             ) : (
               <>
-                <button
-                  type="button"
-                  className="btn btn-primary"
-                  disabled={working}
-                  onClick={() =>
-                    void exportOfficialDocOnMobile('00_开团与主持手册.md').then((r) => {
-                      if (r.saved) session.showToast(r.message || '已导出 00 主持手册');
-                    })
-                  }
-                >
-                  <IconDownload size={14} />
-                  <span>导出 00 主持手册</span>
-                </button>
-                <button
-                  type="button"
-                  className="btn btn-primary"
-                  disabled={working}
-                  onClick={() =>
-                    void exportOfficialDocOnMobile('01_人物.md').then((r) => {
-                      if (r.saved) session.showToast(r.message || '已导出 01 人物设定');
-                    })
-                  }
-                >
-                  <IconDownload size={14} />
-                  <span>导出 01 人物设定</span>
-                </button>
-                <button
-                  type="button"
-                  className="btn btn-ghost"
-                  disabled={working}
-                  onClick={() =>
-                    void readSupplementRuleText().then((txt) =>
-                      exportTextFile({
-                        title: '导出 03 尾部强提醒',
-                        defaultName: '03_编剧补充规则.md',
-                        content: txt,
-                        mimeType: 'text/markdown;charset=utf-8'
-                      }).then((r) => {
-                        if (r.saved) session.showToast(r.message || '已导出 03 尾部强提醒');
-                      })
-                    )
-                  }
-                >
-                  <IconDownload size={14} />
-                  <span>导出 03 尾部强提醒</span>
-                </button>
-                <button
-                  type="button"
-                  className="btn btn-ghost"
-                  disabled={working}
-                  onClick={() =>
-                    void exportWorldbookFile().then((r) => {
-                      if (r.saved) session.showToast(r.message || '已导出 04 原文世界书');
-                    })
-                  }
-                >
-                  <IconDownload size={14} />
-                  <span>导出 04 原文世界书</span>
-                </button>
+                {writerExports.map(([fileName, label, style]) => (
+                  <button
+                    key={fileName}
+                    type="button"
+                    className={`btn ${style}`}
+                    disabled={working}
+                    onClick={() => void handleExportFile(fileName)}
+                  >
+                    <IconDownload size={14} />
+                    <span>导出 {label}</span>
+                  </button>
+                ))}
               </>
             )}
 

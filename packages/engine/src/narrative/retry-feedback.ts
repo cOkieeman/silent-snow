@@ -9,6 +9,7 @@ import { isOrdinaryPlayerAction, WriterOutputError } from "./writer.js";
 const fallback = "核对字段、玩家授权、可见性及已锁定的结果，保留原意。";
 const metadata = "删去回应点、记忆和判定描述中本轮玩家尚未获悉的身份、私记或后台资料。正文保持原样。";
 const writerCorrections = new Map([
+  ["Internal identifier used as a location label", "location_label 是玩家看见的中文地名，不能填内部编号或字段名。若未移动就省略地点。"],
   ["Narrator spoke for the player", "只描写玩家当场所见所闻和他人对白，不能替知宥开口、点头、选择或做动作。"],
   ["Waiting did not authorize a decision on the player's behalf", "只写等候期间当场可感知的变化，不替玩家做决定。"],
   ["Waiting did not authorize moving or sleeping", "从当前地点接续等待，不能替玩家转场或入睡。"],
@@ -18,6 +19,8 @@ const writerCorrections = new Map([
   ["Absent character speech", "林翩翩此刻没有可见可闻的接触。不要替她说话，也不要假定已经相见。"],
   ["Ambiguous contact order", "保留正文。visibility 只写结尾的接触状态；仅本轮新接触又分别时才在 offstage 之外填 earlier_contact。"],
   ["Conflicting identity and visibility", "核对接触字段。未辨声源用 unknown_voice，已辨的隔墙接触用 behind_wall。未辨或已离场时不填 identified:true。"],
+  ["Ice rescue performance missing ruling", "冰窟演出须同步记入 ruling.ice_rescue:true。若此前已演完，从上次停处接续，不得重复演出。"],
+  ["Ice rescue needs narration bonuses ending in +10 and the correct 加值合计", "保留 ruling.ice_rescue:true。按表检查旁白，逐笔 +3、+2、+2、+3、+3、+10，合计 23。仅第五笔允许据实略去，略去后合计 20。末笔之后才报「你的加值合计 数字。」"],
 ]);
 
 function privateMetadata(error: InvalidProposal) {
@@ -39,6 +42,12 @@ function writerSchemaCorrection(summary: string): string {
   }
   if (summary.includes("$.ruling.location=")) {
     hints.push("location 只接受列出的背景编号。已经抵达且无对应背景时，只填公开地名 location_label，省略 location。");
+  }
+  if (summary.includes("$.ruling.visibility=")) {
+    hints.push('ruling.visibility 只记林翩翩，只能是字符串。她已相认且当面时写 "visibility":"face_to_face","identified":true。其他人如守卫不填这两项，不能填数组或对象。');
+  }
+  if (summary.includes("$.ruling.gate_wine=")) {
+    hints.push('gate_wine 仅填单个进度字符串 "asked_aside"、"stood_aside" 或 "arrived"，无新进度省略。');
   }
   if (/\$\.ruling\.(?:notes|facts)(?:\[|=)/u.test(summary)) {
     hints.push("facts 和 notes 分别填字符串数组，逐条写明，不嵌入对象。");

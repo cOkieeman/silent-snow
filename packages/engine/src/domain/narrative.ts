@@ -20,7 +20,7 @@ export class InvalidProposal extends Error {
 const internalTerms = [
   "主持记录", "本轮存档核对", "出稿前核对", "omit_location", "【局部修正】", "ruling", "earlier_contact", "supplement_stage", "occurred_at",
   ...CalendarMilestoneSchema.options, ...Object.values(illustrations).map(cg => cg.observed),
-  "host_recorded", "request_fate", "fate_requested", "fate_survived", "authored_passage", "items_given", "items_received", "location_label",
+  "host_recorded", "gate_wine", "asked_aside", "stood_aside", "onset_day", "ice_rescue", "request_fate", "fate_requested", "fate_survived", "authored_passage", "items_given", "items_received", "location_label",
   "default_candidates", "next_default_candidate", "doduo_onset_window", "calendar_milestone", "inquiry_verified", "original_records", "milestone_ids", "story_time_advanced", "reconciliation_notes",
   "cg_conditions", "future_events", "narrator_notes", "short_action_time_limit_minutes", "action_time_limit_minutes", "turn_preset", "calendar_events", "scene_moves",
   "scene_contacts", "eavesdropping_decision", "question_from", "last_dialogue", "fast_forward_question_option", "calendar_focus", "departure_focus",
@@ -230,11 +230,52 @@ function checkDecision(context: StoryContext, proposal: NarrativeProposal) {
   }
 }
 
+// Only an explicit host ruling designates the scripted rescue. The displayed
+// bonuses belong to this performance, never to a die or a permanent stat.
+function validateIceRescue(context: StoryContext, proposal: NarrativeProposal) {
+  const { state, command } = context;
+  const change = proposal.ruling;
+  const narration = proposal.blocks.filter(b => b.kind === "narration").map(b => b.text).join("\n").replace(/\*/gu, "");
+  if (!change?.ice_rescue) {
+    // Reject a performed but unrecorded rescue. Never infer a state change from prose.
+    if (/[+＋]\s*10(?!\d)/u.test(narration) && /加值合计\s*\d/u.test(narration) && narration.includes("把骰子收起来")) {
+      throw new InvalidProposal("Ice rescue performance missing ruling");
+    }
+    return;
+  }
+  const contact = hostContact(state, change);
+  if (state.host?.ice_rescue || context.decision || context.fate || change.request_fate || change.ending ||
+      command.command_type === "fast_forward" || contact.visibility !== "face_to_face" || !contact.identified ||
+      proposal.response_point.type !== "free_action") {
+    throw new InvalidProposal("Ice rescue must end once on the ice without a roll or ending");
+  }
+  const scores = [...narration.matchAll(/[+＋]\s*(\d{1,2})(?!\d)/gu)];
+  const totals = [...narration.matchAll(/加值合计\s*(\d+)/gu)];
+  const sum = scores.reduce((total, match) => total + Number(match[1]), 0);
+  // §5.8 permits omitting only the shared moment just before the final +10.
+  const sequence = scores.map(match => match[1]).join(",");
+  if ((sequence !== "3,2,2,3,10" && sequence !== "3,2,2,3,3,10") ||
+      totals.length !== 1 || Number(totals[0]![1]) !== sum ||
+      totals[0]!.index! < scores.at(-1)!.index!) {
+    throw new InvalidProposal("Ice rescue needs narration bonuses ending in +10 and the correct 加值合计");
+  }
+}
+
 function validateChange(change: HostChange, state: WorldState, context: StoryContext) {
+  if (change.location_label && /^[a-z][a-z0-9]*(?:_[a-z0-9]+)+$/iu.test(change.location_label.trim())) {
+    throw new InvalidProposal("Internal identifier used as a location label");
+  }
   const visibility = change.visibility ?? state.visibility;
   if (change.identified && (visibility === "unknown_voice" || visibility === "offstage") ||
       visibility === "behind_wall" && (change.visibility || change.identified !== undefined) && !(change.identified ?? hasRecognizedPianpian(state))) {
     throw new InvalidProposal("Conflicting identity and visibility");
+  }
+  if (change.onset_day !== undefined && state.host?.onset_day !== undefined && change.onset_day !== state.host.onset_day) {
+    throw new InvalidProposal("The selected onset day is already recorded");
+  }
+  if (change.gate_wine && (state.host?.gate_wine === "arrived" ||
+      (state.host?.gate_wine === "stood_aside" && change.gate_wine === "asked_aside"))) {
+    throw new InvalidProposal("The gate encounter cannot be replayed");
   }
   if (change.request_fate && (context.fate || state.host?.fate_requested || state.host?.fate_survived !== undefined ||
       state.ending?.health === "risk_resolved" ||
@@ -286,6 +327,7 @@ export function approveNarrative(context: StoryContext, raw: unknown, warn?: (re
     return { proposal, events: [], response: state.response_point };
   }
 
+  validateIceRescue(context, proposal);
   const changes = changesFor(proposal, state);
   // A message may reach the player this turn. Only an explicit public fact
   // can release character knowledge; private notes and reflections stay private.
@@ -353,6 +395,9 @@ export function approveNarrative(context: StoryContext, raw: unknown, warn?: (re
     throw new InvalidProposal("Face is out of sight");
   }
   if (point.type === "npc_question_pending") {
+    if (next.ending?.phase === "finished" || proposal.ruling?.authored_passage) {
+      throw new InvalidProposal("Ending must wait for the player's answer");
+    }
     assertVisible(point.question, visible, "response_point");
     assertVisible(point.question, { ...context, state: next }, "response_point");
     assertIdentityVisible(point.question, heard, "response_point");

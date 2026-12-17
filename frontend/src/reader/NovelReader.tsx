@@ -14,6 +14,7 @@ import { pillPopVariants } from '../design/motion';
 import type { PendingUserInput } from '../session/useGameSession';
 import { CheckSlip } from './CheckSlip';
 import { FateSlip } from './FateSlip';
+import { hostVoiceLines } from './hostVoice';
 import { InkThinkingStrip } from './InkThinkingStrip';
 import { SpecialtyPicker } from './SpecialtyPicker';
 import {
@@ -151,6 +152,7 @@ export function NovelReader({
     () => isIntroMode ? history : history.filter((b) => b.kind !== 'intro_fixed'),
     [history, isIntroMode]
   );
+  const hostLines = useMemo(() => hostVoiceLines(blocks), [blocks]);
   const firstStoryBlock = blocks.find((b) =>
     !['intro_fixed', 'scene_break', 'ooc_question', 'ooc_answer'].includes(b.kind)
   );
@@ -605,6 +607,13 @@ export function NovelReader({
   };
 
   const jumpToLatest = () => {
+    // The smooth scroll suppresses cursor writes. Save the explicit destination
+    // now, before a pending history save can restore the old paragraph.
+    if (cursorSaveTimerRef.current !== null) {
+      window.clearTimeout(cursorSaveTimerRef.current);
+      cursorSaveTimerRef.current = null;
+    }
+    if (lastBlockId) onReadingBlockChange?.(lastBlockId);
     setIsReadingHistory(false);
     setHasUnreadBelow(false);
     anchorRef.current = null;
@@ -674,6 +683,7 @@ export function NovelReader({
             <StoryBlockRow
               key={block.block_id}
               block={block}
+              hostLines={hostLines.get(block.block_id)}
               isFirstIntro={index === 0}
               isFresh={effectiveFreshTurnId !== null && block.turn_id === effectiveFreshTurnId}
               typewriterReveal={typewriterReveal}

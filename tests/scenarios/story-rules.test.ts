@@ -112,9 +112,42 @@ describe("S01 Yongding Gate entry and deterministic rolls", () => {
     expect(atGate.pending_decision).toBeNull();
     expect(atGate.specialty).toBeNull();
     expect(atGate.scene_meta.location_label).toBe("永定门外");
-    expect(prose).toContain("当差的问过姓名、来处，伸手探了探那人的额头");
+    expect(prose).toContain("当差的问过桌前那汉子的姓名、来处，伸手探了探他的额头");
     expect(prose).toContain("隔着风，你听不清");
     expect(prose).toContain("你要不要凑近一点偷听？");
+  });
+
+  it.each([true, false])("records the gate rider once across a save, held aside = %s", async held => {
+    const contexts: StoryContext[] = [];
+    const arrival: NarrativeProposal = {
+      ...outcome((held ? "" : "守卫挥手放行。") + "一匹快马沿着长队直奔关前。"),
+      ruling: { gate_wine: "arrived" },
+    };
+    const script: NarrativeProposal[] = [
+      ...(held ? [{ ...outcome("守卫指了指桌旁，叫你先去等着。"), ruling: { gate_wine: "asked_aside" as const } }] : []),
+      arrival, arrival,
+    ];
+    const { runtime, initial } = await boot({ async propose(ctx) { contexts.push(ctx); return script.shift()!; } }, gate.initial_state);
+    let state = initial;
+    const answer = async (text: string) => {
+      const turn = await submit(runtime, state, { command_type: "player_action", payload: { text } });
+      const detail = await waitTurn(runtime, state.campaign_id, turn.turn_id!, t => ["committed", "failed"].includes(t.phase));
+      state = await runtime.getPlayerState(state.campaign_id);
+      return detail;
+    };
+    expect((await answer("我如实回答姓名来处。")).phase).toBe("committed");
+    if (held) {
+      expect(JSON.stringify(state)).not.toMatch(/快马|asked_aside/u);
+      expect((await answer("我依言站到桌旁。")).phase).toBe("committed");
+      expect(contexts.at(-1)?.state.host?.gate_wine).toBe("asked_aside");
+    }
+    expect(state.latest_blocks.at(-1)?.text).toContain("一匹快马");
+    expect(JSON.stringify(state)).not.toContain("gate_wine");
+    const saved = await runtime.importSaveArchive(await runtime.exportSaveArchive(state.campaign_id));
+    if (!saved.ok) throw new Error(saved.error.code);
+    state = await runtime.getPlayerState(saved.campaign_id);
+    expect((await answer("我再听听。")).error?.code).toBe("INVALID_PROPOSAL");
+    expect(contexts.at(-1)?.state.host?.gate_wine).toBe("arrived");
   });
 
   it("enters from a direct action and honors quitting the queue", async () => {

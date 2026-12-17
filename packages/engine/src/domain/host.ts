@@ -27,6 +27,9 @@ export function recordHostChange(state: WorldState, change: HostChange): WorldSt
     // Preserve ordering, including a return to a previously held position.
     notes: change.notes ? [...host.notes, ...change.notes].slice(-1000) : host.notes,
     maps: append(host.maps, change.maps),
+    ...(change.onset_day !== undefined ? { onset_day: change.onset_day } : {}),
+    ...(change.gate_wine ? { gate_wine: change.gate_wine } : {}),
+    ...(change.ice_rescue ? { ice_rescue: true } : {}),
     ...(change.request_fate ? { fate_requested: true } : {}),
   };
   // This selection applies to the next story prompt only. OOC never writes an event.

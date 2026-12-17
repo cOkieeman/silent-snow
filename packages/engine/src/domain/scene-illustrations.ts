@@ -29,13 +29,15 @@ export interface IllustrationApproval {
 export const illustrationAssetId = (id: IllustrationId) => "cg_" + id.slice(2);
 
 function isAfterword(state: WorldState): boolean {
-  return state.ending?.phase === "afterword" || state.ending?.phase === "finished";
+  const ending = state.ending;
+  return !!ending?.outcome && ending.together && (ending.phase === "afterword" || ending.phase === "finished");
 }
 
 function unavailable(id: IllustrationId, state: WorldState, exposed: ReadonlySet<string>): IllustrationBlockReason | undefined {
   if (exposed.has(illustrationAssetId(id))) return "already_exposed";
   if (state.intro_pending) return "intro_pending";
   // Keep the epilogue image private until the host opens the epilogue.
+  if (id === "cg01" && (state.location === "qianhai_shore" || state.location === "qianhai_banquet")) return "story_phase";
   if (id === "cg07" && !isAfterword(state)) return "story_phase";
 }
 

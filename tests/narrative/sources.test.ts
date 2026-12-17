@@ -23,14 +23,14 @@ function context(fixture: keyof typeof internalFixtures): StoryContext {
     state_version: 0, session_revision: 0, state: f.initial_state, command: f.commands[0]!, history: [] };
 }
 
-describe("v25.1 author materials", () => {
+describe("v26.5 author materials", () => {
   it("verifies the ten runtime source files byte-for-byte", async () => {
     const index = createStoryIndex({ readText, readBytes: p => readFile(resolve(root, p)) });
     expect(await index.verifySourceFiles()).toEqual(sourceInventory.map(s => ({ path: s.path, matches: true })));
     expect(createHash("sha256").update(JSON.stringify(sourceInventory.map(s => [s.path, s.size, s.sha256]))).digest("hex"))
-      .toBe("8f29072dba8d3a73b95c8f707102694a954bce4035b203d469908daa893f4cfa");
+      .toBe("4814e97b7f68132ab29ff1e2a59da1a34855185bc6291295062d0019aa12297d");
   });
-  it.each(["v19.0", "v20.0", "v22.0", "v22.8", "v23.3", "v23.4", "v24.1", "v24.5"] as const)("matches the legacy %s fingerprint", async version => {
+  it.each(["v19.0", "v20.0", "v22.0", "v22.8", "v23.3", "v23.4", "v24.1", "v24.5", "v25.1"] as const)("matches the legacy %s fingerprint", async version => {
     const release = resolve(`哀鸿·雪落无声_${version}`);
     const inventory = await Promise.all(sourceInventory.map(async source => {
       const path = version === "v19.0" && source.path === charactersPath ? "01_人物与CG.md" : source.path;
@@ -52,20 +52,24 @@ describe("v25.1 author materials", () => {
     expect((await index.section(manualPath, "temple-night")).title).toBe("留观期间的出入与晨检");
     expect((await index.section(manualPath, "fan-12")).title).toBe("5.3b 二月十二 她亲自来取扇");
     expect((await index.section(manualPath, "npc-evidence")).title).toBe("轮到谁开口，就从谁的见闻接笔。");
-    expect((await index.section(manualPath, "theatre-14")).text).toContain("什刹海西胡同的鸣玉园唱京剧《荆轲刺秦王》");
-    expect((await index.section(manualPath, "gate-visits")).text).toContain("春杏就在当天下午走这一趟");
+    expect((await index.section(manualPath, "theatre-14")).text).toContain("什刹海西胡同鸣玉园唱京剧《荆轲刺秦王》");
+    expect((await index.section(manualPath, "gate-visits")).text).toContain("十一、十二日白天留址，当天下午便去");
     for (const [anchor, text] of [
-      ["palace-house", "跨进前院才给前院的图"], ["palace-visit", "同档第二次普通白日来访，给他另一景"],
+      ["palace-house", "进前院才给前院图"], ["palace-visit", "同档第二次普通白日来访换另一景"],
       ["palace-prince", "海成站在多铎所在的房门口"], ["palace-chase", "三关全部过才脱身"],
-      ["5.3a 二月十一 那一眼", "梦醒只到他睁眼"], ["十二日下午遇见顾福", "主动提议捎他回城"], ["水关与城门人情", "旧水关，以前有人从那边进过城"],
+      ["5.3a 二月十一 那一眼", "醒来等玩家决定。躺着就留在铺上"], ["十二日下午遇见顾福", "主动提议捎他回城"], ["水关与城门人情", "旧水关，以前有人从那边进过城"],
       ["palace-prince", "回府后才又在房门前当差"], ["gate-visits", "知宥听到才算送达"],
     ] as const) expect((await index.section(manualPath, anchor)).text).toContain(text);
-    expect((await index.section(charactersPath, "lin")).text).toContain("当年他替清兵带过路");
+    expect((await index.section(charactersPath, "lin")).text).toContain("早年替清兵带路");
     for (const section of [await index.section(manualPath, ruleSources.huodeRite.title), await index.section(charactersPath, "lin")]) {
       expect(section.text).toContain("我眼下没工夫");
       expect(section.text).toContain("见礼");
     }
-    expect((await index.section(manualPath, "banquet-15")).text).toContain("曲终、将散与回府");
+    expect((await index.section(manualPath, "banquet-15")).text).toContain("曲终，先看他们约好在哪里见");
+    const gate = (await index.section(manualPath, "gate-wine")).text;
+    expect(gate).toContain("先办完知宥的查验，再演快马到关");
+    expect(gate).toContain("到这里停，等玩家行动");
+    expect(gate).toContain("这句话与下文写在同一条回复里");
     expect((await index.section(manualPath, "dance-15")).title).toBe("登台与献舞");
   });
 
@@ -188,7 +192,7 @@ describe("v25.1 author materials", () => {
     expect(track).toHaveBeenCalledTimes(1);
     expect(track).not.toHaveBeenCalledWith(originalPath);
   });
-  it.each(["v22.0", "v22.8"])("continues the delivered %s gate opening", async version => {
+  it.each(["v22.0", "v22.8", "v24.5", "v25.1"])("continues the delivered %s gate opening", async version => {
     const index = createStoryIndex({ readText });
     const ctx = context("S01");
     ctx.command = { ...ctx.command, command_type: "player_action", payload: { text: "我端详前面的桌子。" } };
@@ -217,7 +221,7 @@ describe("v25.1 author materials", () => {
       text: "玩家公屏的上一句。" }];
     const { trace, writer, extractor } = await buildStoryContext(index, ctx);
     expect(track).not.toHaveBeenCalledWith(originalPath);
-    const privateManual = "主持人选定的本局 D0（最晚二月二十五）";
+    const privateManual = "主持人选定的本局 D0（二月十八至二十五之间自定）";
     expect(writer.system).toContain(privateManual);
     expect(writer.user).toContain("玩家公屏的上一句");
     expect(trace.sources.map(s => s.ref)).toEqual(expect.arrayContaining([manualPath, charactersPath]));
@@ -262,6 +266,27 @@ describe("v25.1 author materials", () => {
     expect(ooc.writer.system.length).toBeLessThan(2048);
     expect(ooc.trace.sources).toEqual([]);
   });
+  it("keeps an old open appointment ahead of older prose without reviving a closed one", async () => {
+    const ctx = context("S02");
+    ctx.command = { ...ctx.command, command_type: "player_action", payload: { text: "听她说下去。" } };
+    const meeting = "【待办·散戏】" + "甲".repeat(520) + "明晨回到原地";
+    const closed = "【待办·旧约】茶馆";
+    ctx.state = { ...ctx.state, host: { maps: [], notes: [meeting, closed, "【已结·旧约】已经取消",
+      ...Array.from({ length: 45 }, (_, i) => i + "乙".repeat(200))] } };
+    ctx.history = Array.from({ length: 160 }, (_, seq) => ({ block_id: "b" + seq, turn_id: "t", candidate_id: "c",
+      kind: "narration", seq, text: "檐下雪落。".repeat(44) + seq }));
+    const result = await buildStoryContext(createStoryIndex({ readText }), ctx);
+    for (const built of [result, result.writerPrompt(["补写末段。".repeat(160)])]) {
+      const { writer, trace } = built;
+      expect(trace.history_omitted).toBeGreaterThan(0);
+      expect(writer.system.length + writer.user.length).toBeLessThanOrEqual(180_000);
+      expect(JSON.parse(writer.user).主持记录.待办事项).toEqual([meeting]);
+      expect(writer.user).toContain(ctx.history.at(-1)!.text);
+      expect(writer.user).not.toContain(closed);
+    }
+    expect(JSON.stringify(result.extractor)).not.toContain(meeting);
+  });
+
   it("trims history and lore under pressure and preserves mandatory material even above budget", async () => {
     const ctx = context("S01");
     const text = "请考据原作条目 #112919。";
@@ -333,7 +358,7 @@ describe("v25.1 author materials", () => {
     ctx.command = { ...ctx.command, command_type: "player_action", payload: { text } };
     const prompt = await buildStoryContext(createStoryIndex({ readText: track }), ctx);
     expect(prompt.writer.system.includes("第四段 临到城门")).toBe(true);
-    expect(prompt.writer.system).toContain("问姓名、从哪儿来，停下来听他回答");
+    expect(prompt.writer.system).toContain("问姓名、来处，停下来听他答");
     expect(track).not.toHaveBeenCalledWith(originalPath);
     expect(track).toHaveBeenCalledWith(charactersPath);
   });
@@ -509,7 +534,7 @@ describe("v25.1 author materials", () => {
       label: `${supplementRulesPath}（全局）`, role: "user", text: expect.stringContaining("**这回是谁在听。**"),
     });
     expect(segment!.text).not.toContain("## [global]");
-    for (const instruction of ["自己起身走动才听到窸窣", "顾福的家书", "旧水关", "当天午后春杏到他亲留的去处", "鸣玉园就在什刹海西胡同"]) {
+    for (const instruction of ["起身走动才听到窸窣", "顾福的家书", "旧水关", "春杏当日下午去他留的地方", "鸣玉园就在什刹海西胡同"]) {
       expect(segment!.text).toContain(instruction);
     }
     expect(JSON.parse(writer.user).编剧补充规则).toBe(segment!.text);

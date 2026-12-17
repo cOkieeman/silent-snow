@@ -119,6 +119,18 @@ export function createStoryIndex(loader: StorySourceLoader) {
     });
   }
 
+  async function quotedPassage(anchor: string): Promise<string[]> {
+    const chapter = await section(manualPath, anchor).catch(error => {
+      // Workbench overrides can predate the passage. Do not swallow a failed read.
+      if (error instanceof Error && error.message === "STORY_SECTION_NOT_FOUND") return null;
+      throw error;
+    });
+    const quoted = chapter?.text.split(/\r?\n/u)
+      .map(line => line.startsWith(">") ? line.replace(/^> ?/u, "").replace(/\*\*/gu, "") : "")
+      .join("\n").trim();
+    return quoted ? quoted.split(/\n\s*\n/u) : [];
+  }
+
   async function fixedIntro() {
     const raw = (await section(manualPath, "fixed-intro")).text;
     // Markdown specifies presentation. Keep the author's words, numbered paragraphs and blank lines.
@@ -129,12 +141,15 @@ export function createStoryIndex(loader: StorySourceLoader) {
 
   return {
     section, originalEntry, fixedIntro,
-    async banquetAfterword(): Promise<string[]> {
-      // Workbench overrides made before v25.1 can still be active at this ending.
-      const fallback = ["次年冬至，桂林守住了。又过两年，李定国在湘南反攻。顺治十六年夏，西南明军与海上舟师在江上会师。那年夏末，扬州光复。"];
-      const chapter = await section(manualPath, "banquet-pe-epilogue").catch(() => null);
-      const quoted = chapter?.text.split(/\r?\n/u).map(line => line.startsWith(">") ? line.replace(/^> ?/u, "") : "").join("\n").trim();
-      return quoted ? quoted.split(/\n\s*\n/u) : fallback;
+    heInvitation: () => quotedPassage("he-again"),
+    async banquetAfterword(partOnePrinted = false): Promise<string[]> {
+      const paragraphs = await quotedPassage("banquet-pe-epilogue");
+      if (!paragraphs.length) return ["次年冬至，桂林守住了。永历六年，李定国率军大举反攻。永历八年夏末，扬州光复。"];
+      if (!partOnePrinted) return paragraphs;
+      // §7.4 gives this one alternate paragraph outside the public quote.
+      // Never expose the adjacent instructions or overwrite unrelated editor prose.
+      return paragraphs.map(line => line === "当初在北京未能刊印的那部《狮驼国》，终于有一家书坊愿意替你刻了。为了这桩事，你们便在桂林住了下来。"
+        ? "桂林有家书坊，正等着你写完《狮驼国》的下半部。为了这桩事，你们便在桂林住了下来。" : line);
     },
     async fullBook(path: Book) { return (await books[path]()).text; },
     async fullBookWithRefs(path: Book) {
@@ -215,20 +230,25 @@ const gateOpeningLeadLegacy = [
   "从山东地界过来，你身上就有些发热。风钻进领口，后颈倒是凉的。你本打算进城先找家客店，好生睡一晚。",
 ];
 
-const gateOpeningTail = [
-  "门洞里支着一张桌子。当差的问过姓名、来处，伸手探了探那人的额头，挥手让他过去。轮到下一人，那只手才贴上额头，就把人叫到桌旁等着。前头的高个子踮脚看了看：「近来进城怎么查得这样严？」矮个子凑到他跟前，回话时声音压得很低，隔着风，你听不清。",
+const gateOpeningTail = (guest: string) => [
+  "门洞里支着一张桌子。当差的问过" + guest + "，挥手让他过去。轮到下一人，那只手才贴上额头，就把人叫到桌旁等着。前头的高个子踮脚看了看：「近来进城怎么查得这样严？」矮个子凑到他跟前，回话时声音压得很低，隔着风，你听不清。",
   "你要不要凑近一点偷听？",
 ];
 
-// The v24.5 opening is the verbatim player-facing quote in 00 §5.1.
+// Keep the already delivered opening recognizable after a save upgrade.
 export const gateOpening = [
   ...gateOpeningLeadV245,
-  ...gateOpeningTail,
+  ...gateOpeningTail("桌前那汉子的姓名、来处，伸手探了探他的额头"),
+].join("\n\n");
+
+const gateOpeningV245 = [
+  ...gateOpeningLeadV245,
+  ...gateOpeningTail("姓名、来处，伸手探了探那人的额头"),
 ].join("\n\n");
 
 const gateOpeningV24 = [
   ...gateOpeningLeadLegacy,
-  ...gateOpeningTail,
+  ...gateOpeningTail("姓名、来处，伸手探了探那人的额头"),
 ].join("\n\n");
 
 const gateOpeningV22 = [
@@ -238,7 +258,7 @@ const gateOpeningV22 = [
 ].join("\n\n");
 
 export function isGateOpening(text: string): boolean {
-  if (text === gateOpening || text === gateOpeningV24 || text === gateOpeningV22) return true;
+  if (text === gateOpening || text === gateOpeningV245 || text === gateOpeningV24 || text === gateOpeningV22) return true;
   // v19.0 and v20.0 saved the engine's rendition of the six opening beats.
   return text.startsWith("顺治六年二月初十，傍晚。你叫方知宥，今年二十五岁，头一回来北京。城南永定门外，你随着队伍往前挪了一步。\n\n") &&
     text.endsWith("你前头还有几个人，尚未轮到你。你想怎么做？");

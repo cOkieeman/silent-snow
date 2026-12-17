@@ -468,19 +468,37 @@ export async function saveSupplementRuleText(text: string): Promise<StoryOverrid
   return body.status;
 }
 
-export async function exportOfficialDocOnMobile(
-  fileName: '00_开团与主持手册.md' | '01_人物.md'
+export async function exportEditableStoryFile(
+  fileName: '00_开团与主持手册.md' | '01_人物.md' | typeof SUPPLEMENT_FILENAME | typeof WORLDBOOK_FILENAME
 ): Promise<{ saved: boolean; message?: string }> {
-  const encoded = encodeURIComponent(fileName);
-  const res = await fetch(`./xueluo-story/${encoded}`);
-  if (!res.ok) {
-    throw new Error(`未能读取内置文稿：${fileName}`);
+  if (fileName === WORLDBOOK_FILENAME) return exportWorldbookFile();
+
+  let content: string;
+  if (fileName === SUPPLEMENT_FILENAME) {
+    content = await readSupplementRuleText();
+  } else if (isAndroidNativeHostReady()) {
+    content = await readAndroidBookText(fileName);
+  } else {
+    // Preview serves the app shell for unknown static paths. Read the active
+    // manuscript through the same private writer endpoint as the editor.
+    const res = await fetch('/_local-engine/story-override/section', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action: 'export', fileName })
+    });
+    const body = (await res.json()) as { ok?: boolean; content?: string; message?: string };
+    if (!res.ok || !body.ok || typeof body.content !== 'string') {
+      throw new Error(body.message || `未能导出文稿：${fileName}`);
+    }
+    content = body.content;
   }
-  const content = await res.text();
+  if (/^\s*(?:<!doctype html|<html[\s>])/i.test(content)) {
+    throw new Error(`未能读取文稿：${fileName}，请检查客户端资源`);
+  }
   return exportTextFile({
     title: `导出 ${fileName}`,
     defaultName: fileName,
-    mimeType: 'text/markdown',
+    mimeType: 'text/markdown;charset=utf-8',
     content,
     filters: [{ name: 'Markdown 文稿', extensions: ['md', 'txt'] }]
   });
