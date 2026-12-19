@@ -29,7 +29,9 @@ jobs:
         run: node ./.github/scripts/validate-script.mjs
 
       - name: Upload read-only script manifest artifact
+        continue-on-error: true
         uses: actions/upload-artifact@v4
         with:
           name: script-manifest
           path: ${{ runner.temp }}/script-meta/script-manifest.json
+          retention-days: 7
