@@ -8,6 +8,23 @@ import type { HttpTransport, SecretStore } from "@xueluo/contracts/ports";
 import { summarizeZodIssues } from "../narrative/diagnostics.js";
 
 export type ModelSettings = Omit<PublicModelConfig, "has_api_key" | "has_extractor_api_key">;
+export type SystemPrompt = string | { stable: string; active?: string; recalled?: string };
+
+/** The canonical string is shared by the trace, budget and plain-text transports. */
+export function systemText(input: SystemPrompt): string {
+  return typeof input === "string" ? input : [input.stable, input.active, input.recalled].filter(Boolean).join("\n\n");
+}
+
+function cachedSystem(input: SystemPrompt) {
+  const { stable, active, recalled } = typeof input === "string" ? { stable: input } : input;
+  const blocks = [stable, active].filter(Boolean).map(text => ({
+    type: "text", text, cache_control: { type: "ephemeral" },
+  }));
+  return recalled ? [...blocks, { type: "text", text: recalled }] : blocks;
+}
+
+interface GenerationOptions { shortDeadline?: boolean; compactReview?: boolean }
+
 interface GenerationObserver {
   usage(usage: TurnPromptUsage | null): void;
   answer(text: string): void;
@@ -40,6 +57,7 @@ export class ModelError extends Error {
 }
 
 class OutputTruncated extends ModelError {}
+class EmptyCompletion extends ModelError {}
 
 function normalizeUrl(value: string) {
   let url: URL;
@@ -150,6 +168,9 @@ function output(settings: ModelSettings, json: unknown, observeAnswer: (answer: 
         throw stopError("finish_reason", first.finish_reason, "length", ["content_filter", "tool_calls", "function_call"]);
       }
       if (answer?.trim()) return answer;
+      if (first.finish_reason === "stop" && typeof answer === "string") {
+        throw new EmptyCompletion("GENERATION_FAILED", origin + " envelope contains no answer text");
+      }
     } else if (settings.provider === "gemini") {
       const first = geminiEnvelope.parse(json).candidates[0]!;
       const answer = first.content?.parts?.filter(part => !part.thought).map(part => part.text ?? "").join("") ?? "";
@@ -235,14 +256,16 @@ export function createModelService(http: HttpTransport, secrets: SecretStore, de
   const snapshots = new WeakMap<ModelSettingsInput, Map<string, string | null | ModelError>>();
 
   async function ask(
-    settings: ModelSettings, key: string | null, system: string, user: string, tokenLimit: number, signal?: AbortSignal,
+    settings: ModelSettings, key: string | null, input: SystemPrompt, user: string, tokenLimit: number, signal?: AbortSignal,
     format: "text" | "json" = "text",
     observer?: GenerationObserver,
     role?: "writer" | "extractor",
+    options?: GenerationOptions,
   ) {
     if (!key) throw new ModelError("MODEL_NOT_CONFIGURED", "provider credential missing");
     if (/[\r\n\0]/.test(key)) throw new ModelError("INVALID_INPUT", "provider credential format invalid");
     const { provider, base_url, model } = settings;
+    const system = systemText(input);
     const headers: Record<string, string> = { "Content-Type": "application/json" };
     let url: string;
     let body: object;
@@ -270,10 +293,16 @@ export function createModelService(http: HttpTransport, secrets: SecretStore, de
     const glm = provider === "openai_compatible" ? glmWithOptionalThinking.exec(model) : null;
     // GLM-5 can emit corrupt JSON keys with native JSON mode on long prompts.
     let requestJson = format === "json" && provider !== "anthropic" && !glm?.groups?.glm5 && !plainJsonOnly.has(capability);
-    let disableThinking = format === "json" && glm !== null && !defaultThinkingOnly.has(capability);
+    // Short auxiliary calls can opt out of reasoning on a supported endpoint.
+    // The writer retains its own reasoning and token budget.
+    const deepseek = provider === "openai_compatible" && new URL(base_url).hostname === "api.deepseek.com" &&
+      /^deepseek-(?:v4-(?:pro|flash)|flash)$/i.test(model);
+    let disableThinking = (format === "json" && glm !== null || deepseek && (role === undefined || options?.shortDeadline)) &&
+      !defaultThinkingOnly.has(capability);
     let cacheSystem = role !== "extractor" && provider === "anthropic" && system.length >= 2048 && !plainSystemOnly.has(capability);
     let tokenLimitField = maxCompletionTokensOnly.has(capability) ? "max_completion_tokens" : "max_tokens";
-    let outputTokens = tokenLimit;
+    const review = role === "extractor" && options?.compactReview;
+    let outputTokens = review ? 1280 : tokenLimit;
     let retries = 0;
     const timeoutMs = settings.timeout_seconds === undefined ? defaultTimeoutMs : settings.timeout_seconds * 1000;
     const controller = new AbortController();
@@ -299,7 +328,7 @@ export function createModelService(http: HttpTransport, secrets: SecretStore, de
             ...(requestJson ? { responseMimeType: "application/json" } : {}) } } : { [tokenLimitField]: outputTokens }),
           ...(requestJson && provider === "openai_compatible" ? { response_format: { type: "json_object" } } : {}),
           ...(disableThinking ? { thinking: { type: "disabled" } } : {}),
-          ...(cacheSystem ? { system: [{ type: "text", text: system, cache_control: { type: "ephemeral" } }] } : {}) };
+          ...(cacheSystem ? { system: cachedSystem(input) } : {}) };
         return Promise.race([
           http.request({ url, method: "POST", headers, body: JSON.stringify(payload), timeoutMs: budget, signal: controller.signal }), interrupted,
         ]);
@@ -370,7 +399,14 @@ export function createModelService(http: HttpTransport, secrets: SecretStore, de
             observer?.answer(answer);
           });
         } catch (error) {
-          if (!(error instanceof OutputTruncated) || !role || outputTokens !== tokenLimit) throw error;
+          // Some successful JSON-mode responses are blank. Retry once
+          // without the server formatter, under the original deadline and
+          // local schema checks. Never cache this as a capability rejection.
+          if (error instanceof EmptyCompletion && deepseek && requestJson && await backoff()) {
+            requestJson = false;
+            continue;
+          }
+          if (!(error instanceof OutputTruncated) || review || !role || outputTokens !== tokenLimit) throw error;
           // Providers can spend the initial budget on hidden reasoning. Never accept the partial answer.
           outputTokens = tokenLimit * 2;
         }
@@ -511,20 +547,21 @@ export function createModelService(http: HttpTransport, secrets: SecretStore, de
     },
     async generate(
       stored: ModelSettingsInput | null,
-      system: string,
+      system: SystemPrompt,
       user: string,
       signal?: AbortSignal,
       format: "text" | "json" = "text",
       role: "writer" | "extractor" = "writer",
       observer?: GenerationObserver,
+      options?: GenerationOptions,
     ) {
       if (!stored) throw new ModelError("MODEL_NOT_CONFIGURED", "provider settings missing");
       const settings = normalizedStored(stored);
       if (role === "extractor" && settings.extractor_model) {
         const effective = { ...settings, ...extractorEndpoint(settings), model: settings.extractor_model };
-        return ask(effective, await keyFor(settings, settings, role), system, user, 8192, signal, format, observer, role);
+        return ask(effective, await keyFor(settings, settings, role), system, user, 8192, signal, format, observer, role, options);
       }
-      return ask(settings, await keyFor(settings, settings, "writer"), system, user, 8192, signal, format, observer, role);
+      return ask(settings, await keyFor(settings, settings, "writer"), system, user, 8192, signal, format, observer, role, options);
     },
   };
 }

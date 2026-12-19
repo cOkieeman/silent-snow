@@ -1,6 +1,6 @@
 import { expect, it } from "vitest";
 import { hostVoiceLines } from "../../frontend/src/reader/hostVoice.js";
-import { createStoryIndex, manualPath } from "../../packages/engine/src/retrieval/index.js";
+import { createStoryIndex, ruleSources } from "../../packages/engine/src/retrieval/index.js";
 import { storySource } from "../support/game.js";
 
 function row(block_id: string, text: string, candidate_id = "current") {
@@ -8,7 +8,8 @@ function row(block_id: string, text: string, candidate_id = "current") {
 }
 
 it("uses the host face for the two calls and bonuses, leaving memories and dialogue alone", async () => {
-  const chapter = (await createStoryIndex(storySource).section(manualPath, "banquet-ice")).text;
+  const { path, anchor } = ruleSources.banquetIce;
+  const chapter = (await createStoryIndex(storySource).section(path, anchor)).text;
   const lines = chapter.split(/\r?\n/u).filter(line => line.startsWith("> ")).map(line => line.slice(2).replace(/\*\*/gu, ""));
   const blocks = lines.map((line, i) => ({
     ...row(String(i), line),

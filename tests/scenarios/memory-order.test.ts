@@ -171,14 +171,18 @@ it.each([
   expect(ooc.prompt.知宥已知事实.slice(-2)).toEqual([...b.facts, ...a.facts]);
   expect(JSON.stringify(ooc.prompt)).not.toMatch(/主持记录|幕后人物记忆|递信人/u);
   expect(await run.saved()).toEqual(before);
-  // 112,000 characters evict the exchange from the prompt. 224,000 also evict it from raw history.
+  // Simulate a pathological turn larger than all available space. The next
+  // short exchange must stay intact, without a fragment of the oversized one.
   const rain = narration("细雨打着窗纸。".repeat(2000))[0]!;
   const rainTurn = await run.turn("我坐下听雨。", Array.from({ length: count }, () => rain), {});
   expect(JSON.stringify(rainTurn.prompt)).not.toContain("榆钱胡同");
+  const next = await run.turn("我还是听雨。", narration("细雨打着窗纸，渐渐小了。"), {});
+  expect(next.prompt.近期经过).toEqual([]);
   await run.reopen();
   const prompt = await run.recall();
   const history = JSON.stringify(prompt.近期经过);
-  expect(history).toContain("细雨打着窗纸");
+  expect(history).toContain("细雨打着窗纸，渐渐小了。");
+  expect(history).not.toContain("我坐下听雨。");
   expect(history).not.toMatch(/纸燕|石桥|茶室/u);
   expect(JSON.stringify(prompt)).not.toContain("榆钱胡同");
   expectOrder(prompt, b, a);

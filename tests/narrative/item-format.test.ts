@@ -58,3 +58,33 @@ it("resolves the original inventory reference once and still rejects transfers w
   const pending = hostProposal(wait, draft.blocks, draft.ruling!, 1);
   expect(() => approveNarrative(wait, pending)).toThrow("Waiting does not authorize another action");
 });
+
+it("spends only the identified original on a use branch and leaves the unused fork intact", () => {
+  const fixture = internalFixtures.S01;
+  const used = "宣纸一张（薄，铺子新买）";
+  const kept = "宣纸一张（厚，铺子新买）";
+  const inventory = [used, kept, "竹笔"];
+  const ctx: StoryContext = {
+    story_version: STORY_VERSION, campaign_id: "items", branch_id: "use", turn_id: "t",
+    generation_attempt_id: "a", state_version: 0, session_revision: 0, history: [],
+    command: { ...fixture.commands[0]!, branch_id: "use", command_type: "player_action", payload: { text: "我用薄纸写信。" } },
+    state: { ...fixture.initial_state, intro_pending: false, inventory },
+  };
+  const [key] = inventoryReferences(inventory)!.keys();
+  for (const item of [key + "（写信用尽）", used + " (写信用尽)", used + "（写信）"]) {
+    const draft = parseWriterDraft(JSON.stringify({
+      blocks: [{ kind: "narration", text: "薄纸写满一页，折成了一封信。" }],
+      ruling: { items_given: [{ item }], items_received: ["写好的信"] },
+    }));
+    const { events } = approveNarrative(ctx, hostProposal(ctx, draft.blocks, draft.ruling!));
+    expect(events.filter(event => event.type === "host_recorded")).toEqual([
+      { type: "host_recorded", change: { items_given: [used], items_received: ["写好的信"] } },
+    ]);
+    expect(reduceEvents(ctx.state, events).inventory).toEqual([kept, "竹笔", "写好的信"]);
+  }
+  const fork: StoryContext = { ...ctx, branch_id: "Breach",
+    command: { ...ctx.command, branch_id: "Breach", command_type: "player_action", payload: { text: "将纸收好。" } } };
+  const unused = hostProposal(fork, [{ kind: "narration", text: "你把纸笔都收回行囊。" }], { items_given: [] });
+  expect(reduceEvents(fork.state, approveNarrative(fork, unused).events).inventory).toEqual([used, kept, "竹笔"]);
+  expect(ctx.state.inventory).toEqual([used, kept, "竹笔"]);
+});

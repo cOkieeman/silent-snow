@@ -25,14 +25,15 @@
     "server/builtinModelLoader.mjs",
     "server/diagnosticsCollector.mjs",
     "server/storyOverrideLoader.mjs",
+    "shared/storyBooks.mjs",
     "package.json",
     "!node_modules/**"
   ],
   "extraResources": [
     {
-      "from": "../哀鸿·雪落无声_v26.5",
-      "to": "story-v26-5",
-      "filter": ["**/*", "!CG/**", "!王府图/**", "!*.png", "!*.jpg", "!*.jpeg", "!*.webp", "!*.html"]
+      "from": "../哀鸿·雪落无声_v27.0",
+      "to": "story-v27-0",
+      "filter": ["**/*", "!CG/**", "!王府图/**", "!*.png", "!*.jpg", "!*.jpeg", "!*.webp", "!*.html", "!*.py", "!**/*.py"]
     }
   ],
   "win": {

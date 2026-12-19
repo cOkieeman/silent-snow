@@ -30,9 +30,44 @@ export const SupplementStageSchema = z.enum([
   "W10_DEPARTURE_FERRY_FATE", "W11_RECONCILIATION",
 ]);
 const notes = z.array(label).max(32);
+// Identifiers here belong to errands and appointments, never to engine rows.
+const matterId = z.string().regex(/^[\p{Script=Han}a-zA-Z0-9_:-]{1,24}$/u);
+export const StoryFlagSchema = z.enum(["gate_settled", "first_dream_done", "theatre_done", "dance_done", "joint_deaths"]);
+export const DispatchSchema = z.strictObject({
+  id: matterId,
+  kind: z.enum(["gate", "theatre"]),
+  stage: z.enum(["name_only", "reported", "thinking", "entrusted", "intermediary", "delivered", "missed", "cancelled"]),
+  place: z.string().min(1).max(64).optional(),
+  summary: z.string().min(1).max(240).optional(),
+});
+export const StoredDispatchSchema = DispatchSchema.extend({
+  since_clock: StoryMomentSchema,
+  address_clock: StoryMomentSchema.optional(),
+  updated_clock: StoryMomentSchema,
+});
+export const AppointmentSchema = z.strictObject({
+  id: matterId,
+  stage: z.enum(["proposed", "agreed", "cancelled", "met"]),
+  proposer: z.string().min(1).max(32).optional(),
+  place: z.string().min(1).max(64).optional(),
+  at: StoryMomentSchema.optional(),
+  note: z.string().min(1).max(240),
+});
+export const StoredAppointmentSchema = AppointmentSchema.extend({ updated_clock: StoryMomentSchema });
+export const EpisodeRecapSchema = z.strictObject({
+  from_turn: z.number().int().positive(),
+  to_turn: z.number().int().positive(),
+  lunar_date: z.string().min(1).max(32),
+  shared: z.string().min(1).max(260),
+  zhiyou_only: z.string().min(1).max(160).optional(),
+  anchors: z.array(z.string().min(1).max(60)).max(2).optional(),
+}).refine(row => row.from_turn <= row.to_turn, "Reversed recap interval");
+export type EpisodeRecap = z.infer<typeof EpisodeRecapSchema>;
 // Private append-only story changes. The model cannot patch arbitrary state,
 // write control events or supply die results, identifiers, clocks or revisions.
 const storyProgress = {
+  // Last completed overnight log on this branch. Omitted on older saves.
+  closed_day: z.number().int().min(9).max(15).optional(),
   // The host's planned date is distinct from a milestone that actually occurred.
   onset_day: z.number().int().min(18).max(25).optional(),
   gate_wine: z.enum(["asked_aside", "stood_aside", "arrived"]).optional(),
@@ -47,6 +82,11 @@ export const HostChangeSchema = z.strictObject({
   inspection_result: CalendarStateSchema.shape.inspection_result,
   facts: notes.optional(), notes: notes.optional(), items_received: notes.optional(), items_given: notes.optional(),
   memories: z.array(z.strictObject({ npc: z.string().regex(/^[\p{Script=Han}a-zA-Z0-9_-]+$/u).max(128), fact: label, shared: z.boolean().optional() })).max(32).optional(),
+  story_flags: z.array(StoryFlagSchema).max(8).optional(),
+  dispatches: z.array(DispatchSchema).max(8).optional(),
+  appointments: z.array(AppointmentSchema).max(8).optional(),
+  episode_recap: EpisodeRecapSchema.optional(),
+  reflection_notes: z.array(z.string().min(10).max(240)).max(4).optional(),
   ...storyProgress,
   request_fate: z.literal(true).optional(),
   ending: z.strictObject({
@@ -71,6 +111,10 @@ export const WorldStateSchema = z.strictObject({
   active_stage: z.string().regex(/^char_pianpian_exp_(?:0[1-9]|1[0-5])$/u).optional(),
   host: z.strictObject({
     notes: stringList, maps, supplement_stage: SupplementStageSchema.optional(),
+    story_flags: z.array(StoryFlagSchema).max(16).optional(),
+    dispatches: z.array(StoredDispatchSchema).max(32).optional(),
+    appointments: z.array(StoredAppointmentSchema).max(32).optional(),
+    episode_recaps: z.array(EpisodeRecapSchema).max(32).optional(),
     ...storyProgress,
     fate_requested: z.boolean().optional(), fate_survived: z.boolean().optional(),
   }).optional(),
@@ -81,7 +125,9 @@ export const WorldEventSchema = z.discriminatedUnion("type", [
   ...banquetSceneEvents,
   BanquetWineEventSchema,
   ...endingEvents,
-  z.strictObject({ type: z.literal("host_recorded"), change: HostChangeSchema }),
+  z.strictObject({ type: z.literal("host_recorded"), change: HostChangeSchema,
+    // Engine-only receipt. Earlier archives recorded inventory without updating the calendar.
+    sachet_received: z.literal(true).optional() }),
   z.strictObject({ type: z.literal("intro_entered") }),
   z.strictObject({ type: z.literal("specialty_selected"), specialty: SpecialtySchema }),
   z.strictObject({ type: z.literal("left_gate_queue") }),
@@ -165,10 +211,16 @@ export const StoryContextSchema = z.strictObject({
   stable_item_refs: z.boolean().optional(),
   // Request-local metadata from adopted candidates, never a model or archive field.
   history_moments: z.array(z.strictObject({
-    candidate_id: identifier, clock: StoryMomentSchema, visibility: VisibilitySchema,
+    candidate_id: identifier, turn_index: branchVersion.optional(), clock: StoryMomentSchema, visibility: VisibilitySchema,
+    location_label: SceneMetaSchema.shape.location_label.optional(),
+    // Contact in this adopted turn before the final view (e.g. showing a
+    // drawing before parting). It never grants knowledge on its own.
+    earlier_visibility: z.array(VisibilitySchema.exclude(["offstage"])).max(3).optional(),
+    question: NpcQuestionResponsePointSchema.shape.question.optional(),
     // Ordered evidence from the adopted event. No decisions or future state.
     progress: z.array(z.strictObject({ witnessed: notes })).optional(),
-    records: z.array(HostChangeSchema.pick({ facts: true, memories: true, notes: true })).optional(),
+    records: z.array(HostChangeSchema.pick({ facts: true, memories: true, notes: true,
+      items_given: true, items_received: true, appointments: true, milestones: true, relationship: true })).optional(),
   })).optional(),
   // Eligible evidence before the raw window, never sent directly to the host.
   // One occurrence per shared fact, capped by the existing knowledge pool.

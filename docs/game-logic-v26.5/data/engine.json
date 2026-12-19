@@ -1,0 +1,675 @@
+[
+  {
+    "id": "turn",
+    "title": "回合与恢复",
+    "intro": "一次操作先核对存档，再进入即时处理或主持队列。玩家看到的正文、正在处理的任务、停下来等谁答复，各有独立记录。",
+    "groups": [
+      {
+        "title": "先确认这次操作能否执行",
+        "nodes": [
+          {
+            "id": "turn-in",
+            "title": "校验指令和文字",
+            "role": "程序",
+            "text": "引擎接受 18 类操作。先核对格式和所属游戏，行动与改稿等文字各限 4,096 个 UTF-16 代码单元。新请求通过编号和版本核对后，行动、场外提问、快进条件及改稿还要经过内容检查。",
+            "refs": [
+              "packages/contracts/src/public.ts:95-126",
+              "packages/contracts/src/public.ts:6-10",
+              "packages/engine/src/runtime/commands.ts:47-76",
+              "packages/engine/src/domain/content-guard.ts:39-49"
+            ]
+          },
+          {
+            "id": "turn-id",
+            "title": "识别重复提交",
+            "role": "程序",
+            "text": "同一局按操作编号核对请求指纹。内容相同就取回原受理结果，只有对应任务仍在原队列时才补调度。内容不同则报冲突。数据库已提交却没收到确认时，也先查回执。",
+            "refs": [
+              "packages/engine/src/runtime/commands.ts:39-63",
+              "packages/engine/src/runtime/commands.ts:83-101"
+            ]
+          },
+          {
+            "id": "turn-versions",
+            "title": "核对路线和两个版本",
+            "role": "程序",
+            "text": "操作必须属于当前路线。路线的状态版本记录世界变化，整局的会话版本还能识别排队、改稿、切线等操作。版本不符要重新同步。若停止请求指向当前历史中已落定的回合，直接返回现状。",
+            "refs": [
+              "packages/engine/src/runtime/commands.ts:63-82",
+              "packages/engine/src/runtime/transitions.ts:80-92"
+            ]
+          },
+          {
+            "id": "turn-allowed",
+            "title": "谁来接下一句",
+            "role": "程序",
+            "text": "程序根据待处理回合和回应点列出可用命令。人物在等答复时，玩家要亲自行动。尚在确认判定时先处理骰子。已完结的故事仍可场外提问或查看历史，不能继续推演。",
+            "refs": [
+              "packages/engine/src/runtime/projection.ts:74-127",
+              "packages/contracts/src/public.ts:12-16"
+            ]
+          }
+        ]
+      },
+      {
+        "title": "四种进入故事的方式",
+        "nodes": [
+          {
+            "id": "turn-intro",
+            "title": "进入永定门",
+            "role": "玩家",
+            "text": "新局先保存固定导语。确认和跳过都会写入同一段城门正文，解除导语状态。若直接输入第一步行动，程序先自动补上城门入场，再将行动交给主持。",
+            "refs": [
+              "packages/engine/src/runtime/index.ts:121-136",
+              "packages/engine/src/runtime/commands.ts:111-118",
+              "packages/engine/src/runtime/commands.ts:178-194"
+            ]
+          },
+          {
+            "id": "turn-action",
+            "title": "亲自行动或让主持继续",
+            "role": "玩家",
+            "text": "自由输入代表方知宥这一步的授权。通常只有主持留下允许继续的回应点，才可不填行动直接续写。旧档无主持记录且处于宣告结局或后日谈阶段时，也兼容直接续写。",
+            "refs": [
+              "packages/engine/src/runtime/projection.ts:83-97",
+              "packages/engine/src/runtime/commands.ts:178-194"
+            ]
+          },
+          {
+            "id": "turn-aside",
+            "title": "场外问答保留原问题",
+            "role": "协作",
+            "text": "场外问题也会形成可读记录。主持只能交场外回答，不能带出判定、演出或世界变化。系统沿用原回应点，人物刚才的提问仍等玩家答复，故事时钟停在原处。",
+            "refs": [
+              "packages/engine/src/domain/narrative.ts:310-326",
+              "packages/engine/src/runtime/projection.ts:55-65",
+              "packages/engine/src/domain/narrative.ts:425-429"
+            ]
+          },
+          {
+            "id": "turn-skip",
+            "title": "只在授权范围内等候",
+            "role": "协作",
+            "text": "快进要求没有待处理回合，且处于自由行动或可继续状态。上限取请求分钟、七天、年末剩余时间中的最小值。中途遇事可提前停，不能借等候代玩家移步、交物或作答。",
+            "refs": [
+              "packages/engine/src/runtime/commands.ts:171-177",
+              "packages/engine/src/domain/fast-forward.ts:4-27",
+              "packages/engine/src/domain/narrative.ts:291-296",
+              "packages/engine/src/domain/narrative.ts:374-386",
+              "packages/engine/src/domain/fast-forward-boundary.ts:35-44"
+            ]
+          }
+        ]
+      },
+      {
+        "title": "交给主持，再核对提交权",
+        "nodes": [
+          {
+            "id": "turn-queue",
+            "title": "受理并排队",
+            "role": "程序",
+            "text": "新回合记下开始时的状态、已采纳历史和回应点。排队时增加会话版本，绑定待处理轮与当时的双版本，写入任务和通知。事务成功后才启动生成，受理回执并不表示正文已经写完。",
+            "refs": [
+              "packages/engine/src/runtime/transitions.ts:21-27",
+              "packages/engine/src/runtime/transitions.ts:80-92",
+              "packages/engine/src/runtime/commands.ts:77-99"
+            ]
+          },
+          {
+            "id": "turn-claim",
+            "title": "领取本次执行令牌",
+            "role": "程序",
+            "text": "开工前复查当前路线、待处理轮、任务状态和双版本。领取成功后分配独立的尝试编号与令牌，按该轮开始前的采纳链整理证据。锁过骰时一并带上既定结果。",
+            "refs": [
+              "packages/engine/src/runtime/jobs.ts:192-224",
+              "packages/engine/src/runtime/jobs.ts:225-276"
+            ]
+          },
+          {
+            "id": "turn-check",
+            "title": "检验主持交来的提案",
+            "role": "协作",
+            "text": "主持交正文、回应点和裁定。程序检查结构、身份、知情范围、时间及越权行为。提议判定就先停下等待玩家。无判定则试算事件和可见正文，失败稿不能成为本局事实。",
+            "refs": [
+              "packages/engine/src/runtime/jobs.ts:318-344",
+              "packages/engine/src/domain/narrative.ts:299-333",
+              "packages/engine/src/domain/narrative.ts:334-419"
+            ]
+          },
+          {
+            "id": "turn-events",
+            "title": "逐项更新世界记录",
+            "role": "程序",
+            "text": "同一回合先碰面后分别，可分两步记录。时间、位置、现场可见性、里程碑、物品、人物所知和结局，按获准的变更依次更新。程序另记回应点、教学使用与命运结果。",
+            "refs": [
+              "packages/engine/src/domain/narrative.ts:184-204",
+              "packages/engine/src/domain/host.ts:19-73",
+              "packages/engine/src/domain/reducer.ts:28-35",
+              "packages/engine/src/domain/narrative.ts:387-415"
+            ]
+          },
+          {
+            "id": "turn-commit",
+            "title": "整轮一起落库",
+            "role": "程序",
+            "text": "提交前再次验证任务令牌、双版本、当前路线和尝试状态。首份有效结果连同正文、事件、世界状态、回应点、任务结果与通知一起提交。已采纳回合的重写只增候选，不替换当前路线。",
+            "refs": [
+              "packages/engine/src/runtime/jobs.ts:284-297",
+              "packages/engine/src/runtime/jobs.ts:419-460",
+              "packages/engine/src/runtime/jobs.ts:472-479",
+              "packages/engine/src/runtime/jobs.ts:512-520"
+            ]
+          },
+          {
+            "id": "turn-view",
+            "title": "取公开快照",
+            "role": "程序",
+            "text": "优先展示待处理轮，已选本事后才显示普通判定预览。快照还列出公开时地、可用命令、舞台、已解锁地图和曝光记录。有待处理轮时暂停下发新演出，内部记录留在引擎。",
+            "refs": [
+              "packages/engine/src/runtime/projection.ts:143-179"
+            ]
+          }
+        ]
+      },
+      {
+        "title": "通知、停止与故障恢复",
+        "nodes": [
+          {
+            "id": "turn-notify",
+            "title": "断流后从游标补读",
+            "role": "程序",
+            "text": "状态、提交、切线及 CG 曝光通知按游标持久保存。订阅期间会定时查新，也能从旧游标补读。写作、提取、修复等临时进度只作提示，断流后可查快照和单轮详情。",
+            "refs": [
+              "packages/engine/src/runtime/jobs.ts:101-157",
+              "packages/engine/src/storage/transaction.ts:177-189",
+              "packages/engine/src/storage/transaction.ts:203-206",
+              "packages/contracts/src/public.ts:198-204"
+            ]
+          },
+          {
+            "id": "turn-stop",
+            "title": "停止与提交谁先完成",
+            "role": "程序",
+            "text": "停止先落库就撤销任务令牌并取消请求，迟到的结果失去写入权。首次生成会停在待恢复轮，重写则回到已有采纳稿。若提交抢先完成，随后停止也不会撤销正文。",
+            "refs": [
+              "packages/engine/src/runtime/commands.ts:64-68",
+              "packages/engine/src/runtime/commands.ts:196-200",
+              "packages/engine/src/runtime/commands.ts:291-299",
+              "packages/engine/src/runtime/transitions.ts:94-107",
+              "packages/engine/src/runtime/jobs.ts:284-297"
+            ]
+          },
+          {
+            "id": "turn-fail",
+            "title": "失败时保存可恢复状态",
+            "role": "程序",
+            "text": "模型连接、无效提案及生成故障会返回不同错误。首次写作失败时保留待处理轮和已锁结果，已有正文的重写失败时保留旧稿。提交确认丢失后，已失效的令牌不能再把成功改成失败。",
+            "refs": [
+              "packages/engine/src/runtime/jobs.ts:462-469",
+              "packages/engine/src/runtime/jobs.ts:481-509",
+              "packages/engine/src/runtime/projection.ts:16-34"
+            ]
+          },
+          {
+            "id": "turn-retry",
+            "title": "重试原轮或换行动",
+            "role": "玩家",
+            "text": "本路线最新的行动、问答、续写或快进可重新生成。未完成的回合需先失败或停止，已锁普通骰及命运骰沿用原结果。无判定的失败轮可以换行动，失败的场外提问也可换题。",
+            "refs": [
+              "packages/engine/src/runtime/commands.ts:178-188",
+              "packages/engine/src/runtime/commands.ts:201-208",
+              "packages/engine/src/runtime/projection.ts:74-85"
+            ]
+          },
+          {
+            "id": "turn-restart",
+            "title": "重启时找回未完任务",
+            "role": "程序",
+            "text": "启动或导入后检查当前路线的待处理轮。仍有本地执行者持有相同令牌时跳过。无人持有的运行中任务先撤销旧令牌，转入待恢复，再和原排队任务一起调度。已失败或已停止的回合等玩家操作。",
+            "refs": [
+              "packages/engine/src/runtime/index.ts:113-119",
+              "packages/engine/src/runtime/index.ts:253-260",
+              "packages/engine/src/runtime/jobs.ts:168-190"
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "id": "dice",
+    "title": "判定与锁骰",
+    "intro": "先看这一步有没有悬念，再讲清成败后果。程序保管骰值，主持兑现结果。永定门教学、双人冰面和命运骰各有独立规则。",
+    "groups": [
+      {
+        "title": "什么时候真正掷骰",
+        "nodes": [
+          {
+            "id": "dice-trigger",
+            "title": "判断有没有必要掷",
+            "role": "主持",
+            "text": "日常且结果确定的事直接做到，办不到则讲清原因。只有结果未定且成败改变后续时才提出判定。准备充分可以消除障碍，条件不变沿用原判，换办法或补足条件才另判。",
+            "refs": [
+              "哀鸿·雪落无声_v26.5/00_开团与主持手册.md:390-406",
+              "哀鸿·雪落无声_v26.5/00_开团与主持手册.md:442-454"
+            ]
+          },
+          {
+            "id": "dice-difficulty",
+            "title": "难度与可行性",
+            "role": "协作",
+            "text": "手册给出的参考难度从 5 到 20，超过 20 应说明办不到或让玩家改善条件。当前提示和数据契约接受 2 至 22 的整数。因此是否应掷、能否降低难度仍依赖主持判断。",
+            "refs": [
+              "哀鸿·雪落无声_v26.5/00_开团与主持手册.md:423-448",
+              "packages/engine/src/narrative/prompt-instructions.ts:29-30",
+              "packages/contracts/src/internal.ts:104-108"
+            ]
+          },
+          {
+            "id": "dice-preview",
+            "title": "先停在结果之前",
+            "role": "程序",
+            "text": "普通提骰只接受玩家行动，不能夹带其他裁定、世界事件或已有骰的第二次判定。程序暂存预览正文和判定编号，预览没有结果状态，也不会产生演出或入选历史。",
+            "refs": [
+              "packages/engine/src/domain/narrative.ts:216-232",
+              "packages/engine/src/runtime/jobs.ts:381-397"
+            ]
+          },
+          {
+            "id": "dice-setup",
+            "title": "第一次需要时选本事",
+            "role": "玩家",
+            "text": "第一次实际要判定才选四年经历，写作、社交、体术、奸诈四选一。程序单独记下选择，再重算当前判定。匹配这一步所用本事才加 2，其余裸掷，取消本次行动仍保留已选本事。",
+            "refs": [
+              "哀鸿·雪落无声_v26.5/00_开团与主持手册.md:338-353",
+              "packages/engine/src/runtime/commands.ts:119-135",
+              "packages/engine/src/domain/rules.ts:7-19",
+              "packages/engine/src/runtime/commands.ts:278-289"
+            ]
+          }
+        ]
+      },
+      {
+        "title": "玩家确认与普通判定",
+        "nodes": [
+          {
+            "id": "dice-choice",
+            "title": "看完风险再选择",
+            "role": "玩家",
+            "text": "确认前可看到行动范围、难度、本事加值、成功收益和失败后果。骰源、原点、总数和成败都为空。玩家可让主持代掷、自掷报点或取消，普通提案阶段还可直接换行动。",
+            "refs": [
+              "packages/contracts/src/public.ts:43-58",
+              "packages/engine/src/runtime/projection.ts:100-109",
+              "packages/engine/src/runtime/commands.ts:178-188"
+            ]
+          },
+          {
+            "id": "dice-cancel",
+            "title": "撤回未掷的行动",
+            "role": "玩家",
+            "text": "普通判定只要仍在确认阶段且没有点数，包括已选自掷但尚未报点，都能取消。系统终止该轮、清除待处理标记，回到原回应点，预览中的行动不会生效。",
+            "refs": [
+              "packages/engine/src/runtime/commands.ts:136-162",
+              "packages/engine/src/runtime/commands.ts:278-289"
+            ]
+          },
+          {
+            "id": "dice-self",
+            "title": "玩家自己报点",
+            "role": "玩家",
+            "text": "可先选择自掷再报一个 1 至 20 的整数，也可直接提交点数。进入等待自掷后不能改让主持代掷。程序记录自报来源，按实际点数加适用本事结算，教学自掷同样可能失败。",
+            "refs": [
+              "packages/contracts/src/public.ts:113-116",
+              "packages/engine/src/runtime/commands.ts:153-168",
+              "packages/engine/src/domain/rules.ts:21-30"
+            ]
+          },
+          {
+            "id": "dice-gm",
+            "title": "程序代掷普通骰",
+            "role": "程序",
+            "text": "代掷由本地程序产生 1 至 20 的点数。原点加适用加值达到难度就成功，否则失败。普通骰的自然 1 和 20 没有独立特效，主持不能在成功后补加新代价。",
+            "refs": [
+              "packages/engine/src/domain/rules.ts:21-39",
+              "哀鸿·雪落无声_v26.5/00_开团与主持手册.md:361-365",
+              "哀鸿·雪落无声_v26.5/00_开团与主持手册.md:382-386"
+            ]
+          },
+          {
+            "id": "dice-lock",
+            "title": "先保存骰值再生成",
+            "role": "程序",
+            "text": "核对判定和回合编号后，在同一短事务内写入骰源、原点、总数、成败及后续任务。提交后才生成结果正文。再次确认已掷判定会被拒绝，断线、停止及重试都沿用该次结果。",
+            "refs": [
+              "packages/engine/src/runtime/commands.ts:136-169",
+              "packages/engine/src/runtime/commands.ts:96-99",
+              "packages/engine/src/runtime/commands.ts:201-208",
+              "packages/engine/src/runtime/jobs.ts:265-274"
+            ]
+          },
+          {
+            "id": "dice-result",
+            "title": "兑现预告的结果",
+            "role": "协作",
+            "text": "主持沿用锁定的成败及后果写下变化，程序在玩家行动后插入算式和判定快照。整轮成功入库才标记结算完成。若叙事失败，保留骰值，重新生成结果正文。",
+            "refs": [
+              "packages/engine/src/narrative/prompt-instructions.ts:29-30",
+              "packages/engine/src/domain/narrative.ts:423-435",
+              "packages/engine/src/runtime/jobs.ts:441-459",
+              "packages/engine/src/runtime/jobs.ts:481-507"
+            ]
+          }
+        ]
+      },
+      {
+        "title": "两个容易误读的特例",
+        "nodes": [
+          {
+            "id": "dice-teach",
+            "title": "永定门偷听教学",
+            "role": "协作",
+            "text": "仍在永定门队伍、首次按教学偷听才可用这个例外。难度固定 10，仅奸诈加 2。教学代掷取 14 至 18，公开说明预设成功。玩家自掷照实算，结算后记下教学已用。",
+            "refs": [
+              "哀鸿·雪落无声_v26.5/00_开团与主持手册.md:790-793",
+              "packages/engine/src/domain/narrative.ts:223-227",
+              "packages/engine/src/domain/rules.ts:5-30",
+              "packages/engine/src/domain/narrative.ts:387-388"
+            ]
+          },
+          {
+            "id": "dice-ice",
+            "title": "双人过湖第三险免掷",
+            "role": "协作",
+            "text": "相扶离席走正路与走冰面分别处理。冰面三险均免骰，前两险留给玩家，第三险救人必成。程序核对相认当面、单次演出及加值顺序，合计 20 或 23，停在冰上交还行动权，不改变本事。",
+            "refs": [
+              "哀鸿·雪落无声_v26.5/00_开团与主持手册.md:396-402",
+              "packages/engine/src/domain/narrative.ts:234-263",
+              "packages/engine/src/narrative/writer.ts:137-143"
+            ]
+          }
+        ]
+      },
+      {
+        "title": "命运骰只判翩翩的病死风险",
+        "nodes": [
+          {
+            "id": "dice-fate",
+            "title": "初次安顿先留一回合",
+            "role": "主持",
+            "text": "逃离后仍有病死风险且尚未照料，先给玩家一回合。亲自照护过或受托人确实照护过就结清风险，口头承诺不足。玩家回应后仍有风险且从未照护，主持才提交命运骰请求。",
+            "refs": [
+              "哀鸿·雪落无声_v26.5/00_开团与主持手册.md:456-476",
+              "packages/engine/src/narrative/prompt-instructions.ts:29-31"
+            ]
+          },
+          {
+            "id": "dice-fate-choice",
+            "title": "单独等玩家掷命运骰",
+            "role": "协作",
+            "text": "有主持记录时，程序依主持明确请求进入命运判定，检查重复请求和结局冲突。公开只提示“这一下，看运气。”玩家可代掷或自报，没有普通取消入口，仍可回溯或切换路线。",
+            "refs": [
+              "packages/engine/src/domain/ending.ts:21-27",
+              "packages/engine/src/domain/narrative.ts:281-286",
+              "packages/engine/src/runtime/fate.ts:8-48"
+            ]
+          },
+          {
+            "id": "dice-fate-lock",
+            "title": "整局共用一个结果",
+            "role": "程序",
+            "text": "命运骰无加值，1 至 10 病亡，11 至 20 生还。程序先查整局旧骰，跨路线再次到达同一判定也沿用。主持只收到生还与否，结算时记下结果并清除请求，不能重复掷。",
+            "refs": [
+              "packages/engine/src/runtime/fate.ts:50-77",
+              "packages/engine/src/storage/transaction.ts:191-195",
+              "packages/engine/src/domain/rules.ts:51-54",
+              "packages/engine/src/runtime/jobs.ts:271-274",
+              "packages/engine/src/domain/reducer.ts:30-35"
+            ]
+          },
+          {
+            "id": "dice-fate-legacy",
+            "title": "恢复旧档中的命运选择",
+            "role": "兼容",
+            "text": "缺少主持记录的旧检查点，才由旧状态核对已患病、离府并真正离京、风险和照护等条件。旧照护窗口已用或没有该字段时，可恢复应有的命运选择。",
+            "refs": [
+              "packages/engine/src/domain/ending.ts:12-27",
+              "packages/engine/src/domain/rules.ts:43-50"
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "id": "save",
+    "title": "存档、改稿与回溯",
+    "intro": "一局能有多条路线，一轮能有多份候选。当前路线的已采纳版本决定故事，命运骰和 CG 曝光则跟随整局。",
+    "groups": [
+      {
+        "title": "本机如何记住这一局",
+        "nodes": [
+          {
+            "id": "save-migrate",
+            "title": "打开本地数据库",
+            "role": "程序",
+            "text": "引擎启动时检查 SQLite 外键与迁移记录，按顺序升级到第 13 版，核对登记过的剧本内容指纹。数据库版本过新、迁移断档或内容版本不符时停止初始化。",
+            "refs": [
+              "packages/engine/src/storage/index.ts:41-73",
+              "packages/engine/src/storage/index.ts:141-163",
+              "packages/engine/src/runtime/index.ts:78-83"
+            ]
+          },
+          {
+            "id": "save-new",
+            "title": "新建与命名",
+            "role": "玩家",
+            "text": "新局分配独立游戏编号和首条路线，从二月初十傍晚的永定门外开始，初始未选本事。局列表按最近活动排序，改名更新标题与活动时间，不改变故事事实。",
+            "refs": [
+              "packages/engine/src/runtime/transitions.ts:9-19",
+              "packages/engine/src/domain/reducer.ts:10-18",
+              "packages/engine/src/runtime/index.ts:121-155",
+              "packages/engine/src/storage/transaction.ts:44-48"
+            ]
+          },
+          {
+            "id": "save-history",
+            "title": "读历史与看单轮",
+            "role": "程序",
+            "text": "历史按指定路线的已采纳候选依次还原，默认每页 40 段，最多 200 段。旧游标找不到时提示同步。单轮详情另列有效结果稿、当前采用标记、任务进度、回应点及错误。",
+            "refs": [
+              "packages/engine/src/runtime/index.ts:184-207",
+              "packages/engine/src/runtime/index.ts:277-281",
+              "packages/engine/src/runtime/projection.ts:181-199"
+            ]
+          },
+          {
+            "id": "save-delete",
+            "title": "删除整局的范围",
+            "role": "程序",
+            "text": "删除按游戏编号在事务中清除本局路线、回合、候选、判定、通知与曝光等记录。提交后再中止相关运行中请求。其他局、模型设置与剧本登记保留，已不存在的局返回未删除。",
+            "refs": [
+              "packages/engine/src/runtime/index.ts:156-167",
+              "packages/engine/src/storage/transaction.ts:50-58"
+            ]
+          }
+        ]
+      },
+      {
+        "title": "沿用当前路线还是另开一条",
+        "nodes": [
+          {
+            "id": "save-preview",
+            "title": "重写只添备选稿",
+            "role": "程序",
+            "text": "已采纳的最新轮重写时，从那一轮开始前的状态和历史重新生成。有效新稿作为未采用候选保存，不改变旧正文、事实或回应点，也不能在已提交的回合另开判定。",
+            "refs": [
+              "packages/engine/src/runtime/jobs.ts:264-274",
+              "packages/engine/src/runtime/jobs.ts:321-326",
+              "packages/engine/src/runtime/jobs.ts:436-459"
+            ]
+          },
+          {
+            "id": "save-adopt",
+            "title": "采纳本路线最新稿",
+            "role": "玩家",
+            "text": "无待处理轮时才能更换结果稿。若这一轮是本路线自己的末轮，程序从轮前状态重放新稿事件，连同历史、回应点和阅读位置一起切换。重复选中现稿不产生额外变化。",
+            "refs": [
+              "packages/engine/src/runtime/commands.ts:234-272",
+              "packages/engine/src/runtime/commands.ts:323-342",
+              "packages/engine/src/runtime/transitions.ts:42-55"
+            ]
+          },
+          {
+            "id": "save-fork",
+            "title": "回到指定轮之后",
+            "role": "玩家",
+            "text": "回溯在目标轮结束处另开路线，保留到该轮为止的采纳历史。若改采已有后续或继承自别线的候选，也另开路线。程序重放并核对结果，继承仍在这条历史上的修订，原线后续保留。",
+            "refs": [
+              "packages/engine/src/runtime/commands.ts:226-258",
+              "packages/engine/src/runtime/commands.ts:301-320",
+              "packages/engine/src/storage/archive.ts:57-71",
+              "packages/engine/src/runtime/expression.ts:8-13"
+            ]
+          },
+          {
+            "id": "save-switch",
+            "title": "切换已有路线",
+            "role": "玩家",
+            "text": "换线时先停止旧线正在生成的任务，切换活动路线并递增整局会话版本。目标路线保有自己的时间、物品、人物知识及待处理轮，再核对是否须恢复命运选择，最后发出换线通知。",
+            "refs": [
+              "packages/engine/src/runtime/commands.ts:209-215",
+              "packages/engine/src/runtime/commands.ts:291-299",
+              "packages/engine/src/runtime/commands.ts:344-352",
+              "packages/engine/src/runtime/fate.ts:23-48"
+            ]
+          }
+        ]
+      },
+      {
+        "title": "改文字和改行动的影响",
+        "nodes": [
+          {
+            "id": "save-polish",
+            "title": "润色原有叙述或对白",
+            "role": "玩家",
+            "text": "无待处理轮时，可在本路线已采纳的叙述或对白中调整等价标点、空格、换行等。程序检查词句等价及指定原句，单独保存修订并校正阅读位置。更新会话版本，保留世界事实。",
+            "refs": [
+              "packages/engine/src/runtime/commands.ts:216-224",
+              "packages/engine/src/runtime/expression.ts:15-46",
+              "packages/engine/src/domain/expression.ts:11-53"
+            ]
+          },
+          {
+            "id": "save-edit",
+            "title": "重写玩家原来的行动",
+            "role": "玩家",
+            "text": "改事实只接受已采纳的玩家行动，须能对应原始输入，命运判定轮除外。程序从目标回合之前另开路线，以新文字重新排队，保留当时已经选定的本事，原路线和旧稿都在。",
+            "refs": [
+              "packages/engine/src/runtime/commands.ts:216-225",
+              "packages/engine/src/runtime/fact-edit.ts:11-58"
+            ]
+          },
+          {
+            "id": "save-replay",
+            "title": "改过行动还用原骰吗",
+            "role": "程序",
+            "text": "若新稿再次提骰，程序比对行动摘要、两种后果、种类、难度、本事及加值，新稿带夜宴判定信息时也核对该项。匹配且旧骰已锁就沿用结果，否则新判定等玩家确认。",
+            "refs": [
+              "packages/engine/src/runtime/fact-edit.ts:41-55",
+              "packages/engine/src/runtime/jobs.ts:398-417"
+            ]
+          }
+        ]
+      },
+      {
+        "title": "哪些记录会跨线保留",
+        "nodes": [
+          {
+            "id": "save-cursor",
+            "title": "阅读位置按设备和路线记",
+            "role": "程序",
+            "text": "阅读位置按设备与路线分别保存。程序只接受本路线可读段落中的有效字符位置。切换末轮候选时尽量移到对应段落，超出新文本长度会收回段末。阅读本身不推进时间。",
+            "refs": [
+              "packages/engine/src/runtime/index.ts:169-182",
+              "packages/engine/src/runtime/index.ts:232-249",
+              "packages/engine/src/runtime/commands.ts:323-336"
+            ]
+          },
+          {
+            "id": "save-cg",
+            "title": "整局共用 CG 曝光",
+            "role": "程序",
+            "text": "收到 CG 演出回执后，程序核对该提示是否来自曾采纳的稿件，符合才登记曝光。相同资源在同一局只记一次。回溯、切线和整局备份都保留曝光记录，单纯生成未采用候选不会让图片被算作看过。",
+            "refs": [
+              "packages/engine/src/runtime/index.ts:211-231",
+              "packages/engine/src/storage/transaction.ts:208-216",
+              "packages/engine/src/runtime/projection.ts:151-161",
+              "packages/engine/src/storage/index.ts:181-196"
+            ]
+          }
+        ]
+      },
+      {
+        "title": "完整备份与公开小说",
+        "nodes": [
+          {
+            "id": "save-export",
+            "title": "打包整局并加密",
+            "role": "程序",
+            "text": "整局备份含所有路线、候选、事实和内部进度，排除生成诊断和提示词追踪，模型密钥另存。引擎支持设备密钥或独立口令，跨设备用口令。以 AES-GCM 加密并附 SHA-256 校验。",
+            "refs": [
+              "packages/engine/src/storage/index.ts:170-196",
+              "packages/engine/src/storage/records.ts:18-33",
+              "packages/engine/src/runtime/save-archive.ts:35-65",
+              "packages/contracts/src/public.ts:272-290"
+            ]
+          },
+          {
+            "id": "save-pack",
+            "title": "大存档如何缩小",
+            "role": "程序",
+            "text": "优先保留原始格式。超出空间时，先压缩每轮历史中重复的编号前缀，仍过大再尝试 gzip。即使压缩后也超限，或缺少所需能力，就报告备份容量不足，本机进度仍可继续。",
+            "refs": [
+              "packages/engine/src/runtime/archive-codec.ts:87-117",
+              "packages/contracts/src/public.ts:206-209",
+              "packages/engine/src/runtime/index.ts:85-97"
+            ]
+          },
+          {
+            "id": "save-check",
+            "title": "核验备份与旧版本",
+            "role": "程序",
+            "text": "导入核对封装、校验和、解锁方式和剧本指纹。已登记旧版另做版本转换。还会检查路线、回合、候选重放、快照、阅读位置、通知顺序和任务记录，任一步不通过即拒绝导入。",
+            "refs": [
+              "packages/engine/src/runtime/save-archive.ts:67-78",
+              "packages/contracts/src/public.ts:3-5",
+              "packages/engine/src/storage/index.ts:199-231",
+              "packages/engine/src/storage/archive.ts:447-494"
+            ]
+          },
+          {
+            "id": "save-import",
+            "title": "另建一局恢复",
+            "role": "程序",
+            "text": "通过验证后以新游戏编号重映射数据，在独立事务中写入各表并恢复通知和 CG 曝光。失败时不会覆盖原局。提交完成后另行恢复符合条件的未结任务，恢复卡住也不撤销已导入的局。",
+            "refs": [
+              "packages/engine/src/storage/index.ts:231-253",
+              "packages/engine/src/runtime/index.ts:253-260",
+              "packages/engine/src/runtime/jobs.ts:168-190"
+            ]
+          },
+          {
+            "id": "save-novel",
+            "title": "只导出一条线的小说",
+            "role": "玩家",
+            "text": "小说导出取指定路线当前显示的公开文本，仅保留叙述、对白、转场和结尾，附局名及可见说话人。省去玩家操作、场外问答、骰子明细和主持私记，所得 Markdown 只供阅读。",
+            "refs": [
+              "packages/engine/src/runtime/index.ts:261-268",
+              "packages/engine/src/runtime/index.ts:277-285"
+            ]
+          }
+        ]
+      }
+    ]
+  }
+]

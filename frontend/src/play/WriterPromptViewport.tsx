@@ -1,3 +1,4 @@
+import { isEditableBook } from '../../shared/storyBooks.mjs';
 import { AnimatePresence, motion } from 'motion/react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type {
@@ -126,7 +127,9 @@ function buildFallbackSegments(
     });
   }
 
-  const latestPlayer = [...blocks].reverse().find((b) => b.kind === 'player_action');
+  const latestPlayer = [...blocks].reverse().find(
+    (b) => b.kind === 'player_action' && b.turn_id === trace?.turn_id
+  );
   if (latestPlayer) {
     list.push({
       id: `player_${latestPlayer.block_id}`,
@@ -166,6 +169,7 @@ function extractLatestTurnReplies(
   if (trace?.assistant_blocks && trace.assistant_blocks.length > 0) {
     return trace.assistant_blocks;
   }
+  if (trace?.status === 'failed' || trace?.status === 'generating') return [];
   const targetTurn = trace?.turn_id || currentTurnId;
   const matched = blocks.filter(
     (b) =>
@@ -183,22 +187,69 @@ function extractLatestTurnReplies(
   }));
 }
 
-function formatExportMarkdown(
+export function traceForBranch(
+  trace: TurnSourceTrace | null,
+  branchId?: string,
+  turnId?: string
+): TurnSourceTrace | null {
+  if (!trace || !branchId || trace.branch_id !== branchId) return null;
+  // A failed or pending request may have a new turn ID before the snapshot advances.
+  if (trace.status === 'completed' && turnId && trace.turn_id !== turnId) return null;
+  return trace;
+}
+
+export function segmentEditorBook(
+  segment: PromptSegment,
+  trace: TurnSourceTrace | null,
+  previous?: string
+): string {
+  if (segment.kind === 'characters') return '01_人物.md';
+  const packs = segment.id === 'active' ? trace?.active_packs
+    : segment.id === 'recalled' ? trace?.recalled_packs : undefined;
+  const books = packs?.filter((name) => name.includes('/') && isEditableBook(name));
+  if (previous && books?.includes(previous)) return previous;
+  const day = packs?.[0]?.match(/^(\d+)\/\d+$/)?.[1];
+  const current = '详本/' + day + '.md';
+  return day && books?.includes(current) ? current : books?.[0] ?? '00_开团与主持手册.md';
+}
+
+export function promptCharacterCount(trace: TurnSourceTrace | null, segments: PromptSegment[]) {
+  return trace?.total_characters ?? segments.reduce((sum, segment) => sum + segment.characters, 0);
+}
+
+export function formatExportMarkdown(
   trace: TurnSourceTrace | null,
   segments: PromptSegment[],
   replies: Array<{ kind: string; text: string; speaker?: string }>,
   sceneLabel: string
 ): string {
+  const modeLabel =
+    trace?.context_mode === 'segmented'
+      ? '分幕挂载'
+      : trace?.context_mode === 'full_document'
+        ? '全本常驻（零切片）'
+        : '兼容摘要';
   const lines: string[] = [
     `# 本轮诊断包（Prompt 注入 + 模型回复 + 复核轨迹）`,
     ``,
     `- 场景：${sceneLabel || '未知'}`,
+    `- 分支：${trace?.branch_id ?? '未记录'}`,
     `- 回合：${trace?.turn_id ?? '未记录'}`,
     `- 状态：${trace?.status ?? 'completed'}`,
-    `- 模式：${trace?.context_mode === 'full_document' ? '全本常驻（零切片）' : '兼容摘要'}`,
+    `- 模式：${modeLabel}`,
     `- 模型：${trace?.model_label ?? '当前配置模型'}`,
     `- 导出时间：${new Date().toLocaleString()}`,
-    `- 总注入字符数：${segments.reduce((acc, s) => acc + s.characters, 0).toLocaleString()} 字`,
+    `- 总注入字符数：${promptCharacterCount(trace, segments).toLocaleString()} 字`,
+    ...(trace?.context_mode === 'segmented'
+      ? [
+          ...(trace.static_core_characters
+            ? [`- 静态不变核：${trace.static_core_characters.toLocaleString()} 字`]
+            : []),
+          ...(trace.active_packs?.length ? [`- 当前装载：${trace.active_packs.join('、')}`] : []),
+          ...(trace.recalled_packs?.length ? [`- 临时回挂：${trace.recalled_packs.join('、')}`] : []),
+          ...(trace.omitted_packs?.length ? [`- 未装入分册：${trace.omitted_packs.join('、')}`] : [])
+        ]
+      : []),
     ``
   ];
   if (trace?.usage) {
@@ -266,8 +317,10 @@ export function WriterPromptViewport({
   onLastEditedHintChange
 }: WriterPromptViewportProps) {
   const [internalTab, setInternalTab] = useState<WriterViewportTab>('live');
-  const [permanentBook, setPermanentBook] = useState<'00_开团与主持手册.md' | '01_人物.md'>('01_人物.md');
-  const [trace, setTrace] = useState<TurnSourceTrace | null>(null);
+  const [permanentBook, setPermanentBook] = useState('01_人物.md');
+  const selectedForTrace = useRef('');
+  const [record, setRecord] = useState<{ key: string; trace: TurnSourceTrace | null } | null>(null);
+  const traceRequest = useRef(0);
   const [loading, setLoading] = useState(false);
   const [filter, setFilter] = useState<FilterKey>('all');
   const [searchQuery, setSearchQuery] = useState('');
@@ -291,25 +344,32 @@ export function WriterPromptViewport({
   const errorKey = session.errorBanner?.message ?? '';
   const prevBusyRef = useRef(session.busy);
 
+  const branchId = session.snapshot?.branch_id;
+  const traceKey = JSON.stringify([campaignId, branchId, currentTurnId, stateVersion]);
+  const trace = record?.key === traceKey ? record.trace : null;
   const refreshTrace = useCallback(async () => {
-    if (!campaignId) {
-      setTrace(null);
-      return;
-    }
+    if (!campaignId || !branchId) return;
+    const request = ++traceRequest.current;
     setLoading(true);
     try {
       const next = await fetchLastTurnSourceTrace(campaignId);
-      setTrace(next);
+      if (request === traceRequest.current) {
+        setRecord({ key: traceKey, trace: traceForBranch(next, branchId, currentTurnId) });
+      }
     } finally {
-      setLoading(false);
+      if (request === traceRequest.current) setLoading(false);
     }
-  }, [campaignId]);
+  }, [campaignId, branchId, currentTurnId, traceKey]);
 
-  // Live auto-refresh when opened, when a turn commits, or when a turn fails with an error banner
+  // Invalidate pending polls on navigation, even if the prior branch responds last.
   useEffect(() => {
-    if (!open || !campaignId) return;
+    if (!open || !campaignId || !branchId) {
+      setLoading(false);
+      return;
+    }
     void refreshTrace();
-  }, [open, campaignId, stateVersion, currentTurnId, errorKey, refreshTrace]);
+    return () => { ++traceRequest.current; };
+  }, [open, campaignId, branchId, errorKey, refreshTrace]);
 
   // Also capture busy -> idle transitions (covers failed turns where stateVersion never increments)
   useEffect(() => {
@@ -333,15 +393,25 @@ export function WriterPromptViewport({
     if (trace?.segments && trace.segments.length > 0) {
       return trace.segments;
     }
-    return buildFallbackSegments(trace, session.blocks);
+    return trace ? buildFallbackSegments(trace, session.blocks) : [];
   }, [trace, session.blocks]);
 
   const hasVerbatimSegments = Boolean(trace?.segments && trace.segments.length > 0);
 
-  const totalChars = useMemo(
-    () => trace?.total_characters ?? segments.reduce((sum, s) => sum + s.characters, 0),
-    [trace?.total_characters, segments]
-  );
+  const totalChars = promptCharacterCount(trace, segments);
+
+  const editSegment = (segment: PromptSegment) => {
+    if (segment.kind === 'manual' || segment.kind === 'characters') {
+      const previous = selectedForTrace.current === traceKey ? permanentBook : undefined;
+      selectedForTrace.current = traceKey;
+      setPermanentBook(segmentEditorBook(segment, trace, previous));
+      setActiveTab('permanent');
+    } else if (segment.kind === 'lore_excerpt') {
+      setActiveTab('worldbook');
+    } else if (segment.kind === 'supplement') {
+      setActiveTab('tail');
+    }
+  };
 
   const filteredSegments = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -393,12 +463,12 @@ export function WriterPromptViewport({
   };
 
   const latestReplies = useMemo(
-    () => extractLatestTurnReplies(trace, session.blocks, currentTurnId),
+    () => trace ? extractLatestTurnReplies(trace, session.blocks, currentTurnId) : [],
     [trace, session.blocks, currentTurnId]
   );
 
   const handleExport = async (format: 'md' | 'json') => {
-    if (exporting) return;
+    if (!trace || exporting) return;
     setExporting(true);
     try {
       const sceneLabel = session.snapshot
@@ -494,7 +564,13 @@ export function WriterPromptViewport({
                 <span className={`prompt-vp-live-dot ${session.busy ? 'is-pulsing' : ''}`} />
                 <strong className="prompt-vp-title">Prompt 实时视窗</strong>
                 <span className="prompt-vp-mode-pill">
-                  {trace?.context_mode === 'full_document' ? '全本常驻' : '编辑态'}
+                  {trace?.context_mode === 'segmented'
+                    ? trace.active_packs?.[0] && /^\d+\/\d+$/.test(trace.active_packs[0])
+                      ? `分幕挂载 · ${trace.active_packs[0]}`
+                      : '分幕挂载'
+                    : trace?.context_mode === 'full_document'
+                      ? '全本常驻'
+                      : '编辑态'}
                 </span>
               </div>
               <div className="prompt-vp-top-tools">
@@ -577,7 +653,7 @@ export function WriterPromptViewport({
                 onClick={() => setActiveTab('permanent')}
               >
                 <i className="prompt-vp-swatch is-purple" />
-                常驻
+                剧本
               </button>
               <button
                 type="button"
@@ -623,6 +699,46 @@ export function WriterPromptViewport({
                     <span className="prompt-vp-cache-pill is-live">注入中</span>
                   )}
                 </div>
+
+                {trace?.context_mode === 'segmented' && (trace.active_packs?.length || trace.static_core_characters) && (
+                  <div
+                    className="prompt-vp-pack-bar"
+                    style={{
+                      fontSize: '11px',
+                      lineHeight: 1.45,
+                      color: 'var(--ink-secondary, #6b655c)',
+                      padding: '4px 2px 2px',
+                      display: 'flex',
+                      flexWrap: 'wrap',
+                      gap: '6px 10px'
+                    }}
+                    title={[
+                      trace.active_packs?.length ? `已装分册：${trace.active_packs.join('、')}` : '',
+                      trace.recalled_packs?.length ? `临时回挂：${trace.recalled_packs.join('、')}` : '',
+                      trace.omitted_packs?.length ? `未装入：${trace.omitted_packs.join('、')}` : ''
+                    ]
+                      .filter(Boolean)
+                      .join('\n')}
+                  >
+                    {trace.static_core_characters ? (
+                      <span>静态核 {trace.static_core_characters.toLocaleString()} 字</span>
+                    ) : null}
+                    {trace.active_packs?.length ? (
+                      <span>
+                        已装{' '}
+                        {trace.active_packs[0] && /^\d+\/\d+$/.test(trace.active_packs[0])
+                          ? `${trace.active_packs[0]}（${trace.active_packs.length - 1} 册：${trace.active_packs.slice(1).join('、')}）`
+                          : trace.active_packs.join('、')}
+                      </span>
+                    ) : null}
+                    {trace.recalled_packs?.length ? (
+                      <span>回挂 {trace.recalled_packs.join('、')}</span>
+                    ) : null}
+                    {trace.omitted_packs?.length ? (
+                      <span>未装 {trace.omitted_packs.length} 册</span>
+                    ) : null}
+                  </div>
+                )}
 
                 {/* Row 3: Hairline Mineral-Color Proportion Bar + Single-Row Scrollable Filters */}
                 {segments.length > 0 && (
@@ -696,8 +812,12 @@ export function WriterPromptViewport({
           {activeTab === 'permanent' && (
             <div className="prompt-vp-editor-pane mac-scroll">
               <PermanentDocEditor
-                key={permanentBook}
                 initialBook={permanentBook}
+                onBookChange={(book) => {
+                  selectedForTrace.current = traceKey;
+                  setPermanentBook(book);
+                }}
+                activeBooks={[...(trace?.active_packs ?? []), ...(trace?.recalled_packs ?? [])]}
                 compact
                 onSaved={(_status, msg, hint) => {
                   if (hint) onLastEditedHintChange?.(hint);
@@ -745,8 +865,9 @@ export function WriterPromptViewport({
 
             {filteredSegments.length === 0 ? (
               <div className="prompt-vp-empty">
-                {segments.length === 0
-                  ? '发出一句玩家输入后，这里会自动按实际注入顺序实时列出本轮注入给 AI 的每一段 Prompt 与回复。'
+                {!trace
+                  ? loading ? '正在读取当前分支的诊断记录…' : '当前分支暂无请求记录。发出一次玩家输入后即可查看诊断。'
+                  : segments.length === 0 ? '本轮暂无提示词片段。'
                   : '当前筛选或搜索下没有匹配的 Prompt 片段。'}
               </div>
             ) : (
@@ -800,33 +921,13 @@ export function WriterPromptViewport({
                               className="prompt-vp-inline-edit-link"
                               onClick={(e) => {
                                 e.stopPropagation();
-                                if (seg.kind === 'manual') {
-                                  setPermanentBook('00_开团与主持手册.md');
-                                  setActiveTab('permanent');
-                                } else if (seg.kind === 'characters') {
-                                  setPermanentBook('01_人物.md');
-                                  setActiveTab('permanent');
-                                } else if (seg.kind === 'lore_excerpt') {
-                                  setActiveTab('worldbook');
-                                } else if (seg.kind === 'supplement') {
-                                  setActiveTab('tail');
-                                }
+                                editSegment(seg);
                               }}
                               onKeyDown={(e) => {
                                 if (e.key === 'Enter' || e.key === ' ') {
                                   e.preventDefault();
                                   e.stopPropagation();
-                                  if (seg.kind === 'manual') {
-                                    setPermanentBook('00_开团与主持手册.md');
-                                    setActiveTab('permanent');
-                                  } else if (seg.kind === 'characters') {
-                                    setPermanentBook('01_人物.md');
-                                    setActiveTab('permanent');
-                                  } else if (seg.kind === 'lore_excerpt') {
-                                    setActiveTab('worldbook');
-                                  } else if (seg.kind === 'supplement') {
-                                    setActiveTab('tail');
-                                  }
+                                  editSegment(seg);
                                 }
                               }}
                             >
@@ -961,7 +1062,7 @@ export function WriterPromptViewport({
               <button
                 type="button"
                 className="prompt-vp-act-btn"
-                disabled={exporting || (segments.length === 0 && latestReplies.length === 0)}
+                disabled={exporting || !trace || (!trace.error_message && segments.length === 0 && latestReplies.length === 0)}
                 onClick={() => void handleExport('md')}
                 title="一键导出本轮完整注入 + 模型回复 + 复核报错日志 (.md)"
               >
@@ -971,7 +1072,7 @@ export function WriterPromptViewport({
               <button
                 type="button"
                 className="prompt-vp-act-btn"
-                disabled={exporting || (segments.length === 0 && latestReplies.length === 0)}
+                disabled={exporting || !trace || (!trace.error_message && segments.length === 0 && latestReplies.length === 0)}
                 onClick={() => void handleExport('json')}
                 title="导出本轮原始 system + user + 回复 JSON"
               >

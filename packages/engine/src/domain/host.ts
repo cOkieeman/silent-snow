@@ -1,6 +1,71 @@
 import type { HostChange, WorldEvent, WorldState } from "@xueluo/contracts/internal";
 import { advanceStoryClock, calendarFor, currentScene, hasRecognizedPianpian, locationLabel } from "./calendar.js";
 import { endingFor } from "./ending.js";
+import { compareStoryMoments } from "./story-clock.js";
+import { storyStageFor } from "./story-stage.js";
+
+type Host = NonNullable<WorldState["host"]>;
+type Dispatch = NonNullable<Host["dispatches"]>[number];
+type Appointment = NonNullable<Host["appointments"]>[number];
+
+// Reflections are protected by exact substring matching in all public fields.
+// A date prefix cannot turn a short line of dialogue into a private analysis.
+export function isReflectionNote(note: string): boolean {
+  const body = note.trim().replace(/^【[^】]*】\s*/u, "");
+  return note.length <= 240 && body.length >= 10 && /她|翩翩|林姑娘|林悔儿/u.test(body) &&
+    !/[“”「」『』‘’"你您]|(?<!自)我|【(?:待办|已结)·|好感(?:度|分)|[<>\u0000]/u.test(note);
+}
+
+export function dispatchClosed(stage: Dispatch["stage"]) {
+  return stage === "delivered" || stage === "missed" || stage === "cancelled";
+}
+
+// The last write wins ties in story time. Discard resolved records before
+// sacrificing an active one, preserving chronological order in the snapshot.
+function bounded<T extends Dispatch | Appointment>(entries: Map<string, T>, closed: (entry: T) => boolean) {
+  const rows = [...entries.values()];
+  if (rows.length <= 32) return rows;
+  rows.sort((a, b) => compareStoryMoments(a.updated_clock, b.updated_clock));
+  let excess = rows.length - 32;
+  return rows.filter(row => {
+    if (!excess || !closed(row)) return true;
+    excess--;
+    return false;
+  }).slice(-32);
+}
+
+function recordMatters(host: Host, change: HostChange, clock: Dispatch["updated_clock"]) {
+  if (change.story_flags?.length) host.story_flags = append(host.story_flags ?? [], change.story_flags).slice(-16);
+  if (change.dispatches?.length) {
+    const rows = new Map((host.dispatches ?? []).map(d => [d.id, d]));
+    for (const entry of change.dispatches) {
+      const prior = rows.get(entry.id);
+      if (prior && (dispatchClosed(prior.stage) || prior.kind !== entry.kind)) continue;
+      rows.delete(entry.id);
+      rows.set(entry.id, {
+        ...prior, ...entry, since_clock: prior?.since_clock ?? clock, updated_clock: clock,
+        ...(entry.stage === "reported" && !prior?.address_clock ? { address_clock: clock } : {}),
+      });
+    }
+    host.dispatches = bounded(rows, row => dispatchClosed(row.stage));
+  }
+  if (change.appointments?.length) {
+    const rows = new Map((host.appointments ?? []).map(a => [a.id, a]));
+    for (const entry of change.appointments) {
+      // A new, approximate arrangement intentionally drops the old exact time.
+      rows.delete(entry.id);
+      rows.set(entry.id, { ...entry, updated_clock: clock });
+    }
+    host.appointments = bounded(rows, row => row.stage !== "agreed" && row.stage !== "proposed");
+  }
+  const recap = change.episode_recap;
+  if (recap) {
+    const cards = host.episode_recaps ?? [];
+    if (!cards.some(card => card.from_turn === recap.from_turn && card.to_turn === recap.to_turn)) {
+      host.episode_recaps = cards.length < 32 ? [...cards, recap] : [...cards.slice(0, 2), ...cards.slice(-29), recap];
+    }
+  }
+}
 
 function append<T>(existing: readonly T[], additions: readonly T[] = []): T[] {
   return [...new Set([...existing, ...additions])].slice(-1000);
@@ -17,13 +82,16 @@ export function hostContact(state: WorldState, change: HostChange) {
 }
 
 /** Replay the recorded change verbatim. No prose, manuscript or proposed route is consulted. */
-export function recordHostChange(state: WorldState, change: HostChange): WorldState {
+export function recordHostChange(state: WorldState, change: HostChange, sachetReceived = false): WorldState {
   // Adopt an old display alias only once. New location labels are the host's own.
   const base = state.host ? state : { ...state, scene: currentScene(state) };
   const next = change.minutes ? advanceStoryClock(base, change.minutes) : { ...base };
   const host = next.host ?? { notes: [], maps: [] };
   next.host = {
     ...host,
+    ...(change.closed_day !== undefined ? {
+      closed_day: Math.min(15, storyStageFor(next) - 1, Math.max(host.closed_day ?? 9, change.closed_day)),
+    } : {}),
     // Preserve ordering, including a return to a previously held position.
     notes: change.notes ? [...host.notes, ...change.notes].slice(-1000) : host.notes,
     maps: append(host.maps, change.maps),
@@ -36,6 +104,11 @@ export function recordHostChange(state: WorldState, change: HostChange): WorldSt
   if (change.supplement_stage) next.host.supplement_stage = change.supplement_stage;
   else delete next.host.supplement_stage;
   const calendar = calendarFor(next);
+  recordMatters(next.host, change, calendar.clock);
+  if (change.reflection_notes?.length) {
+    const notes = change.reflection_notes.filter(isReflectionNote);
+    if (notes.length) next.reflection = append(state.reflection, notes);
+  }
   const { moved, visibility, identified } = hostContact(state, change);
   if (moved) {
     next.location = change.location ?? state.location;
@@ -53,6 +126,12 @@ export function recordHostChange(state: WorldState, change: HostChange): WorldSt
     for (const key of change.milestones ?? []) milestones[key] = change.occurred_at ?? calendar.clock;
     next.calendar = { ...calendar, milestones, recognized_pianpian: recognized,
       ...(change.inspection_result !== undefined ? { inspection_result: change.inspection_result } : {}) };
+  }
+  if (sachetReceived) {
+    const current = next.calendar ?? calendar;
+    next.calendar = { ...current, sachet: {
+      held_by: "player", intent: "deliver_to_player", last_handoff: current.clock,
+    } };
   }
   if (change.relationship) next.relationships = change.relationship;
   if (change.facts?.length) next.facts = append(state.facts, change.facts);
@@ -86,6 +165,8 @@ export function changeForEvent(event: WorldEvent): HostChange | undefined {
     case "player_observed": return { facts: [event.fact] };
     case "npc_learned": return { memories: [{ npc: event.npc, fact: event.fact, shared: event.source === "heard_from_player" }] };
     case "npc_reflected": return { notes: [event.observation] };
+    case "sachet_transfer": return event.to === "player" && event.intent === "deliver_to_player"
+      ? { items_received: ["香囊"] } : { notes: [JSON.stringify(event)] };
     case "item_transferred": return event.action === "received" ? { items_received: [event.item] } : { items_given: [event.item] };
     case "help_offered": return { relationship: "offered" };
     case "help_considered": return { relationship: "considering" };

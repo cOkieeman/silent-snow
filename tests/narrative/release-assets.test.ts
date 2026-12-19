@@ -1,19 +1,39 @@
 import { createHash } from "node:crypto";
-import { readFile } from "node:fs/promises";
+import { readFile, readdir } from "node:fs/promises";
+import { join, relative, sep } from "node:path";
+import { fileURLToPath } from "node:url";
 import { expect, it } from "vitest";
-import { STORY_VERSION } from "@xueluo/contracts";
+import { LEGACY_STORY_VERSIONS, STORY_VERSION } from "@xueluo/contracts";
+import { sourceInventory } from "../../packages/engine/src/retrieval/manifest.js";
 
-// These six official files are checked at release time. The hot-loaded writer
-// rules and the author's private working maps are not dependencies of save import.
+// Editor assets and the optional index tool stay outside the save fingerprint.
 const additionalFiles = [
-  ["03_编剧补充规则.md", 14414, "d270e52486a80b5071fffaea97442ce4377418a3370bb73a854bb86f6238e0a4"],
-  ["04_原文世界书.json", 26146, "6b3ec0ae5fc633cd882daf84ea13dd3b340a09f294cf3743efc647993b9eb2f0"],
+  ["03_编剧补充规则.md", 8077, "aed6ba34760598f8ed7ef3c34c5db42a0d51e46d93b88547ca5aae69624067d6"],
+  ["04_原文世界书.json", 25010, "7cd702cb9a92c226507514b7cce5a5e20eea2dc08e32b4e1ac597c11ce2bfbec"],
+  ["索引/装载.py", 3736, "2587591cfe901e833f73c261e58c0519d78b8e155fb4680ce4d2541af8ecf3ec"],
   ["王府图/主持用/豫王府平面图_主持全图.png", 480731, "3c86ea536b9eb369ba2ad4292764a1ab80ce31e96db8e9d0cd7c46dbdfd44608"],
   ["王府图/主持用/豫王府平面图_按需显图.html", 297538, "085e510f07e25b6a6ce4d1b45fbd0300a599df4f5a571079351d3cb24d508cf0"],
   ["王府图/玩家用/豫王府平面图_初入前院.png", 257337, "b947024e68d190de8b932bbac622419e28d8d1106c4d42bf7b97fe629731f98f"],
   ["王府图/玩家用/豫王府平面图_绕府所见.png", 219061, "bee80ee7fea0dd467623e44730a4005c3f257e6d60d27c2c8ed82f9688166e54"],
 ] as const;
 const source = new URL(`../../哀鸿·雪落无声_${STORY_VERSION}/`, import.meta.url);
+
+it("accounts for every nested release file exactly once and matches the registered save fingerprint", async () => {
+  const root = fileURLToPath(source);
+  const files = (await readdir(root, { recursive: true, withFileTypes: true }))
+    .filter(entry => entry.isFile())
+    .map(entry => relative(root, join(entry.parentPath, entry.name)).split(sep).join("/"));
+  const paths = [...sourceInventory.map(entry => entry.path), ...additionalFiles.map(([path]) => path)];
+  expect(paths.sort()).toEqual(files.sort());
+  const registry = JSON.parse(await readFile(new URL("../../docs/story-releases/registry.json", import.meta.url), "utf8")) as {
+    releases: { version: string }[];
+  };
+  const inventory = sourceInventory.map(({ path, size, sha256 }) => [path, size, sha256]);
+  expect(registry.releases.filter(row => row.version === STORY_VERSION)).toEqual([expect.objectContaining({
+    base_version: LEGACY_STORY_VERSIONS.at(-1), directory: `哀鸿·雪落无声_${STORY_VERSION}`, file_count: files.length,
+    manifest_sha256: createHash("sha256").update(JSON.stringify(inventory)).digest("hex"),
+  })]);
+});
 
 it.each(additionalFiles)("matches the approved story baseline for %s", async (path, size, sha256) => {
   const bytes = await readFile(new URL(path, source));

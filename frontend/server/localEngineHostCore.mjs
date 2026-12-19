@@ -14,9 +14,10 @@ import {
 import { collectSqliteCampaignDiagnostics } from './diagnosticsCollector.mjs';
 import { fetchAvailableModels } from './modelListFetcher.mjs';
 import {
-  ALLOWED_OVERRIDE_FILES,
-  CHARACTERS_FILE,
-  MANUAL_FILE,
+  importedStoryConfig,
+  folderStoryConfig,
+  validateStoryOverride,
+  readEditableStoryBook,
   createOverlayStoryLoader,
   inspectStoryOverrideStatus,
   listBookChapters,
@@ -401,6 +402,15 @@ export function createLocalEngineRequestHandler({
     return runtimePromise;
   };
 
+  async function activateStoryOverride(next, persist = true) {
+    const status = await validateStoryOverride(storyRoot, next);
+    // Runtime reads the live config via a callback. Leave it unchanged on failure.
+    await getRuntime(true);
+    if (persist) await saveStoryOverrideConfig(storyOverridePath, next);
+    storyOverrideConfig = next;
+    return status;
+  }
+
   async function handleRequest(req, res) {
     const urlStr = req.url || '';
     if (!urlStr.startsWith('/_local-engine/')) {
@@ -556,19 +566,10 @@ export function createLocalEngineRequestHandler({
           sendJson(res, 400, { ok: false, message: '目录不存在或无法访问' });
           return true;
         }
-        storyOverrideConfig = {
-          enabled: true,
-          mode: 'folder',
-          folderPath: dir,
-          files: {},
-          updatedAt: new Date().toISOString()
-        };
-        await saveStoryOverrideConfig(storyOverridePath, storyOverrideConfig);
-        await getRuntime(true);
-        const status = await inspectStoryOverrideStatus(storyRoot, storyOverrideConfig);
+        const status = await activateStoryOverride(folderStoryConfig(dir));
         sendJson(res, 200, { ok: true, status });
       } catch (err) {
-        sendJson(res, 500, {
+        sendJson(res, 400, {
           ok: false,
           message: err instanceof Error ? err.message : '设置目录失败'
         });
@@ -579,30 +580,10 @@ export function createLocalEngineRequestHandler({
     if (parsedUrl.pathname === '/_local-engine/story-override/set-files' && req.method === 'POST') {
       try {
         const body = await readJsonBody(req);
-        const nextFiles =
-          storyOverrideConfig.mode === 'files' && storyOverrideConfig.files
-            ? { ...storyOverrideConfig.files }
-            : {};
-        if (body?.files && typeof body.files === 'object') {
-          for (const [name, content] of Object.entries(body.files)) {
-            if (ALLOWED_OVERRIDE_FILES.has(name) && typeof content === 'string') {
-              nextFiles[name] = content;
-            }
-          }
-        }
-        storyOverrideConfig = {
-          enabled: Object.keys(nextFiles).length > 0,
-          mode: Object.keys(nextFiles).length > 0 ? 'files' : 'builtin',
-          folderPath: null,
-          files: nextFiles,
-          updatedAt: new Date().toISOString()
-        };
-        await saveStoryOverrideConfig(storyOverridePath, storyOverrideConfig);
-        await getRuntime(true);
-        const status = await inspectStoryOverrideStatus(storyRoot, storyOverrideConfig);
+        const status = await activateStoryOverride(importedStoryConfig(storyOverrideConfig, body?.files));
         sendJson(res, 200, { ok: true, status });
       } catch (err) {
-        sendJson(res, 500, {
+        sendJson(res, 400, {
           ok: false,
           message: err instanceof Error ? err.message : '导入模组文件失败'
         });
@@ -668,13 +649,7 @@ export function createLocalEngineRequestHandler({
         const fileName = String(body?.fileName || '');
         const target = String(body?.target || '');
         if (body?.action === 'export') {
-          // Only the two editable Markdown books belong in the writer export.
-          if (fileName !== MANUAL_FILE && fileName !== CHARACTERS_FILE) {
-            sendJson(res, 400, { ok: false, message: '只允许导出 00 主持手册和 01 人物设定' });
-            return true;
-          }
-          const loader = createOverlayStoryLoader(storyRoot, () => storyOverrideConfig);
-          const content = await loader.readText(fileName);
+          const content = await readEditableStoryBook(storyRoot, storyOverrideConfig, fileName);
           sendJson(res, 200, { ok: true, content });
           return true;
         }
@@ -723,33 +698,24 @@ export function createLocalEngineRequestHandler({
     }
 
     if (parsedUrl.pathname === '/_local-engine/story-override/reload' && req.method === 'POST') {
-      storyOverrideConfig = loadStoryOverrideConfig(storyOverridePath);
-      if (!allowFolderOverride && storyOverrideConfig.mode === 'folder') {
-        storyOverrideConfig = {
-          enabled: false,
-          mode: 'builtin',
-          folderPath: null,
-          files: {},
-          updatedAt: storyOverrideConfig.updatedAt ?? null
-        };
+      try {
+        const next = loadStoryOverrideConfig(storyOverridePath, { strict: true });
+        if (!allowFolderOverride && next.mode === 'folder') {
+          sendJson(res, 403, { ok: false, message: '在线测试模式已禁用本机目录路径读取' });
+          return true;
+        }
+        const status = await activateStoryOverride(next, false);
+        sendJson(res, 200, { ok: true, status });
+      } catch (err) {
+        sendJson(res, 400, { ok: false, message: err instanceof Error ? err.message : '重载失败' });
       }
-      await getRuntime(true);
-      const status = await inspectStoryOverrideStatus(storyRoot, storyOverrideConfig);
-      sendJson(res, 200, { ok: true, status });
       return true;
     }
 
     if (parsedUrl.pathname === '/_local-engine/story-override/clear' && req.method === 'POST') {
-      storyOverrideConfig = {
-        enabled: false,
-        mode: 'builtin',
-        folderPath: null,
-        files: {},
-        updatedAt: new Date().toISOString()
-      };
-      await saveStoryOverrideConfig(storyOverridePath, storyOverrideConfig);
-      await getRuntime(true);
-      const status = await inspectStoryOverrideStatus(storyRoot, storyOverrideConfig);
+      const status = await activateStoryOverride({
+        enabled: false, mode: 'builtin', folderPath: null, files: {}, updatedAt: new Date().toISOString()
+      });
       sendJson(res, 200, { ok: true, status });
       return true;
     }

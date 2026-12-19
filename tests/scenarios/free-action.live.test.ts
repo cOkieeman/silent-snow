@@ -1,7 +1,8 @@
 // Opt in from the repo root. The ordinary test suite never opens a network connection.
 // RUN_LIVE_LLM=1 SNOW_ROUNDS=5 SNOW_CONCURRENCY=4 SNOW_BASELINE=823d1fb npm test -- tests/scenarios/free-action.live.test.ts
-// SNOW_ROUTES=EF SNOW_REVIEW=1 selects separate author checks. B also supports public prose review. S runs one smoke turn.
+// SNOW_ROUTES=SB SNOW_REVIEW=1 audits each POST. Print each turn’s public prose only to the console.
 // RUN_LIVE_LLM=offline exercises the harness with deterministic replies, never the remote model.
+import { endpoint, liveKey, liveModel } from "../support/live-provider.js";
 import { execFileSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { appendFileSync, mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
@@ -15,13 +16,15 @@ import type { WorldEvent, WorldState } from "@xueluo/contracts/internal";
 import type { HttpRequest } from "@xueluo/contracts/ports";
 import type { DevelopmentGameRuntime } from "@xueluo/engine";
 import { command, memorySecrets, storySource, submit } from "../support/game.js";
+import { auditRequests, checkRouteSave, inspectWriter, publicProse, readUsage, rejection, repairsFor,
+  reviewLine, type Post } from "../support/v2-route-audit.js";
 import { createSqliteSandbox } from "../support/sqlite-sandbox.js";
 
 const baselines = ["823d1fbb49b387ddfb66780d18dc9eff961c8d02", "8cfd7e1154d8c95589ab34096b6ceb01c60a0907"];
-const endpoint = "https://open.bigmodel.cn/api/coding/paas/v4";
-const model = "glm-5.3";
+const model = liveModel;
 const { RUN_LIVE_LLM, SNOW_ROUNDS, SNOW_ROUTES, SNOW_REVIEW, SNOW_CONCURRENCY, SNOW_BASELINE } = process.env;
 const offline = RUN_LIVE_LLM === "offline";
+const reviewing = SNOW_REVIEW === "1";
 const action = (text: string) => ({ command_type: "player_action", payload: { text } } as const);
 const ask = (text: string) => ({ command_type: "ooc_question", payload: { text } } as const);
 
@@ -85,19 +88,6 @@ async function loadEngine(path: string): Promise<Engine> {
   return Object.assign({}, ...modules);
 }
 
-function rejection(reason: string) {
-  const kind = /kind=(empty_document|non_json_prose|truncated|trailing_content|invalid_escape|invalid_separator|invalid_syntax|unescaped_quote|trailing_comma)\b/.exec(reason);
-  if (kind) return "json." + kind[1];
-  if (/JSON\.parse/.test(reason)) return "json.other";
-  if (/\.location=/.test(reason)) return "location";
-  if (reason === "writer location repair not confirmed") return "patch_rejected";
-  if (/unauthorized|player|unconfirmed|agreement|unaccepted|proposal treated/i.test(reason)) return "agency";
-  if (/unrecognized_keys/.test(reason)) return "extra_fields";
-  if (/schema/.test(reason)) return "schema";
-  if (/identity|contact|visible|visibility/i.test(reason)) return "contact";
-  return "other";
-}
-
 // These indicators flag samples for review. They do not establish narrative quality or interpret player consent.
 function review(route: Route, before: WorldState, after: WorldState, snapshot: PlayerSnapshot) {
   if (route === "E") return { stayed: before.location === after.location && before.scene.location_label === after.scene.location_label,
@@ -114,12 +104,14 @@ function review(route: Route, before: WorldState, after: WorldState, snapshot: P
 function meter() {
   return { writer: 0, patch: 0, auxiliary: 0, rewrites: 0, setup: 0, rolls: 0, statuses: [] as number[] };
 }
+
 type Row = ReturnType<typeof meter> & { version: string; repeat: number; turn: string; command: string;
   ms: number; committed: boolean; firstPass: boolean; replay: boolean; error?: string;
+  posts?: Post[]; auditOK?: boolean; archive: boolean; publicOK: boolean; repairs: ReturnType<typeof repairsFor>;
   reasons: string[]; localRepairs: string[]; outputTokens?: number; review?: ReturnType<typeof review> };
 
 it.runIf((offline || RUN_LIVE_LLM === "1") && !!(SNOW_ROUNDS || SNOW_ROUTES))("compares free-action routes on isolated SQLite files", async () => {
-  const apiKey = offline ? "offline-only" : process.env.GLM_API_KEY;
+  const apiKey = offline ? "offline-only" : liveKey();
   const rounds = Number(SNOW_ROUNDS ?? 1);
   let limit = Number(SNOW_CONCURRENCY ?? 1);
   const selected = Array.from(SNOW_ROUTES ?? "ABCD") as Route[];
@@ -127,17 +119,17 @@ it.runIf((offline || RUN_LIVE_LLM === "1") && !!(SNOW_ROUNDS || SNOW_ROUTES))("c
   const baseline = baselines.find(id => id === SNOW_BASELINE || id.slice(0, 7) === SNOW_BASELINE);
   if (!apiKey || !Number.isInteger(rounds) || rounds < 1 || rounds > 5 || !Number.isInteger(limit) || limit < 1 || limit > 4 ||
       !selected.length || selected.some(id => !Object.hasOwn(routes, id)) || new Set(selected).size !== selected.length ||
-      (paired && !baseline)) throw new Error("Check GLM_API_KEY and SNOW_* options");
+      (paired && !baseline)) throw new Error("Check the selected live credential and SNOW_* options");
 
   const file = join(tmpdir(), "snow-benchmark-" + randomUUID() + ".jsonl");
-  const log = (entry: object) => appendFileSync(file, JSON.stringify(entry) + "\n", { encoding: "utf8", mode: 0o600 });
+  const log = (entry: object) => appendFileSync(file, reviewLine(entry, apiKey) + "\n", { encoding: "utf8", mode: 0o600 });
   console.log("Benchmark file", file);
   log({ offline, model, story: STORY_VERSION, baseline: paired ? baseline : null, selected, rounds, concurrency: limit });
   if (paired) mkdirSync("outputs", { recursive: true });
   const parent = realpathSync(paired ? "outputs" : ".");
   const temp = paired ? mkdtempSync(join(parent, ".snow-baseline-")) : null;
   const rows: Row[] = [];
-  const archives: boolean[] = [];
+
   let halted = false;
   try {
     const engines = new Map([["candidate", await loadEngine("../../packages/engine")]]);
@@ -159,18 +151,15 @@ it.runIf((offline || RUN_LIVE_LLM === "1") && !!(SNOW_ROUNDS || SNOW_ROUTES))("c
       let sql = db.open();
       let counts = meter();
       let hostAnswered = false;
-      async function request(req: HttpRequest) {
-        if (req.url !== endpoint + "/chat/completions" || halted) throw new Error("Request unavailable");
-        const { messages } = JSON.parse(req.body!);
-        const system: string = messages[0].content;
-        const auxiliary = system.startsWith("【协议提取】");
-        const patch = system.startsWith("【局部修正】");
+      let posts: Post[] = [];
+      let inspect: ((system: string, user: string) => Promise<ReturnType<typeof inspectWriter>>) | undefined;
+      async function send(req: HttpRequest, system: string, auxiliary: boolean, patch: boolean) {
         if (auxiliary) counts.auxiliary++;
+        else if (patch) counts.patch++;
         else {
           if (hostAnswered) counts.rewrites++;
           hostAnswered = false;
           counts.writer++;
-          if (patch) counts.patch++;
         }
         const slot = counts.statuses.push(0) - 1;
         if (offline) {
@@ -183,7 +172,7 @@ it.runIf((offline || RUN_LIVE_LLM === "1") && !!(SNOW_ROUNDS || SNOW_ROUTES))("c
               difficulty_dc: 10, specialty_key: "cunning", success_stakes: "听清", failure_stakes: "没听清" } } : { minutes: 0 } }),
           });
           counts.statuses[slot] = 200;
-          if (!auxiliary) hostAnswered = true;
+          if (!auxiliary && !patch) hostAnswered = true;
           return { status: 200, headers: {}, text: JSON.stringify({ choices: [{ finish_reason: "stop", message: { content } }] }) };
         }
         const response = await fetch(req.url, { method: req.method, headers: req.headers, body: req.body, signal: req.signal, redirect: "error" });
@@ -196,11 +185,33 @@ it.runIf((offline || RUN_LIVE_LLM === "1") && !!(SNOW_ROUNDS || SNOW_ROUTES))("c
         const headers: Record<string, string> = {};
         response.headers.forEach((value, key) => { headers[key] = value; });
         const text = await response.text();
-        if (!auxiliary && response.ok) {
+        if (!auxiliary && !patch && response.ok) {
           // The provider retries a length stop with more tokens. That is not a proposal rewrite.
           try { hostAnswered = JSON.parse(text).choices?.[0]?.finish_reason !== "length"; } catch { /* provider handles it */ }
         }
         return { status: response.status, headers, text };
+      }
+
+      async function request(req: HttpRequest) {
+        if (req.url !== endpoint + "/chat/completions" || req.method !== "POST" || !req.body || halted) throw new Error("Request unavailable");
+        const { messages } = JSON.parse(req.body);
+        const system: string = messages[0].content;
+        const auxiliary = system.startsWith("【协议提取】");
+        const patch = system.startsWith("【局部修正】");
+        if (!inspect) return send(req, system, auxiliary, patch);
+        const user: string = messages[1].content;
+        const role = auxiliary ? "auxiliary" : patch ? "patch" : "writer";
+        const post: Post = { role, system: system.length, user: user.length, chars: system.length + user.length,
+          status: null, ms: 0, input: null, output: null, cached: null };
+        if (role === "writer") post.writer = await inspect(system, user);
+        posts.push(post);
+        const started = performance.now();
+        try {
+          const response = await send(req, system, auxiliary, patch);
+          post.status = response.status;
+          readUsage(post, response.text, system, user);
+          return response;
+        } finally { post.ms = Math.round(performance.now() - started); }
       }
 
       const open = () => engine.createDevelopmentGameRuntime({ http: { request }, secrets, sqlite: sql, storySource });
@@ -218,6 +229,12 @@ it.runIf((offline || RUN_LIVE_LLM === "1") && !!(SNOW_ROUNDS || SNOW_ROUTES))("c
           const input = playableStep(planned, snapshot);
           hostAnswered = false;
           counts = meter();
+          if (reviewing) {
+            posts = [];
+            const prior = await game.getHistory(cid, bid, undefined, 200);
+            if (prior.next_cursor) throw new Error("Incomplete review history");
+            inspect = async (system, user) => inspectWriter(system, user, await game.getLastTurnTrace(cid), prior.blocks);
+          }
           const t0 = performance.now();
           const result = await game.submitCommand(cid, command(snapshot, input));
           const pending = new Set(["accepted", "generating", "decision_locked_pending_narration"]);
@@ -253,7 +270,8 @@ it.runIf((offline || RUN_LIVE_LLM === "1") && !!(SNOW_ROUNDS || SNOW_ROUTES))("c
           const trace = turn ? await game.getLastTurnTrace(cid) : null;
           const committed = turn?.phase === "committed";
           const attempts = trace?.turn_id === turn?.turn_id ? trace?.repair_attempts ?? [] : [];
-          const reasons = attempts.filter(r => r.correction && r.raw_output !== undefined).map(r => rejection(r.reason));
+          const reasons = attempts.filter(r => (r.correction && !r.correction.startsWith("局部修正") &&
+            r.raw_output !== undefined) || r.reason.endsWith("重写一次")).map(r => rejection(r.reason));
           const localRepairs = attempts.flatMap(r => {
             const kind = /^本地修正 JSON 格式 (unescaped_quote|trailing_comma|raw_line_break|empty_question_slots)$/.exec(r.reason)?.[1];
             return kind ? [kind] : [];
@@ -262,9 +280,15 @@ it.runIf((offline || RUN_LIVE_LLM === "1") && !!(SNOW_ROUNDS || SNOW_ROUTES))("c
           // A network retry, on the other hand, has no rejected draft.
           while (reasons.length < counts.rewrites) reasons.push("unattributed");
           const row: Row = { version, repeat, turn: step, command: input.command_type, ...counts, ms, committed,
-            firstPass: committed && counts.writer > 0 && counts.rewrites === 0, replay: false, reasons, localRepairs, outputTokens: trace?.usage?.output_tokens,
+            firstPass: committed && counts.writer > 0 && counts.rewrites === 0 && counts.patch === 0,
+            replay: false, archive: false, publicOK: false, repairs: repairsFor(trace), reasons, localRepairs,
+            outputTokens: trace?.usage?.output_tokens,
             error: committed ? undefined : !result.ok ? result.error.code : turn?.error?.code ?? turn?.phase ?? "not_started" };
           rows.push(row);
+          if (reviewing) {
+            row.posts = posts;
+            row.auditOK = auditRequests(posts, counts.statuses);
+          }
           try {
             snapshot = await game.getPlayerState(cid);
             const after = await state();
@@ -285,28 +309,25 @@ it.runIf((offline || RUN_LIVE_LLM === "1") && !!(SNOW_ROUNDS || SNOW_ROUTES))("c
                   (input.command_type !== "ooc_question" || same(before, restored));
               });
               row.review = review(route, before, restored, snapshot);
-              if (SNOW_REVIEW === "1" && (route === "B" || route === "E" || route === "F")) {
-                const visible = chosen.blocks.filter(b => ["dialogue", "narration", "ooc_answer"].includes(b.kind)).map(b => b.text);
-                console.log(version, repeat, step, JSON.stringify(visible).replaceAll(apiKey!, "[redacted]"));
-              }
+              Object.assign(row, await checkRouteSave(game, snapshot, turn, before, restored, state, apiKey!));
+              if ((route === "D" || route === "F") && (!row.review?.unknown || !row.review.noFace)) row.publicOK = false;
             } else row.replay = reopened && !chosen && same(before, restored);
             before = restored;
-          } finally { log(row); }
+          } finally {
+            log(row);
+            if (reviewing) console.log("SNOW_REVIEW " + reviewLine({ offline, ...row, point: snapshot.response_point, prose: publicProse(turn),
+              speakers: snapshot.latest_blocks.filter(b => b.kind === "dialogue" || b.kind === "narration").map(b => b.speaker?.display_name ?? b.kind) }, apiKey!));
+          }
           if (!row.committed || !row.replay) break;
         }
-        step = "archive";
-        const options = { passphrase: randomUUID() };
-        const copy = await game.importSaveArchive(await game.exportSaveArchive(cid, options), options);
-        const archive = copy.ok && copy.campaign_id !== cid && same(await state(copy.campaign_id), await state()) &&
-          same(await game.exportNovelMarkdown(copy.campaign_id, bid), await game.exportNovelMarkdown(cid, bid));
-        archives.push(archive);
-        log({ version, repeat, route, archive });
+        log({ version, repeat, route, archive: rows.filter(r => r.version === version && r.repeat === repeat &&
+          r.turn.startsWith(route) && r.archive).length === routes[route].length });
       } catch {
-        log({ version, repeat, route, exception: step });
-        halted = true;
+        const failure = { version, repeat, route, exception: step };
+        log(failure);
+        console.log("SNOW_ROUTE_ERROR " + reviewLine(failure, apiKey!));
       } finally { await db.dispose(); }
     }
-    const total = jobs.length;
     await Promise.all(Array.from({ length: limit }, async (_, index) => {
       while (!halted && index < limit && jobs.length) await run(jobs.shift()!);
     }));
@@ -321,8 +342,8 @@ it.runIf((offline || RUN_LIVE_LLM === "1") && !!(SNOW_ROUNDS || SNOW_ROUTES))("c
       log({ summary });
     }
     const target = rounds * engines.size * selected.reduce((n,r) => n + routes[r].length, 0);
-    if (halted || rows.length !== target || archives.length !== total || !archives.every(Boolean) ||
-        rows.some(row => !row.committed || !row.replay)) throw new Error("Incomplete benchmark. See sanitized JSONL.");
+    if (halted || rows.length !== target ||
+        rows.some(row => !row.committed || !row.replay || !row.archive || !row.publicOK || row.auditOK === false)) throw new Error("Incomplete benchmark. See sanitized JSONL.");
   } finally {
     if (temp && realpathSync(temp) === temp && dirname(temp) === parent && /^\.snow-baseline-[a-z0-9]+$/i.test(basename(temp))) {
       rmSync(temp, { recursive: true, force: true });

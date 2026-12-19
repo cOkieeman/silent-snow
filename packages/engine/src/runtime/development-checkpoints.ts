@@ -70,7 +70,11 @@ export interface TurnSourceTrace {
   history_omitted: number;
   branch_id?: string;
   status?: "generating" | "completed" | "failed";
-  context_mode?: "full_document";
+  context_mode?: "full_document" | "segmented";
+  active_packs?: string[];
+  recalled_packs?: string[];
+  omitted_packs?: string[];
+  static_core_characters?: number;
   created_at?: string;
   model_label?: string;
   total_characters?: number;
@@ -118,6 +122,12 @@ function buildCheckpoint(seed: CheckpointSeed) {
     intro_pending: false, gate_queue: false, inventory: [], relationships: seed.relationship ?? "none",
     cg06_doorway: visibility === "face_to_face" && identified && seed.location === "courtyard",
     facts: [seed.opening],
+    // Presets after the first night and the sandbox’s “旧忆已回笼” switch
+    // explicitly start after the dream. Their milestone time may be the
+    // checkpoint itself, so elapsed time alone cannot establish this.
+    ...(seed.calendar?.milestones?.player_first_sleep && {
+      host: { maps: [], notes: [], story_flags: ["first_dream_done"] },
+    }),
     calendar: {
       ...calendarFor(initial), ...seed.calendar, clock: seed.clock,
       recognized_pianpian: visibility !== "unknown_voice" && (seed.calendar?.recognized_pianpian ?? identified),

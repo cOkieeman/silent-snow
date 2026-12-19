@@ -52,7 +52,7 @@ export function displayBlocks(branch: Pick<BranchRow,"expression_revisions">, ca
   return candidate.blocks.map(block => texts.has(block.block_id) ? { ...block, text:texts.get(block.block_id)! } : block);
 }
 
-export function displayResponsePoint(branch: BranchRow, candidate: CandidateRow | null, point: ResponsePoint): ResponsePoint {
+export function displayResponsePoint(branch: BranchRow, candidate: Pick<CandidateRow, "candidate_id" | "blocks"> | null, point: ResponsePoint): ResponsePoint {
   if (point.type !== "npc_question_pending" || !candidate || !branch.expression_revisions?.length) return point;
   const source = candidate.blocks.at(-1);
   if (source?.kind !== "dialogue" || !source.text.includes(point.question)) return point;

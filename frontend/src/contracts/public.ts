@@ -391,6 +391,10 @@ export interface TurnSourceTrace {
   branch_id?: string;
   status?: 'generating' | 'completed' | 'failed';
   context_mode?: 'full_document' | 'segmented';
+  active_packs?: string[];
+  recalled_packs?: string[];
+  omitted_packs?: string[];
+  static_core_characters?: number;
   created_at?: string;
   model_label?: string;
   sources: Array<{ ref: string; characters: number; truncated: boolean }>;

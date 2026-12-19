@@ -4,7 +4,7 @@ import type { WorldEvent } from "@xueluo/contracts/internal";
 import { inputRule } from "../domain/content-guard.js";
 import { reduceEvent, reduceEvents } from "../domain/reducer.js";
 import { lockRoll, makeDecision } from "../domain/rules.js";
-import { gateOpening } from "../retrieval/index.js";
+import { assertNoReservedPhrases } from "../domain/narrative.js";
 import { fastForwardBudget } from "../domain/fast-forward.js";
 import { displayBlocks } from "../domain/expression.js";
 import type { SqliteRepository, StoryTransaction } from "../storage/index.js";
@@ -44,7 +44,8 @@ async function replayOperation(tx: StoryTransaction, cid: string, previous: Oper
   return { result, scheduled: queued ? job.turn_id : undefined };
 }
 
-export async function submit(repo: SqliteRepository, jobs: JobRunner, cid: string, input: PlayerCommand): Promise<CommandResult> {
+export async function submit(repo: SqliteRepository, jobs: JobRunner, cid: string, input: PlayerCommand,
+  gateNarration: () => Promise<string>): Promise<CommandResult> {
   const parsed = PlayerCommandSchema.safeParse(input);
   if (!parsed.success || parsed.data.campaign_id !== cid) return { ok: false, error: failure("INVALID_INPUT") };
   const command = parsed.data;
@@ -74,7 +75,7 @@ export async function submit(repo: SqliteRepository, jobs: JobRunner, cid: strin
           message: "本作不展开色情描写。请换一种方式行动。",
         });
       }
-      const dispatched = alreadyCommitted ? { turn: target } : await dispatch(tx, campaign, branch, command, reject);
+      const dispatched = alreadyCommitted ? { turn: target } : await dispatch(tx, campaign, branch, command, reject, gateNarration);
       const active = campaign.active_branch_id === branch.branch_id ? branch : await loadBranch(tx, cid, campaign.active_branch_id);
       const result: CommandResult = {
         ok: true, operation_id: command.operation_id, turn_id: dispatched.turn?.turn_id ?? null,
@@ -103,7 +104,12 @@ export async function submit(repo: SqliteRepository, jobs: JobRunner, cid: strin
 }
 
 async function dispatch(tx: StoryTransaction, campaign: CampaignRow, branch: BranchRow, command: PlayerCommand,
-  reject: (code: Parameters<typeof failure>[0]) => never): Promise<Dispatch> {
+  reject: (code: Parameters<typeof failure>[0]) => never, gateNarration: () => Promise<string>): Promise<Dispatch> {
+  async function enterGate() {
+    const narration = await gateNarration();
+    assertNoReservedPhrases(narration);
+    return commitDirect(tx, campaign, branch, command, "narration", narration, [{ type: "intro_entered" }]);
+  }
   const cid = campaign.campaign_id;
   const pending = branch.pending_turn_id ? await loadTurn(tx, cid, branch.pending_turn_id) : null;
   const decision = await loadDecision(tx, cid, pending);
@@ -113,7 +119,7 @@ async function dispatch(tx: StoryTransaction, campaign: CampaignRow, branch: Bra
     case "confirm_intro": {
       if (!branch.state.intro_pending || (pending && !canLeaveQuestion(pending, decision))) reject("FORBIDDEN");
       branch.pending_turn_id = null;
-      const turn = await commitDirect(tx, campaign, branch, command, "narration", gateOpening, [{ type: "intro_entered" }]);
+      const turn = await enterGate();
       return { turn };
     }
     case "select_specialty": {
@@ -187,7 +193,7 @@ async function dispatch(tx: StoryTransaction, campaign: CampaignRow, branch: Bra
       }
       if (!canNarrate(branch.state, command.command_type)) return reject("FORBIDDEN");
       if (branch.state.intro_pending && command.command_type === "player_action") {
-        await commitDirect(tx, campaign, branch, command, "narration", gateOpening, [{ type: "intro_entered" }]);
+        await enterGate();
       }
       const turn = newTurn(branch, command, "accepted");
       await queueJob(tx, campaign, branch, turn, "action");

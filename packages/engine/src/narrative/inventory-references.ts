@@ -23,6 +23,23 @@ export function inventoryReferences(items: readonly string[], stable = true): Ma
   return entries;
 }
 
+// Only the last, balanced use note may be extra. Earlier qualifiers belong
+// to the physical item, so a shortened or paraphrased name cannot match.
+export function resolveGivenItem(item: string, items: readonly string[], refs?: ReadonlyMap<string, string>): string {
+  const exact = refs?.get(item);
+  if (exact || items.includes(item)) return exact ?? item;
+  const note = /(?:（([^（）()\r\n]+)）|\(([^（）()\r\n]+)\))[ \t]*$/u.exec(item);
+  if (!note || !(note[1] ?? note[2])?.trim() || itemToken.test(note[0])) return item;
+  const name = item.slice(0, note.index).trimEnd();
+  const keyed = refs?.get(name);
+  if (keyed) return keyed;
+  // A duplicate would be spent twice by the exact-string reducer. A key
+  // absent from this branch must never fall back to a legacy literal.
+  if (!name || itemToken.test(name)) return item;
+  const index = items.indexOf(name);
+  return index >= 0 && index === items.lastIndexOf(name) ? name : item;
+}
+
 // Previous Beta wire format, retained solely for the disabled switch.
 function legacyReferences(items: readonly string[]) {
   if (!items.length || items.length > 16 || !items.some(item => /[（(]/u.test(item))) return;

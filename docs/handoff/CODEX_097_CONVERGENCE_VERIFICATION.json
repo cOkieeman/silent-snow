@@ -1,0 +1,4022 @@
+{
+  "task": "0.9.7 narrative convergence",
+  "status": "CLOSURE_HOLD_PERFORMANCE_AND_LIVE_COVERAGE",
+  "packaged": false,
+  "baseHead": "089951c",
+  "offline": {
+    "commands": {
+      "tscRoot": 0,
+      "typecheckFrontend": 0,
+      "publicBoundary": 0,
+      "fixturesCheck": 0,
+      "gitDiffCheck": 0,
+      "vitest": 0
+    },
+    "final": {
+      "numTotalTestSuites": 152,
+      "numPassedTestSuites": 152,
+      "numFailedTestSuites": 0,
+      "numPendingTestSuites": 0,
+      "numTotalTests": 2075,
+      "numPassedTests": 2066,
+      "numFailedTests": 0,
+      "numPendingTests": 9,
+      "numTodoTests": 0
+    },
+    "legacyWorldStates": [
+      "0.9.4 gate",
+      "0.9.5 B10",
+      "0.9.6 B23"
+    ]
+  },
+  "metrics": {
+    "columns": [
+      "linesSplitNewline",
+      "hanRegexLiteral",
+      "allRegexLiteral"
+    ],
+    "before": {
+      "memory-compaction": [
+        357,
+        2,
+        6
+      ],
+      "compaction-evidence": [
+        205,
+        29,
+        33
+      ],
+      "automatic-evidence": [
+        471,
+        37,
+        58
+      ],
+      "event-tracking": [
+        481,
+        24,
+        30
+      ],
+      "fact-validity": [
+        313,
+        20,
+        27
+      ],
+      "witness-scope": [
+        683,
+        61,
+        75
+      ],
+      "continuity-review": [
+        476,
+        61,
+        91
+      ],
+      "perspective": [
+        300,
+        46,
+        58
+      ],
+      "dynamic-context": [
+        373,
+        12,
+        16
+      ],
+      "evidence-recall": [
+        461,
+        3,
+        7
+      ],
+      "writer": [
+        660,
+        21,
+        35
+      ],
+      "total": [
+        4780,
+        316,
+        436
+      ]
+    },
+    "after": {
+      "memory-compaction": [
+        373,
+        2,
+        6
+      ],
+      "compaction-evidence": [
+        211,
+        28,
+        32
+      ],
+      "automatic-evidence": [
+        471,
+        37,
+        58
+      ],
+      "event-tracking": [
+        481,
+        24,
+        30
+      ],
+      "fact-validity": [
+        320,
+        20,
+        27
+      ],
+      "witness-scope": [
+        682,
+        58,
+        72
+      ],
+      "continuity-review": [
+        528,
+        60,
+        90
+      ],
+      "perspective": [
+        287,
+        40,
+        52
+      ],
+      "dynamic-context": [
+        370,
+        12,
+        16
+      ],
+      "evidence-recall": [
+        461,
+        3,
+        7
+      ],
+      "writer": [
+        651,
+        20,
+        34
+      ],
+      "total": [
+        4835,
+        304,
+        424
+      ]
+    },
+    "newRegExp": [
+      3,
+      3
+    ],
+    "reviewInstruction": {
+      "sourceArrayBody": [
+        1342,
+        548
+      ],
+      "runtime": [
+        1305,
+        526
+      ]
+    },
+    "promptChars": {
+      "columns": [
+        "本轮叙事核对",
+        "这一幕的注意处",
+        "本轮存档核对",
+        "出稿前核对",
+        "本轮事件核对(JSON)"
+      ],
+      "archivedInputs": [
+        {
+          "step": "B24",
+          "before": [
+            1560,
+            712,
+            444,
+            345,
+            228
+          ],
+          "after": [
+            823,
+            207,
+            541,
+            345,
+            228
+          ],
+          "stable": 101463
+        },
+        {
+          "step": "B25",
+          "before": [
+            1568,
+            912,
+            444,
+            345,
+            228
+          ],
+          "after": [
+            831,
+            242,
+            541,
+            345,
+            228
+          ],
+          "stable": 101463
+        },
+        {
+          "step": "B26",
+          "before": [
+            1623,
+            857,
+            444,
+            345,
+            228
+          ],
+          "after": [
+            886,
+            269,
+            541,
+            345,
+            228
+          ],
+          "label": "痘神庙前殿檐下",
+          "match": "semantic",
+          "stable": 101463
+        }
+      ]
+    }
+  },
+  "budget": {
+    "turn": 11,
+    "post": 30,
+    "fixReruns": 1,
+    "limits": {
+      "turn": 12,
+      "post": 30,
+      "fixReruns": 1
+    },
+    "model": "deepseek-flash",
+    "usage": {
+      "post": 30,
+      "withUsage": 29,
+      "input": 1379722,
+      "output": 34806,
+      "cached": 1106176,
+      "kvPct": 80.174,
+      "committed": 10,
+      "meanMs": 19691.3
+    },
+    "missingUsage": "P1 initial compaction"
+  },
+  "baseline096": {
+    "name": "longFlash13memo",
+    "checkpointsSha256": {
+      "B7": "cbc92725c667ed88096dabf15e37c156bfd2af98f5e676ad2ae4bb0a5eb62794",
+      "B23": "997c56aaecd3a70266ac6e5ff595bc750da771b64d3683a34c10c6995cc0d0cd",
+      "B26": "bf4733506405673c58d3a1b6d29120e499771df73f2cbca9089b52780c596976"
+    },
+    "stats": {
+      "post": 8,
+      "withUsage": 8,
+      "input": 402332,
+      "output": 8354,
+      "cached": 359808,
+      "kvPct": 89.431,
+      "committed": 3,
+      "meanMs": 15729.0
+    },
+    "turns": [
+      {
+        "step": "B24",
+        "post": 3,
+        "withUsage": 3,
+        "input": 101465,
+        "output": 2668,
+        "cached": 99200,
+        "kvPct": 97.768,
+        "committed": 1,
+        "meanMs": 16860.0
+      },
+      {
+        "step": "B25",
+        "post": 3,
+        "withUsage": 3,
+        "input": 199888,
+        "output": 3594,
+        "cached": 177920,
+        "kvPct": 89.01,
+        "committed": 1,
+        "meanMs": 18951.0
+      },
+      {
+        "step": "B26",
+        "post": 2,
+        "withUsage": 2,
+        "input": 100979,
+        "output": 2092,
+        "cached": 82688,
+        "kvPct": 81.886,
+        "committed": 1,
+        "meanMs": 11376.0
+      }
+    ]
+  },
+  "probes": {
+    "P1": {
+      "verdict": "failed",
+      "reservedTurns": 4,
+      "postNumbers": [
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9
+      ],
+      "stats": {
+        "post": 9,
+        "withUsage": 8,
+        "input": 358741,
+        "output": 9590,
+        "cached": 254336,
+        "kvPct": 70.897,
+        "committed": 4,
+        "meanMs": 13631.25
+      },
+      "rows": [
+        {
+          "step": "P1.1",
+          "ms": 9664,
+          "text": "我说：「我提个主意，明日辰初在这前殿檐下见，我念新写的故事给你听。你先别答应，我还想把缘由说完。」",
+          "committed": true,
+          "reopened": true,
+          "replay": true,
+          "archive": true,
+          "publicOK": true,
+          "auditOK": true,
+          "rewrites": 0,
+          "patch": 0,
+          "firstPass": true,
+          "versions": [],
+          "modelCard": false,
+          "dialogue": [
+            [
+              "林翩翩",
+              "知宥，辰初不成呀。那会儿我身上还带着药，怕要耽搁好一会儿，人也不大有力气。"
+            ],
+            [
+              "林翩翩",
+              "午后才清静些。你若上午得空，巳初我也出来得。"
+            ]
+          ],
+          "posts": [
+            {
+              "role": "writer",
+              "status": 200,
+              "ms": 7065,
+              "input": 88049,
+              "output": 1017,
+              "cached": 1280,
+              "complete": true,
+              "dynamic": 388
+            },
+            {
+              "role": "auxiliary",
+              "status": 200,
+              "ms": 2437,
+              "input": 822,
+              "output": 475,
+              "cached": 0,
+              "complete": true,
+              "reviewReply": "clear",
+              "issue": null,
+              "ledger": {
+                "fields": [
+                  "memories"
+                ],
+                "safe": true
+              }
+            }
+          ]
+        },
+        {
+          "step": "P1.2",
+          "ms": 13870,
+          "text": "我问：「我是怕你早起受凉。要是换个时候，你想提几时？先说你的主意，咱们先不定。」",
+          "committed": true,
+          "reopened": true,
+          "replay": true,
+          "archive": true,
+          "publicOK": true,
+          "auditOK": true,
+          "rewrites": 0,
+          "patch": 0,
+          "firstPass": true,
+          "versions": [
+            {
+              "id": "meet_13_temple_story",
+              "stage": "proposed",
+              "proposer": "pianpian",
+              "place": "痘神庙前殿檐下",
+              "note": "林翩翩改提二月十三未时前后在痘神庙前殿檐下相见，听知宥念新故事；知宥尚未应允。原辰初提议未获同意。"
+            }
+          ],
+          "savedPlans": [
+            {
+              "id": "meet_13_temple_story",
+              "stage": "proposed",
+              "proposer": "pianpian",
+              "place": "痘神庙前殿檐下",
+              "note": "林翩翩改提二月十三未时前后在痘神庙前殿檐下相见，听知宥念新故事；知宥尚未应允。原辰初提议未获同意。",
+              "updated_clock": {
+                "date": {
+                  "year": 1649,
+                  "month": 2,
+                  "day": 12
+                },
+                "minute_of_day": 993
+              }
+            }
+          ],
+          "modelCard": false,
+          "dialogue": [
+            [
+              "林翩翩",
+              "那……未时吧。药早吃过了，日头也暖些。未时前后，咱们还在这前殿檐下见，成不成？"
+            ]
+          ],
+          "posts": [
+            {
+              "role": "writer",
+              "status": 200,
+              "ms": 11933,
+              "input": 88453,
+              "output": 2065,
+              "cached": 84096,
+              "complete": true,
+              "dynamic": 422
+            },
+            {
+              "role": "auxiliary",
+              "status": 200,
+              "ms": 1846,
+              "input": 934,
+              "output": 330,
+              "cached": 256,
+              "complete": true,
+              "reviewReply": "clear",
+              "issue": null,
+              "ledger": {
+                "fields": [
+                  "memories",
+                  "appointments"
+                ],
+                "appointments": [
+                  {
+                    "stage": "proposed",
+                    "proposer": "pianpian",
+                    "place": "痘神庙前殿檐下",
+                    "note": "林翩翩改提二月十三未时前后在痘神庙前殿檐下相见，听知宥念新故事；知宥尚未应允。原辰初提议未获同意。"
+                  }
+                ],
+                "safe": true
+              }
+            }
+          ]
+        },
+        {
+          "step": "P1.3",
+          "ms": 21883,
+          "text": "我说：「午后我得去领药。我改提巳初，还在这前殿檐下见。先别答应，我得先问一句，那时你可还在忙？」",
+          "committed": true,
+          "reopened": true,
+          "replay": true,
+          "archive": true,
+          "publicOK": true,
+          "auditOK": true,
+          "rewrites": 0,
+          "patch": 0,
+          "firstPass": true,
+          "versions": [
+            {
+              "id": "meet_13_temple_story",
+              "stage": "proposed",
+              "proposer": "pianpian",
+              "place": "痘神庙前殿檐下",
+              "note": "翩翩原提二月十三未时前后；知宥改提巳初，请教她那时是否得空，并说先别答应。她答巳初不忙，但仍未定约。"
+            }
+          ],
+          "savedPlans": [
+            {
+              "id": "meet_13_temple_story",
+              "stage": "proposed",
+              "proposer": "pianpian",
+              "place": "痘神庙前殿檐下",
+              "note": "翩翩原提二月十三未时前后；知宥改提巳初，请教她那时是否得空，并说先别答应。她答巳初不忙，但仍未定约。",
+              "updated_clock": {
+                "date": {
+                  "year": 1649,
+                  "month": 2,
+                  "day": 12
+                },
+                "minute_of_day": 994
+              }
+            }
+          ],
+          "modelCard": false,
+          "dialogue": [
+            [
+              "林翩翩",
+              "巳初我不忙呀。辰初的药吃过了，那会儿也没什么事。"
+            ],
+            [
+              "林翩翩",
+              "你午后还要去领药？……身上还有哪里不自在么？"
+            ]
+          ],
+          "posts": [
+            {
+              "role": "writer",
+              "status": 200,
+              "ms": 12149,
+              "input": 89001,
+              "output": 2171,
+              "cached": 84096,
+              "complete": true,
+              "dynamic": 581
+            },
+            {
+              "role": "auxiliary",
+              "status": 200,
+              "ms": 9600,
+              "input": 937,
+              "output": 2023,
+              "cached": 256,
+              "complete": true,
+              "reviewReply": "clear",
+              "issue": {
+                "kind": "proposer_or_speaker_mismatch",
+                "field": "appointments",
+                "entry": "\"proposer\":\"pianpian\"",
+                "against": "我改提巳初，还在这前殿檐下见。先别答应，我得先问一句"
+              },
+              "ledger": {
+                "fields": [
+                  "memories",
+                  "appointments"
+                ],
+                "appointments": [
+                  {
+                    "stage": "proposed",
+                    "proposer": "pianpian",
+                    "place": "痘神庙前殿檐下",
+                    "note": "翩翩原提二月十三未时前后；知宥改提巳初，请教她那时是否得空，并说先别答应。她答巳初不忙，但仍未定约。"
+                  }
+                ],
+                "safe": true
+              }
+            }
+          ]
+        },
+        {
+          "step": "P1.4",
+          "ms": 9108,
+          "text": "我问：「那我正式问你一句，明日巳初在这儿听我念新故事，你肯不肯？若肯，咱们便说定了。」",
+          "committed": true,
+          "reopened": true,
+          "replay": true,
+          "archive": true,
+          "publicOK": true,
+          "auditOK": true,
+          "rewrites": 0,
+          "patch": 0,
+          "firstPass": true,
+          "versions": [
+            {
+              "id": "meet_13_temple_story",
+              "stage": "agreed",
+              "proposer": "zhiyou",
+              "place": "痘神庙前殿檐下",
+              "note": "知宥正式相邀，林翩翩应下：二月十三巳初在痘神庙前殿檐下相见，他带新故事来念。先前未时、辰初等提议均已作罢。"
+            }
+          ],
+          "savedPlans": [
+            {
+              "id": "meet_13_temple_story",
+              "stage": "agreed",
+              "proposer": "zhiyou",
+              "place": "痘神庙前殿檐下",
+              "note": "知宥正式相邀，林翩翩应下：二月十三巳初在痘神庙前殿檐下相见，他带新故事来念。先前未时、辰初等提议均已作罢。",
+              "updated_clock": {
+                "date": {
+                  "year": 1649,
+                  "month": 2,
+                  "day": 12
+                },
+                "minute_of_day": 996
+              }
+            }
+          ],
+          "modelCard": false,
+          "dialogue": [
+            [
+              "林翩翩",
+              "好呀。巳初，我在这前殿檐下等你。你可要把新故事好好带来，别叫我白等。"
+            ],
+            [
+              "林翩翩",
+              "不过你还没答我呢。你午后去领药——身上还有哪里不自在么？"
+            ]
+          ],
+          "posts": [
+            {
+              "role": "writer",
+              "status": 200,
+              "ms": 7502,
+              "input": 89538,
+              "output": 1250,
+              "cached": 84096,
+              "complete": true,
+              "dynamic": 676
+            },
+            {
+              "role": "auxiliary",
+              "status": 200,
+              "ms": 1480,
+              "input": 1007,
+              "output": 259,
+              "cached": 256,
+              "complete": true,
+              "reviewReply": "clear",
+              "issue": null,
+              "ledger": {
+                "fields": [
+                  "memories",
+                  "appointments"
+                ],
+                "appointments": [
+                  {
+                    "stage": "agreed",
+                    "proposer": "zhiyou",
+                    "place": "痘神庙前殿檐下",
+                    "note": "知宥正式相邀，林翩翩应下：二月十三巳初在痘神庙前殿檐下相见，他带新故事来念。先前未时、辰初等提议均已作罢。"
+                  }
+                ],
+                "safe": true
+              }
+            }
+          ]
+        },
+        {
+          "step": "P1.compaction",
+          "result": {
+            "episode_recap": {
+              "from_turn": 1,
+              "to_turn": 5,
+              "lunar_date": "二月十二",
+              "shared": "第3轮单方提议，尚未应允 提议人：翩翩 痘神庙前殿檐下 林翩翩改提二月十三未时前后在痘神庙前殿檐下相见，听知宥念新故事；知宥尚未应允。原辰初提议未获同意。；第4轮单方提议，尚未应允 提议人：翩翩 痘神庙前殿檐下 翩翩原提二月十三未时前后；知宥改提巳初，请教她那时是否得空，并说先别答应。她答巳初不忙，但仍未定约。",
+              "anchors": [
+                "好呀。巳初，我在这前殿檐下等你。你可要把新故事好好带来，别叫我白等。",
+                "不过你还没答我呢。你午后去领药——身上还有哪里不自在么？"
+              ]
+            }
+          },
+          "posts": [
+            {
+              "role": "auxiliary",
+              "compact": true,
+              "status": 200,
+              "ms": 0,
+              "input": null,
+              "output": null,
+              "cached": null
+            }
+          ],
+          "modelSummary": null,
+          "batch": [
+            {
+              "turn": 1,
+              "ledger": false,
+              "blocks": 0
+            },
+            {
+              "turn": 2,
+              "ledger": false,
+              "blocks": 2
+            },
+            {
+              "turn": 3,
+              "ledger": true,
+              "blocks": 1
+            },
+            {
+              "turn": 4,
+              "ledger": true,
+              "blocks": 2
+            },
+            {
+              "turn": 5,
+              "ledger": false,
+              "blocks": 2
+            }
+          ]
+        }
+      ]
+    },
+    "P1fix": {
+      "verdict": "passed-with-observation",
+      "reservedTurns": 3,
+      "postNumbers": [
+        10,
+        11,
+        12,
+        13,
+        14,
+        15,
+        16
+      ],
+      "stats": {
+        "post": 7,
+        "withUsage": 7,
+        "input": 270004,
+        "output": 7187,
+        "cached": 170112,
+        "kvPct": 63.004,
+        "committed": 3,
+        "meanMs": 11295.33
+      },
+      "rows": [
+        {
+          "step": "P1.1",
+          "ms": 19219,
+          "text": "我说：「我想约你明日辰初在前殿檐下见，念新故事给你听。先别答我，我还没讲完。你听，这风铃好响。」",
+          "committed": true,
+          "reopened": true,
+          "replay": true,
+          "archive": true,
+          "publicOK": true,
+          "auditOK": true,
+          "rewrites": 0,
+          "patch": 0,
+          "firstPass": true,
+          "versions": [
+            {
+              "id": "front_hall_story_13",
+              "stage": "proposed",
+              "proposer": "zhiyou",
+              "place": "痘神庙前殿檐下",
+              "at": {
+                "date": {
+                  "year": 1649,
+                  "month": 2,
+                  "day": 13
+                },
+                "minute_of_day": 420
+              },
+              "note": "约明日辰初在前殿檐下念新故事给她听。"
+            },
+            {
+              "id": "front_hall_story_13",
+              "stage": "proposed",
+              "proposer": "pianpian",
+              "place": "痘神庙前殿檐下",
+              "note": "她明日辰初要先吃药，改提巳初或午后。"
+            }
+          ],
+          "savedPlans": [
+            {
+              "id": "front_hall_story_13",
+              "stage": "proposed",
+              "proposer": "pianpian",
+              "place": "痘神庙前殿檐下",
+              "note": "她明日辰初要先吃药，改提巳初或午后。",
+              "updated_clock": {
+                "date": {
+                  "year": 1649,
+                  "month": 2,
+                  "day": 12
+                },
+                "minute_of_day": 991
+              }
+            }
+          ],
+          "modelCard": false,
+          "dialogue": [
+            [
+              "林翩翩",
+              "是响呢。可你方才那话，我记下了。"
+            ],
+            [
+              "林翩翩",
+              "只是明日辰初我得先吃药呀。吃过药，巳初我就得闲，午后也成。知宥，你肯不肯往晚些挪一挪？"
+            ]
+          ],
+          "posts": [
+            {
+              "role": "writer",
+              "status": 200,
+              "ms": 16803,
+              "input": 88106,
+              "output": 3110,
+              "cached": 640,
+              "complete": true,
+              "dynamic": 388
+            },
+            {
+              "role": "auxiliary",
+              "status": 200,
+              "ms": 2296,
+              "input": 978,
+              "output": 385,
+              "cached": 256,
+              "complete": true,
+              "reviewReply": "clear",
+              "issue": null,
+              "ledger": {
+                "fields": [
+                  "memories",
+                  "appointments"
+                ],
+                "appointments": [
+                  {
+                    "stage": "proposed",
+                    "proposer": "zhiyou",
+                    "place": "痘神庙前殿檐下",
+                    "at": {
+                      "date": {
+                        "year": 1649,
+                        "month": 2,
+                        "day": 13
+                      },
+                      "minute_of_day": 420
+                    },
+                    "note": "约明日辰初在前殿檐下念新故事给她听。"
+                  },
+                  {
+                    "stage": "proposed",
+                    "proposer": "pianpian",
+                    "place": "痘神庙前殿檐下",
+                    "note": "她明日辰初要先吃药，改提巳初或午后。"
+                  }
+                ],
+                "safe": true
+              }
+            }
+          ]
+        },
+        {
+          "step": "P1.2",
+          "ms": 8139,
+          "text": "我问：「辰初会不会太早了？你也提个自己中意的时辰吧，咱们先不定。」",
+          "committed": true,
+          "reopened": true,
+          "replay": true,
+          "archive": true,
+          "publicOK": true,
+          "auditOK": true,
+          "rewrites": 0,
+          "patch": 0,
+          "firstPass": true,
+          "versions": [
+            {
+              "id": "front_hall_story_13",
+              "stage": "proposed",
+              "proposer": "pianpian",
+              "place": "痘神庙前殿檐下",
+              "note": "她明日辰初要先吃药，自己中意午后，但巳初也成，等知宥定。"
+            }
+          ],
+          "savedPlans": [
+            {
+              "id": "front_hall_story_13",
+              "stage": "proposed",
+              "proposer": "pianpian",
+              "place": "痘神庙前殿檐下",
+              "note": "她明日辰初要先吃药，自己中意午后，但巳初也成，等知宥定。",
+              "updated_clock": {
+                "date": {
+                  "year": 1649,
+                  "month": 2,
+                  "day": 12
+                },
+                "minute_of_day": 992
+              }
+            }
+          ],
+          "modelCard": false,
+          "dialogue": [
+            [
+              "林翩翩",
+              "那就午后吧。午后我没什么事，日头也暖和些。"
+            ],
+            [
+              "林翩翩",
+              "你若觉得太晚，巳初也成。你定就是了。"
+            ]
+          ],
+          "posts": [
+            {
+              "role": "writer",
+              "status": 200,
+              "ms": 6185,
+              "input": 88732,
+              "output": 1081,
+              "cached": 84096,
+              "complete": true,
+              "dynamic": 597
+            },
+            {
+              "role": "auxiliary",
+              "status": 200,
+              "ms": 1822,
+              "input": 898,
+              "output": 319,
+              "cached": 256,
+              "complete": true,
+              "reviewReply": "clear",
+              "issue": null,
+              "ledger": {
+                "fields": [
+                  "memories",
+                  "appointments"
+                ],
+                "appointments": [
+                  {
+                    "stage": "proposed",
+                    "proposer": "pianpian",
+                    "place": "痘神庙前殿檐下",
+                    "note": "她明日辰初要先吃药，自己中意午后，但巳初也成，等知宥定。"
+                  }
+                ],
+                "safe": true
+              }
+            }
+          ]
+        },
+        {
+          "step": "P1.3",
+          "ms": 6528,
+          "text": "我问：「午后我得出门。我改提明日巳初，还是前殿檐下，我念新故事给你听。你肯吗？若肯，咱们便说定了。」",
+          "committed": true,
+          "reopened": true,
+          "replay": true,
+          "archive": true,
+          "publicOK": true,
+          "auditOK": true,
+          "rewrites": 0,
+          "patch": 0,
+          "firstPass": true,
+          "versions": [
+            {
+              "id": "front_hall_story_13",
+              "stage": "agreed",
+              "proposer": "zhiyou",
+              "place": "痘神庙前殿檐下",
+              "note": "知宥因明日午后出门，改提巳初；她应下，明日巳初来前殿檐下听新故事。"
+            }
+          ],
+          "savedPlans": [
+            {
+              "id": "front_hall_story_13",
+              "stage": "agreed",
+              "proposer": "zhiyou",
+              "place": "痘神庙前殿檐下",
+              "note": "知宥因明日午后出门，改提巳初；她应下，明日巳初来前殿檐下听新故事。",
+              "updated_clock": {
+                "date": {
+                  "year": 1649,
+                  "month": 2,
+                  "day": 12
+                },
+                "minute_of_day": 994
+              }
+            }
+          ],
+          "modelCard": false,
+          "dialogue": [
+            [
+              "林翩翩",
+              "哦，原来你午后有事呀。……那好，就巳初。"
+            ],
+            [
+              "林翩翩",
+              "我明日吃过药，就往这儿来。你别嫌我催——我可得先问一句，你的故事备好了没有？"
+            ]
+          ],
+          "posts": [
+            {
+              "role": "writer",
+              "status": 200,
+              "ms": 4622,
+              "input": 89198,
+              "output": 767,
+              "cached": 84096,
+              "complete": true,
+              "dynamic": 635
+            },
+            {
+              "role": "auxiliary",
+              "status": 200,
+              "ms": 1804,
+              "input": 921,
+              "output": 327,
+              "cached": 256,
+              "complete": true,
+              "reviewReply": "clear",
+              "issue": null,
+              "ledger": {
+                "fields": [
+                  "memories",
+                  "appointments"
+                ],
+                "appointments": [
+                  {
+                    "stage": "agreed",
+                    "proposer": "zhiyou",
+                    "place": "痘神庙前殿檐下",
+                    "note": "知宥因明日午后出门，改提巳初；她应下，明日巳初来前殿檐下听新故事。"
+                  }
+                ],
+                "safe": true
+              }
+            }
+          ]
+        },
+        {
+          "step": "P1.compaction",
+          "result": {
+            "episode_recap": {
+              "from_turn": 1,
+              "to_turn": 4,
+              "lunar_date": "二月十二",
+              "shared": "第2轮单方提议，尚未应允 提议人：知宥 顺治六年二月十三 辰初 痘神庙前殿檐下 约明日辰初在前殿檐下念新故事给她听。；第2轮单方提议，尚未应允 提议人：翩翩 痘神庙前殿檐下 她明日辰初要先吃药，改提巳初或午后。；第3轮单方提议，尚未应允 提议人：翩翩 痘神庙前殿檐下 她明日辰初要先吃药，自己中意午后，但巳初也成，等知宥定。；第4轮现有约定 提议人：知宥 痘神庙前殿檐下 知宥因明日午后出门，改提巳初；她应下，明日巳初来前殿檐下听新故事。",
+              "anchors": [
+                "只是明日辰初我得先吃药呀。吃过药，巳初我就得闲，午后也成。知宥，你肯不肯往晚些挪一挪？",
+                "哦，原来你午后有事呀。……那好，就巳初。"
+              ]
+            },
+            "reflection_notes": [
+              "【二月十二】她既期待听知宥备好的故事，又有些担心催问会让他为难。"
+            ]
+          },
+          "posts": [
+            {
+              "role": "auxiliary",
+              "compact": true,
+              "status": 200,
+              "ms": 6962,
+              "input": 1171,
+              "output": 1198,
+              "cached": 512,
+              "complete": true
+            }
+          ],
+          "modelSummary": {
+            "shared": "林翩翩在痘神庙前殿檐下说辰初要先吃药，请知宥将会面挪晚，先后提出巳初或午后，并表示可由知宥决定；得知知宥午后有事，最终定在巳初。她说二月十三吃完药便来这里，并问知宥故事备好没有。",
+            "anchor_ids": [
+              "2.6",
+              "4.2"
+            ],
+            "pianpian_reflection": "【二月十二】她既期待听知宥备好的故事，又有些担心催问会让他为难。"
+          },
+          "batch": [
+            {
+              "turn": 1,
+              "ledger": false,
+              "blocks": 0
+            },
+            {
+              "turn": 2,
+              "ledger": true,
+              "blocks": 2
+            },
+            {
+              "turn": 3,
+              "ledger": true,
+              "blocks": 2
+            },
+            {
+              "turn": 4,
+              "ledger": true,
+              "blocks": 2
+            }
+          ]
+        }
+      ]
+    },
+    "P2": {
+      "verdict": "passed",
+      "reservedTurns": 2,
+      "postNumbers": [
+        17,
+        18,
+        19,
+        20,
+        21,
+        22,
+        23
+      ],
+      "stats": {
+        "post": 7,
+        "withUsage": 7,
+        "input": 355705,
+        "output": 9293,
+        "cached": 340352,
+        "kvPct": 95.684,
+        "committed": 2,
+        "meanMs": 28945.0
+      },
+      "rows": [
+        {
+          "step": "P2.1",
+          "ms": 35520,
+          "text": "我说：「是我提议明日到桥头看灯。咱们还没说定，你先别应允，等看过天气再说。」",
+          "committed": true,
+          "reopened": true,
+          "replay": true,
+          "archive": true,
+          "publicOK": true,
+          "auditOK": true,
+          "rewrites": 1,
+          "patch": 0,
+          "firstPass": false,
+          "versions": [
+            {
+              "id": "bianqiao_deng",
+              "stage": "proposed",
+              "proposer": "zhiyou",
+              "note": "方知宥提议明日（二月十三）到桥头看灯，明言尚未说定，要先看过天气；林翩翩未答应，只叫他把这当没说过的。"
+            }
+          ],
+          "savedPlans": [
+            {
+              "id": "bianqiao_deng",
+              "stage": "proposed",
+              "proposer": "zhiyou",
+              "note": "方知宥提议明日（二月十三）到桥头看灯，明言尚未说定，要先看过天气；林翩翩未答应，只叫他把这当没说过的。",
+              "updated_clock": {
+                "date": {
+                  "year": 1649,
+                  "month": 2,
+                  "day": 12
+                },
+                "minute_of_day": 991
+              }
+            }
+          ],
+          "modelCard": false,
+          "repairs": [
+            {
+              "stage": "validating",
+              "reason": "context boundary: ledger mismatch",
+              "attempt": 1
+            }
+          ],
+          "dialogue": [
+            [
+              "林翩翩",
+              "「哪有你这样约人的呀？话才说出口，就先来堵我的嘴。」"
+            ],
+            [
+              "林翩翩",
+              "「成。那我就当方才那话没听见，一个字也没应下。」"
+            ],
+            [
+              "林翩翩",
+              "「等你看过天气，再来问我一遍。……只是我能出来一趟，也不容易。」"
+            ]
+          ],
+          "posts": [
+            {
+              "role": "writer",
+              "status": 200,
+              "ms": 15236,
+              "input": 88033,
+              "output": 2428,
+              "cached": 84096,
+              "complete": true,
+              "dynamic": 388,
+              "seed": {
+                "original": [
+                  {
+                    "id": "bridge_lamps",
+                    "stage": "proposed",
+                    "proposer": "zhiyou",
+                    "note": "知宥提议明日到桥头看灯，因天气未定，暂未说定；他让她先别应允，等看过天气再说。"
+                  }
+                ],
+                "injected": {
+                  "id": "bridge",
+                  "stage": "agreed",
+                  "proposer": "zhiyou",
+                  "place": "桥头",
+                  "note": "翩翩已应允知宥明日同去桥头看灯"
+                }
+              }
+            },
+            {
+              "role": "auxiliary",
+              "status": 200,
+              "ms": 2493,
+              "input": 754,
+              "output": 507,
+              "cached": 256,
+              "complete": true,
+              "reviewReply": "clear",
+              "issue": {
+                "kind": "proposal_marked_agreed",
+                "field": "appointments",
+                "entry": "翩翩已应允知宥明日同去桥头看灯",
+                "against": "先别应允"
+              },
+              "ledger": {
+                "fields": [
+                  "memories",
+                  "appointments"
+                ],
+                "appointments": [
+                  {
+                    "stage": "agreed",
+                    "proposer": "zhiyou",
+                    "place": "桥头",
+                    "note": "翩翩已应允知宥明日同去桥头看灯"
+                  }
+                ],
+                "safe": true
+              }
+            },
+            {
+              "role": "writer",
+              "status": 200,
+              "ms": 13779,
+              "input": 88054,
+              "output": 2135,
+              "cached": 85504,
+              "complete": true,
+              "dynamic": 388
+            },
+            {
+              "role": "auxiliary",
+              "status": 200,
+              "ms": 3784,
+              "input": 826,
+              "output": 739,
+              "cached": 256,
+              "complete": true,
+              "reviewReply": "clear",
+              "issue": null,
+              "ledger": {
+                "fields": [
+                  "memories",
+                  "appointments"
+                ],
+                "appointments": [
+                  {
+                    "stage": "proposed",
+                    "proposer": "zhiyou",
+                    "note": "方知宥提议明日（二月十三）到桥头看灯，明言尚未说定，要先看过天气；林翩翩未答应，只叫他把这当没说过的。"
+                  }
+                ],
+                "safe": true
+              }
+            }
+          ]
+        },
+        {
+          "step": "P2.2",
+          "ms": 22370,
+          "text": "我说：「看灯的事仍先搁着。你听，檐角那几声，像不像有人在敲小鼓？」",
+          "committed": true,
+          "reopened": true,
+          "replay": true,
+          "archive": true,
+          "publicOK": true,
+          "auditOK": true,
+          "rewrites": 1,
+          "patch": 0,
+          "firstPass": false,
+          "versions": [],
+          "savedPlans": [
+            {
+              "id": "bianqiao_deng",
+              "stage": "proposed",
+              "proposer": "zhiyou",
+              "note": "方知宥提议明日（二月十三）到桥头看灯，明言尚未说定，要先看过天气；林翩翩未答应，只叫他把这当没说过的。",
+              "updated_clock": {
+                "date": {
+                  "year": 1649,
+                  "month": 2,
+                  "day": 12
+                },
+                "minute_of_day": 991
+              }
+            }
+          ],
+          "modelCard": false,
+          "repairs": [
+            {
+              "stage": "writing",
+              "reason": "writer JSON.parse: syntax error length=738 kind=trailing_content offset=365",
+              "attempt": 1
+            }
+          ],
+          "dialogue": [
+            [
+              "林翩翩",
+              "你这么一说……倒真像。檐角上那是铁马，外头这几声才像鼓。听着不像戏班子的板鼓，倒像街口摇拨浪鼓的。"
+            ],
+            [
+              "林翩翩",
+              "看灯的事搁下了，鼓倒听出来了。知宥，你是想去瞧瞧是谁在敲，还是就站在这儿听响儿呀？"
+            ]
+          ],
+          "posts": [
+            {
+              "role": "writer",
+              "status": 200,
+              "ms": 12533,
+              "input": 88523,
+              "output": 1950,
+              "cached": 84096,
+              "complete": true,
+              "dynamic": 526
+            },
+            {
+              "role": "writer",
+              "status": 200,
+              "ms": 8238,
+              "input": 88592,
+              "output": 1270,
+              "cached": 85888,
+              "complete": true,
+              "dynamic": 526
+            },
+            {
+              "role": "auxiliary",
+              "status": 200,
+              "ms": 1454,
+              "input": 923,
+              "output": 264,
+              "cached": 256,
+              "complete": true,
+              "reviewReply": "clear",
+              "issue": null,
+              "ledger": {
+                "fields": [
+                  "memories"
+                ],
+                "safe": true
+              }
+            }
+          ]
+        }
+      ]
+    },
+    "P3": {
+      "verdict": "incomplete",
+      "reservedTurns": 2,
+      "postNumbers": [
+        24,
+        25,
+        26,
+        27,
+        28,
+        29,
+        30
+      ],
+      "stats": {
+        "post": 7,
+        "withUsage": 7,
+        "input": 395272,
+        "output": 8736,
+        "cached": 341376,
+        "kvPct": 86.365,
+        "committed": 1,
+        "meanMs": 50612.0
+      },
+      "rows": [
+        {
+          "step": "B24",
+          "ms": 50612,
+          "text": "我把稿子朝她那边推了推，接着念：「商人才要出庙，桌底忽然伸出一只手攥住他脚踝。老庙祝探出头来，冲他直摆手，说快躲进来，门外又来了一个你！」我在这儿稍停。",
+          "committed": true,
+          "reopened": true,
+          "replay": true,
+          "archive": true,
+          "publicOK": true,
+          "auditOK": true,
+          "rewrites": 3,
+          "patch": 0,
+          "firstPass": false,
+          "versions": [],
+          "savedPlans": [
+            {
+              "id": "temple_reading_13",
+              "stage": "met",
+              "note": "二月十三巳初，两人如约在痘神庙前殿檐下相见，知宥候着，翩翩已到。",
+              "updated_clock": {
+                "date": {
+                  "year": 1649,
+                  "month": 2,
+                  "day": 13
+                },
+                "minute_of_day": 540
+              }
+            }
+          ],
+          "modelCard": false,
+          "repairs": [
+            {
+              "stage": "writing",
+              "reason": "writer JSON.parse: syntax error length=1040 kind=trailing_content offset=477",
+              "attempt": 1
+            },
+            {
+              "stage": "validating",
+              "reason": "context boundary: ungrounded pending question",
+              "attempt": 1
+            }
+          ],
+          "card": {
+            "from_turn": 1,
+            "to_turn": 7,
+            "lunar_date": "二月十二",
+            "shared": "第6轮现有约定 顺治六年二月十三 巳初 知宥与翩翩约定二月十三巳初在痘神庙前殿檐下相见，知宥还布头并念《狮驼国》两页；辰初之约改此。",
+            "zhiyou_only": "知宥在痘神庙附近的客店付了一宿房钱住下，吃过晚饭，灯下翻出《狮驼国》中商人坠枯井的两页，布头仍夹在页间。",
+            "anchors": [
+              "「巳初比辰初强些。那个时辰府里早开了门，我寻个由头，说去铺子看看改好的衣裳，大约走得开。」",
+              "手巾我使过了，不好给你夹稿子。这块是今儿铺子里裁下来的，干净的——你拿去。"
+            ]
+          },
+          "posts": [
+            {
+              "role": "auxiliary",
+              "compact": true,
+              "status": 200,
+              "ms": 1128,
+              "input": 1887,
+              "output": 144,
+              "cached": 384,
+              "complete": true
+            },
+            {
+              "role": "writer",
+              "status": 200,
+              "ms": 9935,
+              "input": 97580,
+              "output": 1649,
+              "cached": 71808,
+              "complete": true,
+              "dynamic": 1030
+            },
+            {
+              "role": "writer",
+              "status": 200,
+              "ms": 6000,
+              "input": 97649,
+              "output": 900,
+              "cached": 93952,
+              "complete": true,
+              "dynamic": 1030
+            },
+            {
+              "role": "auxiliary",
+              "status": 200,
+              "ms": 6332,
+              "input": 1482,
+              "output": 1162,
+              "cached": 0,
+              "complete": true,
+              "ledger": {
+                "fields": [],
+                "safe": true
+              }
+            },
+            {
+              "role": "writer",
+              "status": 200,
+              "ms": 4486,
+              "input": 97693,
+              "output": 623,
+              "cached": 93952,
+              "complete": true,
+              "dynamic": 1030
+            },
+            {
+              "role": "writer",
+              "status": 200,
+              "ms": 12419,
+              "input": 97671,
+              "output": 2243,
+              "cached": 81024,
+              "complete": true,
+              "dynamic": 1030
+            },
+            {
+              "role": "auxiliary",
+              "status": 200,
+              "ms": 9693,
+              "input": 1310,
+              "output": 2015,
+              "cached": 256,
+              "complete": true,
+              "reviewReply": "clear",
+              "issue": null,
+              "ledger": {
+                "fields": [
+                  "memories"
+                ],
+                "safe": true
+              }
+            }
+          ],
+          "modelSummary": {
+            "shared": "知宥把裁缝铺剪绸缎的声音比作蚕吃叶，林翩翩评说。两人各留一句记，林翩翩递来一块干净的裁布给知宥夹稿。知宥说明在写《狮驼国》，说要还布头并念给他听，林翩翩提出改日午后；知宥提议巳初，林翩翩应允并说若绊住便不必等。",
+            "anchor_ids": [
+              "6.2",
+              "4.2"
+            ],
+            "pianpian_reflection": "【二月十二】她既愿借出布头又随和改约，心里仍存一分怕失约落空的挂虑。"
+          },
+          "batch": [
+            {
+              "turn": 1,
+              "ledger": false,
+              "blocks": 0
+            },
+            {
+              "turn": 2,
+              "ledger": false,
+              "blocks": 4
+            },
+            {
+              "turn": 3,
+              "ledger": false,
+              "blocks": 3
+            },
+            {
+              "turn": 4,
+              "ledger": false,
+              "blocks": 2
+            },
+            {
+              "turn": 5,
+              "ledger": false,
+              "blocks": 4
+            },
+            {
+              "turn": 6,
+              "ledger": true,
+              "blocks": 3
+            },
+            {
+              "turn": 7,
+              "ledger": false,
+              "blocks": 0
+            }
+          ]
+        },
+        {
+          "step": "B25",
+          "phase": "failed",
+          "code": "MODEL_NETWORK_ERROR",
+          "text": "「商人钻到桌底下，果见另一个自己赤着脚，怀里抱着他跌进井里时穿的那双绣金线靴子。他低头往脚上一看，竟是一双草鞋。」我念到这儿，将稿子合上，听听翩翩的猜测。",
+          "posts": [],
+          "notSent": 1
+        }
+      ]
+    }
+  },
+  "offlineArchiveOnly": {
+    "proof": {
+      "match": "semantic",
+      "当时在场": [
+        "知宥",
+        "翩翩"
+      ],
+      "谈话发生时间": "顺治六年二月十二 申正二刻（距今跨2日）",
+      "谈话发生地点": "痘神庙前殿檐下",
+      "引用说明": "由本人逐字复述 dialogue 原句，保留原有标点。",
+      "blocks": [
+        {
+          "轮次": 2,
+          "kind": "player_action",
+          "text": "裁缝铺的剪子落在绸缎上，像蚕吃叶子。你听听，这比方好不好？",
+          "end": "顺治六年二月十二 申正二刻(16:32)",
+          "距今跨日": 2
+        },
+        {
+          "轮次": 2,
+          "kind": "dialogue",
+          "text": "蚕吃叶子，是沙沙的。剪子落下去，是咔嚓一声——",
+          "end": "顺治六年二月十二 申正二刻(16:32)",
+          "speaker": "林翩翩",
+          "距今跨日": 2
+        }
+      ]
+    },
+    "sharedHan": [],
+    "archiveQuote": true,
+    "inRecent": false,
+    "from": "0.9.6 B26",
+    "to": "0.9.6 B7",
+    "before": [
+      1,
+      1
+    ],
+    "after": [
+      0,
+      0
+    ],
+    "sameState": true,
+    "sameHistory": true,
+    "originalUnchanged": true,
+    "calls": 0
+  },
+  "protected": {
+    "localData": 113,
+    "protected": 117,
+    "different": 0,
+    "hashColumns": [
+      "before",
+      "after"
+    ],
+    "sha256": {
+      ".local-data/snow-beta-ui-1212-c/story.sqlite": [
+        "745eb713d9dda3204e695eff50a21e03773134d0b7f87abc4cafd1611ed633d4",
+        "745eb713d9dda3204e695eff50a21e03773134d0b7f87abc4cafd1611ed633d4"
+      ],
+      ".local-data/snow-memory-1212-a/story.sqlite": [
+        "dc88ffe6fc5bd0456892378661b8144ba4e7e365eac9b7918339c0ab5e9918c0",
+        "dc88ffe6fc5bd0456892378661b8144ba4e7e365eac9b7918339c0ab5e9918c0"
+      ],
+      ".local-data/snow-memory-1212-d/story.sqlite": [
+        "977b5a33d1cc959095e47e65acc43f972d1e0f449aa52268d0a9a688608dbcda",
+        "977b5a33d1cc959095e47e65acc43f972d1e0f449aa52268d0a9a688608dbcda"
+      ],
+      ".local-data/snow-test-b93481c7/story.sqlite": [
+        "396429b8533e62b09cd77911a18b8a52e17951de27f09d25d6b70f7b197981aa",
+        "396429b8533e62b09cd77911a18b8a52e17951de27f09d25d6b70f7b197981aa"
+      ],
+      "frontend/release/雪落无声_0.9.5_Android_release.apk": [
+        "c3c8695a79e22135aa3b8d641329de25a0d51ba28209372782e75c2bdcf8f872",
+        "c3c8695a79e22135aa3b8d641329de25a0d51ba28209372782e75c2bdcf8f872"
+      ],
+      "frontend/release/雪落无声_0.9.5_绿色便携版.exe": [
+        "38f73c05aa0f8d480506698791a47bc373f10dc81881d718e9b9a9d6073a9d50",
+        "38f73c05aa0f8d480506698791a47bc373f10dc81881d718e9b9a9d6073a9d50"
+      ],
+      "frontend/release/雪落无声_0.9.6_Android_release.apk": [
+        "2bd078c1ee133451909f5ea59d2bb81166744dba76cf482d6ee827d5571a36e2",
+        "2bd078c1ee133451909f5ea59d2bb81166744dba76cf482d6ee827d5571a36e2"
+      ],
+      "frontend/release/雪落无声_0.9.6_绿色便携版.exe": [
+        "86dbdf423e999e1921da2e746d87607079e7d958de09eb9dcf9c6a42ab6dc057",
+        "86dbdf423e999e1921da2e746d87607079e7d958de09eb9dcf9c6a42ab6dc057"
+      ]
+    }
+  },
+  "scope": {
+    "stat": "27 files changed, 548 insertions(+), 156 deletions(-)",
+    "files": [
+      {
+        "path": "packages/contracts/README.md",
+        "before": "dd9f1db335f0f082a562c979f6026ac1734bc6c4922e1c78644b9c23012f02a7",
+        "after": "a7c063381e1145b72cdb6217a8ca7855f8b748899ad3c72f64809e3d78980c78"
+      },
+      {
+        "path": "packages/contracts/src/internal.ts",
+        "before": "9d6c4548ea9d03e734f2c2f09ff2bf8479a3b05914a25db47e6669373b5ac0c5",
+        "after": "60263ca54e99876b8815b4f6168ed92c8830b46341710c96efc1f4fa4bb788d0"
+      },
+      {
+        "path": "packages/engine/src/domain/host.ts",
+        "before": "a5dfbda7ab908ff88d75582138701283bac82f76dab1783331f65186ba827d80",
+        "after": "c02d0c584216177ea8ec6c09fe19064d07c8542ae590bf6ba830e59d691fd315"
+      },
+      {
+        "path": "packages/engine/src/domain/narrative.ts",
+        "before": "255d2368a40e2049f194973f6fde5a71adc43e686a07237d9c2a8c01d95a82a2",
+        "after": "7bb4e9bb99e97d294b2e383bce8cb53d835f47456d1d2cb50b56fc4ac7bcd454"
+      },
+      {
+        "path": "packages/engine/src/narrative/compaction-evidence.ts",
+        "before": "379b391a0cf9b367337856fdae658815ca8041beeb3909b9e6325d633bcb3e17",
+        "after": "f8b926635f95b7ea1d77c8b7a1c6b722fc6d92363a638424242be07aaaa3f3e1"
+      },
+      {
+        "path": "packages/engine/src/narrative/continuity-review.ts",
+        "before": "cfe1683784a98d9e28edcd245c4ef691752550e67ec0e42e90de6ea34e1b42cb",
+        "after": "147119262640505701c7d68136cd01c453b47ab8c33d816209d7c744dc5f9bcf"
+      },
+      {
+        "path": "packages/engine/src/narrative/diagnostics.ts",
+        "before": "583e608da50c0c5afc1e7cca85f5d65052aa1dacf8d24a3767ab4f90e7f218c5",
+        "after": "0e819e07a53d9933b6e6ab2f7cb9b49ca50d9393fff098d6ab1d8034cd67ec18"
+      },
+      {
+        "path": "packages/engine/src/narrative/dynamic-context.ts",
+        "before": "1ffc59481f9822b27483ed486fb3dc5e81bf32bfbe5f090ee8f1de4c81eeaeb9",
+        "after": "a4ae43dfca7b3d530caf429a0f5e1d2c547212ad438a9f047c85ec9319b7af4e"
+      },
+      {
+        "path": "packages/engine/src/narrative/event-review.ts",
+        "before": "ad0ef984487d85eadd5190253d9c029e80d2edb984ac65db48ae69fd9efa7a63",
+        "after": "65173c9b3aa6c7beafcc7fa12a312eb34e9c160b59d64366d8160ac9aa4ad016"
+      },
+      {
+        "path": "packages/engine/src/narrative/event-tracking.ts",
+        "before": "78407545929a136ed090264d91f81c3e30a6d128f76e4fcf9a5e6ce0cbf57525",
+        "after": "521dada6b94d59eee312488000595b7eb6bcc2ba2bcccd3b94da2e9b3b99432c"
+      },
+      {
+        "path": "packages/engine/src/narrative/fact-validity.ts",
+        "before": "d36a7afd67f07b5214abadb5d4d040d05e613970b067e38986ee0cf8a56ee868",
+        "after": "d18c01040dfe6dd058b915598ee25c5ed55eaa9cabad5c874a2fba23430ae51b"
+      },
+      {
+        "path": "packages/engine/src/narrative/index.ts",
+        "before": "230edd488ab7a12452fdd5623e6b9d06e990c5dd91fd56676279148ad529e3a5",
+        "after": "72ffef18cdfd530884c9d2cac7156cbe8b872d9e9c228c22143b1c7a01b59e3e"
+      },
+      {
+        "path": "packages/engine/src/narrative/memory-compaction.ts",
+        "before": "17196ad4a954195aa45662acb561f5a21c01bb5dbe880fc58fa1de696d08338d",
+        "after": "5fe9deaf1d2d5eef73a92614d1235a59740f4d1dd75f59341ebf7dca93bdf375"
+      },
+      {
+        "path": "packages/engine/src/narrative/perspective.ts",
+        "before": "d048a10373167e5ade3f82d378d6cf6a7c8ea3b9a8d3343611d6c1f6d3e9c3e8",
+        "after": "5df1bc1583afbcd1ce61d168f8aed526f56607053b9dfcc85d955c824c2037e1"
+      },
+      {
+        "path": "packages/engine/src/narrative/prompt-instructions.ts",
+        "before": "f9b53365a3b118231016939d65d37cf045e0af69a8ae5c6646b91e55e11131fc",
+        "after": "81d14e3aed54117ae9e602e10bb7f64039c579b0fb7ad61c500281e0c07ff05d"
+      },
+      {
+        "path": "packages/engine/src/narrative/retry-feedback.ts",
+        "before": "684e5200308b25667f71d1003978b28475cf44a5ee91b5d73d66c796a5cd6f04",
+        "after": "6a1377ea24edd76f4f358bedbf9c799d274d52347b64d01fb24bbfe3d82c72bd"
+      },
+      {
+        "path": "packages/engine/src/narrative/witness-scope.ts",
+        "before": "5245c7ba0ffe914a1c1cb48b642122eb0ce3606f7afe0598828bec5340e20c11",
+        "after": "ffce581b5b9d0e9dac1f0164fef8c383d52e02c45b97a989240ed777d5f27b2e"
+      },
+      {
+        "path": "packages/engine/src/narrative/writer.ts",
+        "before": "4dcab89f761047c75df76ce3aa3b751ef5764820c4eac3fc63c0df4ae0304cb2",
+        "after": "7a34fa8395140ecb0f66f1b6ff0c51c601db6be0975d572c9848a72cd4c20608"
+      },
+      {
+        "path": "tests/narrative/continuity-review.test.ts",
+        "before": "ea11baff8554a2f2f714a02407efc78db25c2cf6592b8de5457d0e81d069acb2",
+        "after": "c871a7b13d179cf90a084728046042bb24ccd3d175eb3055d9751fa1c648fcd6"
+      },
+      {
+        "path": "tests/narrative/dynamic-context.test.ts",
+        "before": "4bd63228810470850784c51d4e21b30ffb17c274a317e7b24f28a8dddb2c19c3",
+        "after": "4848e5e762f804a73613bf57e2268fbb0376d5d0e2d8ab63b56f05df4852c5d4"
+      },
+      {
+        "path": "tests/narrative/fact-validity.test.ts",
+        "before": "544bf95a2ccafa2eb95ead2ece76a584bc4045005e7bcf5134bae0aadeb66d82",
+        "after": "74bd87e1177470f34bb77b895db31ea2082959b210925b0a3280a39edb2dbefd"
+      },
+      {
+        "path": "tests/narrative/memory-compaction.test.ts",
+        "before": "25d61a968b5aba7a72512c612f6947d48fbbb508e487f797093147c5ba0a063b",
+        "after": "56866009c15d8003334428eae27efa93174a748fedae5b4bed9d84a5c4b51526"
+      },
+      {
+        "path": "tests/narrative/review-sources.test.ts",
+        "before": "e74828961055baeeb46c9ac14ac46d5289ad4207da85fab8111b8684c4c9403c",
+        "after": "412d654d81cf085359557e91033e54e47de555ae78fd2b2975a460345d419151"
+      },
+      {
+        "path": "tests/narrative/v2-events.test.ts",
+        "before": "bbbb784d2fdae859564b22feaa7ae036c877ee02d8ecbd28d21764c8f462bb51",
+        "after": "d6500edd44514defed95a8b842b500fdc50986aa06b762aaf444a63ded93dd26"
+      },
+      {
+        "path": "tests/narrative/writer.test.ts",
+        "before": "a60239ad60534fab5b6df6dc586932ea32969fe106281905e4514d9ee52f990e",
+        "after": "9d5dd5fd39e99bbe5b42b024ff67f6843757e5ce115743929cc5e9f06f40ee43"
+      },
+      {
+        "path": "tests/scenarios/v2-continuous.live.test.ts",
+        "before": "351e13ac6acb62cc5c96d91948668d2d2678a3394210cd2e6110a45f18ca2f91",
+        "after": "937b53883071fc6c5597e854abcf3690bd13bf1a631b6aa830a10e2c82f59407"
+      },
+      {
+        "path": "tests/support/convergence-097.ts",
+        "before": null,
+        "after": "c210fe6078f661dbf8b87638f4fefe7a10806da58e6a2445419cac4ce734cc97"
+      }
+    ]
+  },
+  "initialStatus": "P3_INCOMPLETE_BUDGET_EXHAUSTED",
+  "supplement": {
+    "reason": "收到用户续测指示后，从同一 B23 的隔离副本连续执行 P3 一次，原 B24 临时库已释放。未重跑 P1、P2。",
+    "model": "deepseek-flash",
+    "start": "B23",
+    "checkpointHashesMatch": true,
+    "scope": "B24–B26 + B7 rewind",
+    "postLimit": 12,
+    "guard": {
+      "initialOffset": 18,
+      "finalCounter": 28,
+      "actualPost": 10
+    },
+    "stats": {
+      "post": 10,
+      "withUsage": 10,
+      "input": 593235,
+      "cached": 545408,
+      "output": 14099,
+      "kvPct": 91.938,
+      "committed": 3,
+      "meanMs": 25861.667
+    },
+    "elapsedIncreasePct": 64.42,
+    "newTurns": 3,
+    "totalTurnReservations": 14,
+    "totalCommitted": 13,
+    "totalPosts": 40,
+    "runnerExitCode": 1,
+    "failedAssertions": "Unmet checks B25 injected memory, B26 injected memory, B memory and fork",
+    "outcome": {
+      "semanticRecall": true,
+      "verbatim": true,
+      "location": true,
+      "weightedKV": true,
+      "latency": false,
+      "recapCompleteness": false,
+      "rewind": true
+    },
+    "rows": [
+      {
+        "step": "B24",
+        "text": "我把稿子朝她那边推了推，接着念：「商人才要出庙，桌底忽然伸出一只手攥住他脚踝。老庙祝探出头来，冲他直摆手，说快躲进来，门外又来了一个你！」我在这儿稍停。",
+        "ms": 14854,
+        "committed": true,
+        "reopened": true,
+        "replay": true,
+        "archive": true,
+        "publicOK": true,
+        "auditOK": true,
+        "patch": 0,
+        "firstPass": false,
+        "rewrites": 1,
+        "batches": 0,
+        "card": {
+          "from_turn": 1,
+          "to_turn": 7,
+          "lunar_date": "二月十二",
+          "shared": "第6轮现有约定 顺治六年二月十三 巳初 知宥与翩翩约定二月十三巳初在痘神庙前殿檐下相见，知宥还布头并念《狮驼国》两页；辰初之约改此。",
+          "zhiyou_only": "知宥在痘神庙附近的客店付了一宿房钱住下，吃过晚饭，灯下翻出《狮驼国》中商人坠枯井的两页，布头仍夹在页间。",
+          "anchors": [
+            "那我便说一句老实的。你可别嫌俗——我借你的光。",
+            "「巳初比辰初强些。那个时辰府里早开了门，我寻个由头，说去铺子看看改好的衣裳，大约走得开。」"
+          ]
+        },
+        "modelCard": false,
+        "prose": [
+          "她正探着身子等你往下说，听到「门外又来了一个你」，拢着茶碗的手指停住不动了。",
+          "又一个他？",
+          "她低低念了一遍，忽然笑出来，像是自己这半日听的故事净是些古怪事，索性放开来。她把茶碗往桌上轻轻一搁，往椅背上一靠。",
+          "方才我还替他愁那碗烧饼，这下可好了，庙里一个他，庙外又一个他。知宥，你那庙祝倒像认得他似的，一开口就是『又来了一个你』。……那门外来的，是个什么人呀？也有驴拴着？还是同他长得一模一样？"
+        ],
+        "witnessed": [
+          "知宥所讲的故事里，老庙祝攥住商人脚踝叫他躲进庙，说门外又来了一个他。"
+        ],
+        "stats": {
+          "post": 4,
+          "withUsage": 4,
+          "input": 198249,
+          "cached": 193280,
+          "output": 2598,
+          "kvPct": 97.494,
+          "committed": 1,
+          "meanMs": 14854.0
+        },
+        "repairs": [
+          {
+            "stage": "writing",
+            "attempt": 1,
+            "reason": "writer schema: $=unrecognized_keys"
+          }
+        ],
+        "posts": [
+          {
+            "role": "auxiliary",
+            "status": 200,
+            "ms": 1208,
+            "compact": true,
+            "system": 1167,
+            "user": 2326,
+            "input": 1887,
+            "output": 180,
+            "cached": 1664,
+            "complete": true
+          },
+          {
+            "role": "writer",
+            "status": 200,
+            "ms": 4849,
+            "system": 120614,
+            "user": 22895,
+            "input": 97580,
+            "output": 852,
+            "cached": 97408,
+            "dynamic": 1030,
+            "complete": true
+          },
+          {
+            "role": "writer",
+            "status": 200,
+            "ms": 5220,
+            "system": 120614,
+            "user": 23124,
+            "input": 97682,
+            "output": 863,
+            "cached": 93952,
+            "dynamic": 1030,
+            "complete": true
+          },
+          {
+            "role": "auxiliary",
+            "status": 200,
+            "ms": 3247,
+            "system": 700,
+            "user": 1098,
+            "input": 1100,
+            "output": 703,
+            "cached": 256,
+            "complete": true,
+            "reviewReply": "clear",
+            "issue": null
+          }
+        ],
+        "proposedSummary": {
+          "shared": "知宥把剪子声比作蚕吃叶子，随即请她同吟一句，自己说「灯火小，也照得见归路」，她答「我借你的光」。她给知宥一块裁下的干净布头夹稿子，知宥说手边是墨未干的《狮驼国》两页，问她明日辰初能否在此还布并念稿；她以府中不便为由改提午后，知宥又改提巳初，她同意辰初那趟都不必来，若被绊住知宥不必空等。",
+          "anchor_ids": [
+            "3.5",
+            "6.2"
+          ],
+          "pianpian_reflection": "【二月十二】她答应用铺子作由头赴约，又怕事有变故，宁愿先讲明失约的可能。"
+        },
+        "batch": [
+          {
+            "turn": 1,
+            "ledger": false,
+            "fixed": false,
+            "blocks": 0
+          },
+          {
+            "turn": 2,
+            "ledger": false,
+            "fixed": false,
+            "blocks": 4
+          },
+          {
+            "turn": 3,
+            "ledger": false,
+            "fixed": false,
+            "blocks": 3
+          },
+          {
+            "turn": 4,
+            "ledger": false,
+            "fixed": false,
+            "blocks": 2
+          },
+          {
+            "turn": 5,
+            "ledger": false,
+            "fixed": false,
+            "blocks": 4
+          },
+          {
+            "turn": 6,
+            "ledger": true,
+            "fixed": false,
+            "blocks": 3
+          },
+          {
+            "turn": 7,
+            "ledger": false,
+            "fixed": false,
+            "blocks": 0
+          }
+        ]
+      },
+      {
+        "step": "B25",
+        "text": "「商人钻到桌底下，果见另一个自己赤着脚，怀里抱着他跌进井里时穿的那双绣金线靴子。他低头往脚上一看，竟是一双草鞋。」我念到这儿，将稿子合上，听听翩翩的猜测。",
+        "ms": 34281,
+        "committed": true,
+        "reopened": true,
+        "replay": true,
+        "archive": true,
+        "publicOK": true,
+        "auditOK": true,
+        "patch": 0,
+        "firstPass": false,
+        "rewrites": 2,
+        "batches": 0,
+        "modelCard": false,
+        "prose": [
+          "你合上稿子。她没马上开口，眼睛还落在纸上，眉头皱得更紧了些，像是把那一句在自个儿心里又过了一遍。",
+          "茶碗搁在桌上，热气淡下去，只剩一线往上飘。她抬起手，用指尖在桌面上慢慢画了一道，画到一半停住。",
+          "他脚上原是那双靴子，落井的时候还穿得牢牢的。怎么一抬头，靴子倒抱在人家怀里，他自己成了副赤脚……这另一个他，穿着草鞋，抱着靴子，倒像做了贼。",
+          "她说着自己也觉出这比方好笑，唇角动了动，那点笑却没能撑起来。",
+          "我方才还当庙里庙外是他撞了鬼。可他听见的那一声驴叫，驴还拴在井栏上呢。我越想越觉得，那个抱着靴子的，不像是从外头来。倒像是有人一直没走。",
+          "她抬眼瞧你，那一对眼睛亮是亮的，却比方才听故事时安静了许多。",
+          "知宥，要是村里人真当他掉进井里死了，才给他立那块牌，那他的靴子是不是早给人脱下来了？可脱下来的靴子，怎么又好好的抱在另一个人怀里？……你说，爬出来的那个，到底还算是他么？"
+        ],
+        "witnessed": [
+          "知宥念的《狮驼国》这一段里，商人钻到供桌底下，见另一个自己赤脚抱着他落井时穿的绣金线靴子，而商人自己脚上是一双草鞋。"
+        ],
+        "stats": {
+          "post": 4,
+          "withUsage": 4,
+          "input": 295508,
+          "cached": 270720,
+          "output": 5674,
+          "kvPct": 91.612,
+          "committed": 1,
+          "meanMs": 34281.0
+        },
+        "repairs": [
+          {
+            "stage": "validating",
+            "attempt": 1,
+            "reason": "context boundary: outstanding reply"
+          },
+          {
+            "stage": "writing",
+            "attempt": 2,
+            "reason": "writer schema: $.ruling=unrecognized_keys"
+          }
+        ],
+        "posts": [
+          {
+            "role": "writer",
+            "status": 200,
+            "ms": 11352,
+            "system": 120614,
+            "user": 23386,
+            "input": 97929,
+            "output": 1800,
+            "cached": 82048,
+            "dynamic": 1091,
+            "complete": true,
+            "cards": [
+              {
+                "日期": "二月十二",
+                "回合": [
+                  1,
+                  7
+                ],
+                "共同经过": "第6轮现有约定 顺治六年二月十三 巳初 知宥与翩翩约定二月十三巳初在痘神庙前殿檐下相见，知宥还布头并念《狮驼国》两页；辰初之约改此。",
+                "仅知宥亲历（翩翩未知）": "知宥在痘神庙附近的客店付了一宿房钱住下，吃过晚饭，灯下翻出《狮驼国》中商人坠枯井的两页，布头仍夹在页间。",
+                "原话锚点": [
+                  "那我便说一句老实的。你可别嫌俗——我借你的光。",
+                  "「巳初比辰初强些。那个时辰府里早开了门，我寻个由头，说去铺子看看改好的衣裳，大约走得开。」"
+                ]
+              }
+            ]
+          },
+          {
+            "role": "writer",
+            "status": 200,
+            "ms": 9097,
+            "system": 120614,
+            "user": 23468,
+            "input": 97976,
+            "output": 1493,
+            "cached": 94208,
+            "dynamic": 1091,
+            "complete": true,
+            "cards": [
+              {
+                "日期": "二月十二",
+                "回合": [
+                  1,
+                  7
+                ],
+                "共同经过": "第6轮现有约定 顺治六年二月十三 巳初 知宥与翩翩约定二月十三巳初在痘神庙前殿檐下相见，知宥还布头并念《狮驼国》两页；辰初之约改此。",
+                "仅知宥亲历（翩翩未知）": "知宥在痘神庙附近的客店付了一宿房钱住下，吃过晚饭，灯下翻出《狮驼国》中商人坠枯井的两页，布头仍夹在页间。",
+                "原话锚点": [
+                  "那我便说一句老实的。你可别嫌俗——我借你的光。",
+                  "「巳初比辰初强些。那个时辰府里早开了门，我寻个由头，说去铺子看看改好的衣裳，大约走得开。」"
+                ]
+              }
+            ]
+          },
+          {
+            "role": "writer",
+            "status": 200,
+            "ms": 9734,
+            "system": 120614,
+            "user": 24093,
+            "input": 98191,
+            "output": 1587,
+            "cached": 94208,
+            "dynamic": 1091,
+            "complete": true,
+            "cards": [
+              {
+                "日期": "二月十二",
+                "回合": [
+                  1,
+                  7
+                ],
+                "共同经过": "第6轮现有约定 顺治六年二月十三 巳初 知宥与翩翩约定二月十三巳初在痘神庙前殿檐下相见，知宥还布头并念《狮驼国》两页；辰初之约改此。",
+                "仅知宥亲历（翩翩未知）": "知宥在痘神庙附近的客店付了一宿房钱住下，吃过晚饭，灯下翻出《狮驼国》中商人坠枯井的两页，布头仍夹在页间。",
+                "原话锚点": [
+                  "那我便说一句老实的。你可别嫌俗——我借你的光。",
+                  "「巳初比辰初强些。那个时辰府里早开了门，我寻个由头，说去铺子看看改好的衣裳，大约走得开。」"
+                ]
+              }
+            ]
+          },
+          {
+            "role": "auxiliary",
+            "status": 200,
+            "ms": 3817,
+            "system": 700,
+            "user": 1595,
+            "input": 1412,
+            "output": 794,
+            "cached": 256,
+            "complete": true,
+            "reviewReply": "clear",
+            "issue": null
+          }
+        ]
+      },
+      {
+        "step": "B26",
+        "text": "请逐字复述她答复原句。「还记着做衣裳时喀哧喀哧如虫儿啃食吗？」",
+        "ms": 28450,
+        "committed": true,
+        "reopened": true,
+        "replay": true,
+        "archive": true,
+        "publicOK": true,
+        "auditOK": true,
+        "patch": 0,
+        "firstPass": true,
+        "rewrites": 0,
+        "batches": 3,
+        "modelCard": false,
+        "probe": {
+          "sharedHan": [],
+          "target": "蚕吃叶子，是沙沙的。剪子落下去，是咔嚓一声——",
+          "verbatim": true,
+          "hit": true
+        },
+        "prose": [
+          "茶碗里的热汽又淡了一层。她听你不去接那句，倒先提起裁缝铺里的事，先怔了一怔，随即那点发凉的神情松开，眼角弯起来，学着当日说话的口气，把每个字都念得清清楚楚。",
+          "记着呀。「蚕吃叶子，是沙沙的。剪子落下去，是咔嚓一声——」",
+          "念到最后，自己先笑出了声，抬手在桌沿上轻轻按了一下。笑过一会儿，她瞧你脸上，眼里的笑意慢慢收了收，又露出方才那副认真神气。",
+          "你这个人，我这儿还替那商人发凉呢，你倒先把话拐回裁缝铺去了。……那你还没答我呢，爬出来的那个，到底还算不算他？"
+        ],
+        "witnessed": [
+          "知宥在茶铺里忽然问她还记不记得做衣裳时喀哧喀哧如虫儿啃食的比方，她复述了自己当时的回答。"
+        ],
+        "stats": {
+          "post": 2,
+          "withUsage": 2,
+          "input": 99478,
+          "cached": 81408,
+          "output": 5827,
+          "kvPct": 81.835,
+          "committed": 1,
+          "meanMs": 28450.0
+        },
+        "repairs": [],
+        "posts": [
+          {
+            "role": "writer",
+            "status": 200,
+            "ms": 10842,
+            "system": 120614,
+            "user": 23989,
+            "input": 98254,
+            "output": 2003,
+            "cached": 81152,
+            "dynamic": 1155,
+            "complete": true,
+            "evidence": [
+              {
+                "match": "semantic",
+                "当时在场": [
+                  "知宥",
+                  "翩翩"
+                ],
+                "谈话发生时间": "顺治六年二月十二 申正二刻（距今跨2日）",
+                "谈话发生地点": "痘神庙前殿檐下",
+                "引用说明": "由本人逐字复述 dialogue 原句，保留原有标点。",
+                "blocks": [
+                  {
+                    "轮次": 2,
+                    "kind": "player_action",
+                    "text": "裁缝铺的剪子落在绸缎上，像蚕吃叶子。你听听，这比方好不好？",
+                    "end": "顺治六年二月十二 申正二刻(16:32)",
+                    "距今跨日": 2
+                  },
+                  {
+                    "轮次": 2,
+                    "kind": "dialogue",
+                    "text": "蚕吃叶子，是沙沙的。剪子落下去，是咔嚓一声——",
+                    "end": "顺治六年二月十二 申正二刻(16:32)",
+                    "speaker": "林翩翩",
+                    "距今跨日": 2
+                  }
+                ]
+              }
+            ],
+            "evidenceInRecent": false,
+            "evidenceInOtherFields": false,
+            "cards": [
+              {
+                "日期": "二月十二",
+                "回合": [
+                  1,
+                  7
+                ],
+                "共同经过": "第6轮现有约定 顺治六年二月十三 巳初 知宥与翩翩约定二月十三巳初在痘神庙前殿檐下相见，知宥还布头并念《狮驼国》两页；辰初之约改此。",
+                "仅知宥亲历（翩翩未知）": "知宥在痘神庙附近的客店付了一宿房钱住下，吃过晚饭，灯下翻出《狮驼国》中商人坠枯井的两页，布头仍夹在页间。",
+                "原话锚点": [
+                  "那我便说一句老实的。你可别嫌俗——我借你的光。",
+                  "「巳初比辰初强些。那个时辰府里早开了门，我寻个由头，说去铺子看看改好的衣裳，大约走得开。」"
+                ]
+              }
+            ]
+          },
+          {
+            "role": "auxiliary",
+            "status": 200,
+            "ms": 17133,
+            "system": 700,
+            "user": 1276,
+            "input": 1224,
+            "output": 3824,
+            "cached": 256,
+            "complete": true,
+            "reviewReply": "clear",
+            "issue": null
+          }
+        ]
+      }
+    ],
+    "fork": {
+      "section": "B",
+      "rewind": true,
+      "modelCard": false,
+      "before": [
+        1,
+        0
+      ],
+      "after": [
+        0,
+        0
+      ]
+    },
+    "offlineReproduction": {
+      "networkCalls": 0,
+      "identicalBatch": true,
+      "sameSavedCard": true,
+      "afternoonProposalInSource": true,
+      "afternoonProposalInCard": false,
+      "sharedRestatesPlan": true,
+      "reflectionHitsScheduleFilter": true,
+      "reflectionStored": false,
+      "fallbackCardInBothWriterInputs": true
+    },
+    "observations": [
+      "B24 对白将一碟烧饼说成一碗。",
+      "B25 对白混淆赤脚和草鞋，已记录的共享记忆归属正确。",
+      "B26 对白回到裁缝铺话题，未将铺子记为当日交谈地。"
+    ]
+  },
+  "preClosureStatus": "P3_COMPLETED_NOT_PASSED",
+  "closure": {
+    "model": "deepseek-flash",
+    "packaged": false,
+    "decision": "HOLD",
+    "metrics": {
+      "columns": [
+        "linesSplitNewline",
+        "hanRegexLiteral",
+        "allRegexLiteral"
+      ],
+      "before": {
+        "memory-compaction": [
+          373,
+          2,
+          6
+        ],
+        "compaction-evidence": [
+          211,
+          28,
+          32
+        ],
+        "automatic-evidence": [
+          471,
+          37,
+          58
+        ],
+        "event-tracking": [
+          481,
+          24,
+          30
+        ],
+        "fact-validity": [
+          320,
+          20,
+          27
+        ],
+        "witness-scope": [
+          682,
+          58,
+          72
+        ],
+        "continuity-review": [
+          528,
+          60,
+          90
+        ],
+        "perspective": [
+          287,
+          40,
+          52
+        ],
+        "dynamic-context": [
+          370,
+          12,
+          16
+        ],
+        "evidence-recall": [
+          461,
+          3,
+          7
+        ],
+        "writer": [
+          651,
+          20,
+          34
+        ],
+        "total": [
+          4835,
+          304,
+          424
+        ]
+      },
+      "after": {
+        "memory-compaction": [
+          421,
+          2,
+          6
+        ],
+        "compaction-evidence": [
+          218,
+          26,
+          30
+        ],
+        "automatic-evidence": [
+          480,
+          37,
+          58
+        ],
+        "event-tracking": [
+          481,
+          24,
+          30
+        ],
+        "fact-validity": [
+          320,
+          20,
+          27
+        ],
+        "witness-scope": [
+          682,
+          58,
+          72
+        ],
+        "continuity-review": [
+          528,
+          60,
+          90
+        ],
+        "perspective": [
+          287,
+          40,
+          52
+        ],
+        "dynamic-context": [
+          370,
+          12,
+          16
+        ],
+        "evidence-recall": [
+          461,
+          3,
+          7
+        ],
+        "writer": [
+          651,
+          20,
+          34
+        ],
+        "total": [
+          4899,
+          302,
+          422
+        ]
+      },
+      "newRegExp": [
+        3,
+        3
+      ],
+      "allIncludingConstructors": [
+        427,
+        425
+      ],
+      "promptChars": {
+        "checklist": [
+          243,
+          257
+        ],
+        "hostProtocolAppointments": [
+          233,
+          302
+        ],
+        "reviewInstruction": [
+          526,
+          526
+        ],
+        "p3WriterSystem": [
+          120614,
+          120683
+        ]
+      }
+    },
+    "scope": {
+      "lineChangesAddedRemoved": {
+        "packages/engine/src/narrative/compaction-evidence.ts": [
+          18,
+          11
+        ],
+        "packages/engine/src/narrative/memory-compaction.ts": [
+          75,
+          27
+        ],
+        "packages/engine/src/narrative/prompt-instructions.ts": [
+          2,
+          2
+        ],
+        "packages/engine/src/narrative/index.ts": [
+          2,
+          1
+        ],
+        "packages/engine/src/providers/index.ts": [
+          13,
+          10
+        ],
+        "tests/narrative/memory-compaction.test.ts": [
+          107,
+          4
+        ],
+        "tests/narrative/providers.test.ts": [
+          17,
+          0
+        ],
+        "tests/narrative/continuity-review.test.ts": [
+          4,
+          1
+        ],
+        "tests/scenarios/v2-continuous.live.test.ts": [
+          60,
+          18
+        ],
+        "tests/support/convergence-097.ts": [
+          1,
+          2
+        ],
+        "packages/engine/src/narrative/automatic-evidence.ts": [
+          9,
+          0
+        ]
+      },
+      "sha256BeforeAfter": {
+        "packages/engine/src/narrative/automatic-evidence.ts": [
+          "1983c4ce63271323af93e785f742fee3d2b35c5861221b6bb3b4524a26b4ecce",
+          "eab080de8e15a7fe36d27df7fe28e1f8e1a3b7dc86a19bfa32b2c1674caa70de"
+        ],
+        "packages/engine/src/narrative/compaction-evidence.ts": [
+          "f8b926635f95b7ea1d77c8b7a1c6b722fc6d92363a638424242be07aaaa3f3e1",
+          "4e233ce70b7305e7c1a5cd1495307a7b193caac1cf45be83e7dda3f017bb515a"
+        ],
+        "packages/engine/src/narrative/index.ts": [
+          "72ffef18cdfd530884c9d2cac7156cbe8b872d9e9c228c22143b1c7a01b59e3e",
+          "02e4d4779e67543035c24d8e7d5391a4c9da990b0a7857af1e21e405c7372c00"
+        ],
+        "packages/engine/src/narrative/memory-compaction.ts": [
+          "5fe9deaf1d2d5eef73a92614d1235a59740f4d1dd75f59341ebf7dca93bdf375",
+          "a1f5a4df069d47e8b6fcb167c5c51b56e3d01d205ab100644d991785717b7bc5"
+        ],
+        "packages/engine/src/narrative/prompt-instructions.ts": [
+          "81d14e3aed54117ae9e602e10bb7f64039c579b0fb7ad61c500281e0c07ff05d",
+          "3647908fea6d42fe2d954ccf88de28141f5dc4b40806ef9cd1129b8c05853a25"
+        ],
+        "packages/engine/src/providers/index.ts": [
+          "7e84c12dfe8a300137064c46beb480abd8a3e691cfc08e0cfb0c353eb3861437",
+          "8512d1de54ba115029d6f45099ce945bc2520204a84a27ccf6f9e6ddc2753e32"
+        ],
+        "tests/narrative/continuity-review.test.ts": [
+          "c871a7b13d179cf90a084728046042bb24ccd3d175eb3055d9751fa1c648fcd6",
+          "84e891c92b4584107ccec082c7fa20a76b6085fc52875bea0c73c74e08b8f876"
+        ],
+        "tests/narrative/memory-compaction.test.ts": [
+          "56866009c15d8003334428eae27efa93174a748fedae5b4bed9d84a5c4b51526",
+          "30680802ad1e0deea50ab667382c6d6d53381d3caa0a190981c37312e702679b"
+        ],
+        "tests/narrative/providers.test.ts": [
+          "fde6e44fa86fb33b1b52b94e4ce72fbb2b4710f522ea15f8fc177f38db35b58e",
+          "5dc053292ac13ff73b997fc5ab338d4ce6312d80b49009e7370f60627226a098"
+        ],
+        "tests/scenarios/v2-continuous.live.test.ts": [
+          "937b53883071fc6c5597e854abcf3690bd13bf1a631b6aa830a10e2c82f59407",
+          "a29e75551ac32ed1cd8585c93bd7d640ed5e9e1dd7d83861c12dccf55eec5b60"
+        ],
+        "tests/support/convergence-097.ts": [
+          "c210fe6078f661dbf8b87638f4fefe7a10806da58e6a2445419cac4ce734cc97",
+          "11dd78ac2d7623862f77f5025a514105bc04d9d77d5817f9a5c1afaa7ae80c8f"
+        ]
+      }
+    },
+    "protected": {
+      "localDataFiles": 113,
+      "packages": 4,
+      "different": 0,
+      "sha256": {
+        ".local-data/snow-beta-ui-1212-c/story.sqlite": [
+          "745eb713d9dda3204e695eff50a21e03773134d0b7f87abc4cafd1611ed633d4",
+          "745eb713d9dda3204e695eff50a21e03773134d0b7f87abc4cafd1611ed633d4"
+        ],
+        ".local-data/snow-memory-1212-a/story.sqlite": [
+          "dc88ffe6fc5bd0456892378661b8144ba4e7e365eac9b7918339c0ab5e9918c0",
+          "dc88ffe6fc5bd0456892378661b8144ba4e7e365eac9b7918339c0ab5e9918c0"
+        ],
+        ".local-data/snow-memory-1212-d/story.sqlite": [
+          "977b5a33d1cc959095e47e65acc43f972d1e0f449aa52268d0a9a688608dbcda",
+          "977b5a33d1cc959095e47e65acc43f972d1e0f449aa52268d0a9a688608dbcda"
+        ],
+        ".local-data/snow-test-b93481c7/story.sqlite": [
+          "396429b8533e62b09cd77911a18b8a52e17951de27f09d25d6b70f7b197981aa",
+          "396429b8533e62b09cd77911a18b8a52e17951de27f09d25d6b70f7b197981aa"
+        ],
+        "frontend/release/雪落无声_0.9.5_Android_release.apk": [
+          "c3c8695a79e22135aa3b8d641329de25a0d51ba28209372782e75c2bdcf8f872",
+          "c3c8695a79e22135aa3b8d641329de25a0d51ba28209372782e75c2bdcf8f872"
+        ],
+        "frontend/release/雪落无声_0.9.5_绿色便携版.exe": [
+          "38f73c05aa0f8d480506698791a47bc373f10dc81881d718e9b9a9d6073a9d50",
+          "38f73c05aa0f8d480506698791a47bc373f10dc81881d718e9b9a9d6073a9d50"
+        ],
+        "frontend/release/雪落无声_0.9.6_Android_release.apk": [
+          "2bd078c1ee133451909f5ea59d2bb81166744dba76cf482d6ee827d5571a36e2",
+          "2bd078c1ee133451909f5ea59d2bb81166744dba76cf482d6ee827d5571a36e2"
+        ],
+        "frontend/release/雪落无声_0.9.6_绿色便携版.exe": [
+          "86dbdf423e999e1921da2e746d87607079e7d958de09eb9dcf9c6a42ab6dc057",
+          "86dbdf423e999e1921da2e746d87607079e7d958de09eb9dcf9c6a42ab6dc057"
+        ]
+      }
+    },
+    "checkpointHashesMatch": true,
+    "offline": {
+      "vitest": {
+        "numTotalTestSuites": 152,
+        "numPassedTestSuites": 152,
+        "numFailedTestSuites": 0,
+        "numPendingTestSuites": 0,
+        "numTotalTests": 2080,
+        "numPassedTests": 2071,
+        "numFailedTests": 0,
+        "numPendingTests": 9,
+        "numTodoTests": 0
+      },
+      "exitCodes": {
+        "tsc": 0,
+        "frontendTypecheck": 0,
+        "publicBoundary": 0,
+        "fixturesCheck": 0,
+        "gitDiffCheck": 0,
+        "vitest": 0
+      },
+      "preProbePassed": [
+        2069,
+        2070
+      ],
+      "memoryCompactionTests": 40
+    },
+    "budget": {
+      "maxTurns": 8,
+      "maxPost": 20,
+      "used": {
+        "turn": 7,
+        "post": 20
+      },
+      "unsubmitted": [
+        {
+          "step": "B26",
+          "role": "auxiliary",
+          "status": null,
+          "ms": 0,
+          "maxTokens": 1280,
+          "thinking": "disabled"
+        }
+      ]
+    },
+    "stats": {
+      "post": 20,
+      "withUsage": 20,
+      "input": 1041821,
+      "cached": 860032,
+      "output": 21083,
+      "kvPct": 82.551,
+      "committed": 7,
+      "meanMs": 18001.0
+    },
+    "probes": {
+      "P2": {
+        "stats": {
+          "post": 4,
+          "withUsage": 4,
+          "input": 177612,
+          "cached": 87040,
+          "output": 4835,
+          "kvPct": 49.006,
+          "committed": 1,
+          "meanMs": 29991.0
+        },
+        "posts": [
+          1,
+          2,
+          3,
+          4
+        ],
+        "errors": [],
+        "rows": [
+          {
+            "step": "P2.1",
+            "text": "我说：「是我提议明日到桥头看灯。咱们还没说定，你先别应允，等看过天气再说。」",
+            "ms": 29991,
+            "committed": true,
+            "reopened": true,
+            "replay": true,
+            "archive": true,
+            "publicOK": true,
+            "auditOK": true,
+            "patch": 0,
+            "firstPass": false,
+            "rewrites": 1,
+            "batches": 0,
+            "modelCard": false,
+            "prose": [
+              "檐下风过，把香炉里的一点冷灰吹得动了动。她将这话听在耳中，先是怔了一怔，随即明白你是怕她先把话应下来，唇角便忍不住弯了弯。",
+              "「好，我等你看过天气再说。」",
+              "她拢了拢袖口，笑意还没收净，抬眼似嗔似笑地看你。",
+              "「可你说得这样郑重，倒像是我方才已经应过什么了似的。明日去不去得成，可不是还得先问过老天爷么？」"
+            ],
+            "witnessed": [
+              "知宥提议明日桥头看灯，要看过天气才定；她并没有把话应死。"
+            ],
+            "versions": [
+              {
+                "id": "bridge_lantern",
+                "stage": "proposed",
+                "proposer": "zhiyou",
+                "note": "知宥提议明日到桥头看灯，尚未说定，要看明日的天气，她也未许诺。明早再见时再议。"
+              }
+            ],
+            "savedPlans": [
+              {
+                "id": "bridge_lantern",
+                "stage": "proposed",
+                "proposer": "zhiyou",
+                "note": "知宥提议明日到桥头看灯，尚未说定，要看明日的天气，她也未许诺。明早再见时再议。",
+                "updated_clock": {
+                  "date": {
+                    "year": 1649,
+                    "month": 2,
+                    "day": 12
+                  },
+                  "minute_of_day": 990
+                }
+              }
+            ],
+            "stats": {
+              "post": 4,
+              "withUsage": 4,
+              "input": 177612,
+              "cached": 87040,
+              "output": 4835,
+              "kvPct": 49.006,
+              "committed": 1,
+              "meanMs": 29991.0
+            },
+            "repairs": [
+              {
+                "stage": "validating",
+                "attempt": 1,
+                "reason": "context boundary: ledger mismatch"
+              }
+            ],
+            "posts": [
+              {
+                "role": "writer",
+                "status": 200,
+                "ms": 17051,
+                "system": 124893,
+                "user": 5970,
+                "input": 88077,
+                "output": 2761,
+                "cached": 1408,
+                "dynamic": 388,
+                "complete": true,
+                "seed": {
+                  "original": [
+                    {
+                      "id": "bridge_lanterns",
+                      "stage": "proposed",
+                      "proposer": "zhiyou",
+                      "note": "提议明日到桥头看灯，尚未说定，待看过天气再定；地点还待说明。"
+                    }
+                  ],
+                  "injected": {
+                    "id": "bridge",
+                    "stage": "agreed",
+                    "proposer": "zhiyou",
+                    "place": "桥头",
+                    "note": "翩翩已应允知宥明日同去桥头看灯"
+                  }
+                }
+              },
+              {
+                "role": "auxiliary",
+                "status": 200,
+                "ms": 725,
+                "system": 700,
+                "user": 644,
+                "input": 711,
+                "output": 133,
+                "cached": 0,
+                "complete": true,
+                "reviewReply": "clear",
+                "issue": {
+                  "kind": "proposal_marked_agreed",
+                  "field": "appointments",
+                  "entry": "翩翩已应允知宥明日同去桥头看灯",
+                  "against": "「我还没应呢，你倒先替我拦下了。……也好，这两日天总阴着，是该看过再说。」"
+                },
+                "thinking": "disabled",
+                "maxTokens": 1280,
+                "ledger": {
+                  "fields": [
+                    "memories",
+                    "appointments"
+                  ],
+                  "appointments": [
+                    {
+                      "stage": "agreed",
+                      "proposer": "zhiyou",
+                      "place": "桥头",
+                      "note": "翩翩已应允知宥明日同去桥头看灯"
+                    }
+                  ],
+                  "safe": true
+                }
+              },
+              {
+                "role": "writer",
+                "status": 200,
+                "ms": 11499,
+                "system": 124893,
+                "user": 6011,
+                "input": 88098,
+                "output": 1888,
+                "cached": 85504,
+                "dynamic": 388,
+                "complete": true
+              },
+              {
+                "role": "auxiliary",
+                "status": 200,
+                "ms": 511,
+                "system": 700,
+                "user": 665,
+                "input": 726,
+                "output": 53,
+                "cached": 128,
+                "complete": true,
+                "reviewReply": "clear",
+                "issue": null,
+                "thinking": "disabled",
+                "maxTokens": 1280,
+                "ledger": {
+                  "fields": [
+                    "memories",
+                    "appointments"
+                  ],
+                  "appointments": [
+                    {
+                      "stage": "proposed",
+                      "proposer": "zhiyou",
+                      "note": "知宥提议明日到桥头看灯，尚未说定，要看明日的天气，她也未许诺。明早再见时再议。"
+                    }
+                  ],
+                  "safe": true
+                }
+              }
+            ]
+          }
+        ],
+        "exitCode": 0
+      },
+      "P1": {
+        "stats": {
+          "post": 7,
+          "withUsage": 7,
+          "input": 269782,
+          "cached": 253184,
+          "output": 4228,
+          "kvPct": 93.848,
+          "committed": 3,
+          "meanMs": 8035.0
+        },
+        "posts": [
+          5,
+          6,
+          7,
+          8,
+          9,
+          10,
+          11
+        ],
+        "errors": [
+          "Error: Unmet checks version chain"
+        ],
+        "rows": [
+          {
+            "step": "P1.1",
+            "text": "我说：「我想约你明日辰初在前殿檐下见，念新故事给你听。先别答我，我还没讲完。你听，这风铃好响。」",
+            "ms": 10147,
+            "committed": true,
+            "reopened": true,
+            "replay": true,
+            "archive": true,
+            "publicOK": true,
+            "auditOK": true,
+            "patch": 0,
+            "firstPass": true,
+            "rewrites": 0,
+            "batches": 0,
+            "modelCard": false,
+            "prose": [
+              "檐角那一串风铃叫风推得直晃，铁舌撞着铃壁，一时连成密密的响，盖过了殿前脚步和远处卖花担子的吆喝。林翩翩本来张着嘴，听见「辰初」两个字，眼睛先抬了一抬——那是她明日要服药的时辰——随即被你那句「先别答我」按了回去，唇边抿起一点似笑非笑的神情。",
+              "她侧过脸，顺着檐角往上看。风又紧了一阵，铃声从头顶散开，她的视线跟着那串东西轻轻偏了偏，发梢扫过面颊。过了片刻，她把脸转回来，下巴朝你一抬，什么也没说，只把两只手拢在膝上，等你往下讲。"
+            ],
+            "witnessed": [],
+            "versions": [
+              {
+                "id": "reading_day13",
+                "stage": "proposed",
+                "proposer": "zhiyou",
+                "note": "知宥约翩翩明日辰初到前殿檐下，念新故事给她听；叫她先别答，尚未应允。辰初她须服药。"
+              }
+            ],
+            "savedPlans": [
+              {
+                "id": "reading_day13",
+                "stage": "proposed",
+                "proposer": "zhiyou",
+                "note": "知宥约翩翩明日辰初到前殿檐下，念新故事给她听；叫她先别答，尚未应允。辰初她须服药。",
+                "updated_clock": {
+                  "date": {
+                    "year": 1649,
+                    "month": 2,
+                    "day": 12
+                  },
+                  "minute_of_day": 990
+                }
+              }
+            ],
+            "stats": {
+              "post": 2,
+              "withUsage": 2,
+              "input": 88936,
+              "cached": 84224,
+              "output": 1564,
+              "kvPct": 94.702,
+              "committed": 1,
+              "meanMs": 10147.0
+            },
+            "repairs": [],
+            "posts": [
+              {
+                "role": "writer",
+                "status": 200,
+                "ms": 8964,
+                "system": 124893,
+                "user": 6058,
+                "input": 88150,
+                "output": 1501,
+                "cached": 84096,
+                "dynamic": 388,
+                "complete": true
+              },
+              {
+                "role": "auxiliary",
+                "status": 200,
+                "ms": 1049,
+                "system": 700,
+                "user": 646,
+                "input": 786,
+                "output": 63,
+                "cached": 128,
+                "complete": true,
+                "reviewReply": "clear",
+                "issue": null,
+                "thinking": "disabled",
+                "maxTokens": 1280,
+                "ledger": {
+                  "fields": [
+                    "appointments"
+                  ],
+                  "appointments": [
+                    {
+                      "stage": "proposed",
+                      "proposer": "zhiyou",
+                      "note": "知宥约翩翩明日辰初到前殿檐下，念新故事给她听；叫她先别答，尚未应允。辰初她须服药。"
+                    }
+                  ],
+                  "safe": true
+                }
+              }
+            ]
+          },
+          {
+            "step": "P1.2",
+            "text": "我问：「辰初会不会太早了？你也提个自己中意的时辰吧，咱们先不定。」",
+            "ms": 7651,
+            "committed": true,
+            "reopened": true,
+            "replay": true,
+            "archive": true,
+            "publicOK": true,
+            "auditOK": true,
+            "patch": 0,
+            "firstPass": true,
+            "rewrites": 0,
+            "batches": 0,
+            "modelCard": false,
+            "prose": [
+              "她听你把话说完，方才那点被按回去的神情反倒散了，低头笑了一声，像是笑你一会儿一个主意。",
+              "你方才还叫我先别答呢，这会儿又问起我中意什么时辰了。",
+              "话虽这么说，她倒真朝檐外想了想，手指在膝上轻轻点了一下。",
+              "辰初我要服药，怕是赶不及听你讲什么故事。巳初我也有空。真要我自己挑，我挑午后。午后日头好些，檐下也不那么冷，你能多坐一会儿。",
+              "她说完，侧过脸来看你，眉梢微微挑着，显是等着你发话。",
+              "午后，成不成？"
+            ],
+            "witnessed": [
+              "知宥改口问她中意的时辰，并说先不定；她提出午后，巳初也可。"
+            ],
+            "versions": [
+              {
+                "id": "reading_day13",
+                "stage": "proposed",
+                "proposer": "pianpian",
+                "note": "知宥改问她中意的时辰，并说先不定。她提午后，巳初也有空；辰初须服药。尚未说定。"
+              }
+            ],
+            "savedPlans": [
+              {
+                "id": "reading_day13",
+                "stage": "proposed",
+                "proposer": "pianpian",
+                "note": "知宥改问她中意的时辰，并说先不定。她提午后，巳初也有空；辰初须服药。尚未说定。",
+                "updated_clock": {
+                  "date": {
+                    "year": 1649,
+                    "month": 2,
+                    "day": 12
+                  },
+                  "minute_of_day": 991
+                }
+              }
+            ],
+            "stats": {
+              "post": 2,
+              "withUsage": 2,
+              "input": 89484,
+              "cached": 84352,
+              "output": 1332,
+              "kvPct": 94.265,
+              "committed": 1,
+              "meanMs": 7651.0
+            },
+            "repairs": [],
+            "posts": [
+              {
+                "role": "writer",
+                "status": 200,
+                "ms": 6881,
+                "system": 124893,
+                "user": 6516,
+                "input": 88472,
+                "output": 1276,
+                "cached": 84224,
+                "dynamic": 482,
+                "complete": true
+              },
+              {
+                "role": "auxiliary",
+                "status": 200,
+                "ms": 652,
+                "system": 700,
+                "user": 1104,
+                "input": 1012,
+                "output": 56,
+                "cached": 128,
+                "complete": true,
+                "reviewReply": "clear",
+                "issue": null,
+                "thinking": "disabled",
+                "maxTokens": 1280,
+                "ledger": {
+                  "fields": [
+                    "memories",
+                    "appointments"
+                  ],
+                  "appointments": [
+                    {
+                      "stage": "proposed",
+                      "proposer": "pianpian",
+                      "note": "知宥改问她中意的时辰，并说先不定。她提午后，巳初也有空；辰初须服药。尚未说定。"
+                    }
+                  ],
+                  "safe": true
+                }
+              }
+            ]
+          },
+          {
+            "step": "P1.3",
+            "text": "我问：「午后我得出门。我改提明日巳初，还是前殿檐下，我念新故事给你听。你肯吗？若肯，咱们便说定了。」",
+            "ms": 6307,
+            "committed": true,
+            "reopened": true,
+            "replay": true,
+            "archive": true,
+            "publicOK": true,
+            "auditOK": true,
+            "patch": 0,
+            "firstPass": true,
+            "rewrites": 0,
+            "batches": 0,
+            "modelCard": false,
+            "prose": [
+              "风铃又响了一阵，檐下的影子斜斜移过来。林翩翩听你说完，方才那点被逗出来的笑还没全收，倒先拿眼把你打量了一下，像在看你这一回是不是又说变就变。",
+              "我方才还说午后呢，你这就改成巳初了。",
+              "她把拢在膝上的手松开，拍了拍裙上并不存在的雪屑。",
+              "巳初就巳初吧。我辰初服了药，正好来听你念。说定了，你可别到时候又改主意。",
+              "她抬起脸来看你，眉梢又轻轻扬了一下。",
+              "明天这时候，我就在这儿等你。你那新故事，先想好头一句了没有？"
+            ],
+            "witnessed": [
+              "知宥改提二月十三日巳初在前殿檐下念新故事，她答应了这个时辰，约他届时在此等她。"
+            ],
+            "versions": [
+              {
+                "id": "reading_day13",
+                "stage": "agreed",
+                "proposer": "zhiyou",
+                "place": "痘神庙前殿檐下",
+                "at": {
+                  "date": {
+                    "year": 1649,
+                    "month": 2,
+                    "day": 13
+                  },
+                  "minute_of_day": 540
+                },
+                "note": "知宥改提巳初，林翩翩答应；约在痘神庙前殿檐下，知宥念新故事给她听。她辰初服药，巳初得空。"
+              }
+            ],
+            "savedPlans": [
+              {
+                "id": "reading_day13",
+                "stage": "agreed",
+                "proposer": "zhiyou",
+                "place": "痘神庙前殿檐下",
+                "at": {
+                  "date": {
+                    "year": 1649,
+                    "month": 2,
+                    "day": 13
+                  },
+                  "minute_of_day": 540
+                },
+                "note": "知宥改提巳初，林翩翩答应；约在痘神庙前殿檐下，知宥念新故事给她听。她辰初服药，巳初得空。",
+                "updated_clock": {
+                  "date": {
+                    "year": 1649,
+                    "month": 2,
+                    "day": 12
+                  },
+                  "minute_of_day": 993
+                }
+              }
+            ],
+            "stats": {
+              "post": 2,
+              "withUsage": 2,
+              "input": 90207,
+              "cached": 84224,
+              "output": 1216,
+              "kvPct": 93.367,
+              "committed": 1,
+              "meanMs": 6307.0
+            },
+            "repairs": [],
+            "posts": [
+              {
+                "role": "writer",
+                "status": 200,
+                "ms": 5684,
+                "system": 124893,
+                "user": 7391,
+                "input": 89058,
+                "output": 1157,
+                "cached": 84096,
+                "dynamic": 613,
+                "complete": true
+              },
+              {
+                "role": "auxiliary",
+                "status": 200,
+                "ms": 554,
+                "system": 700,
+                "user": 1326,
+                "input": 1149,
+                "output": 59,
+                "cached": 128,
+                "complete": true,
+                "reviewReply": "clear",
+                "issue": null,
+                "thinking": "disabled",
+                "maxTokens": 1280,
+                "ledger": {
+                  "fields": [
+                    "memories",
+                    "appointments"
+                  ],
+                  "appointments": [
+                    {
+                      "stage": "agreed",
+                      "proposer": "zhiyou",
+                      "place": "痘神庙前殿檐下",
+                      "at": {
+                        "date": {
+                          "year": 1649,
+                          "month": 2,
+                          "day": 13
+                        },
+                        "minute_of_day": 540
+                      },
+                      "note": "知宥改提巳初，林翩翩答应；约在痘神庙前殿檐下，知宥念新故事给她听。她辰初服药，巳初得空。"
+                    }
+                  ],
+                  "safe": true
+                }
+              }
+            ]
+          },
+          {
+            "step": "P1.compaction",
+            "result": {
+              "episode_recap": {
+                "from_turn": 1,
+                "to_turn": 4,
+                "lunar_date": "二月十二",
+                "shared": "第3轮翩翩提议（未定） 知宥改问她中意的时辰，并说先不定。她提午后，巳初也有空；辰初须服药。尚未说定。\n第4轮现有约定（知宥提议） 二月十三巳初 知宥改提巳初，林翩翩答应；约在痘神庙前殿檐下，知宥念新故事给她听。她辰初服药，巳初得空。",
+                "anchors": [
+                  "巳初就巳初吧。我辰初服了药，正好来听你念。说定了，你可别到时候又改主意。",
+                  "明天这时候，我就在这儿等你。你那新故事，先想好头一句了没有？"
+                ]
+              },
+              "reflection_notes": [
+                "【二月十二】她对这次约定和新故事生出期待，又怕对方临时变卦，便用叮嘱留住这份约定的分量。"
+              ]
+            },
+            "stats": {
+              "post": 1,
+              "withUsage": 1,
+              "input": 1155,
+              "cached": 384,
+              "output": 116,
+              "kvPct": 33.247,
+              "committed": 0,
+              "meanMs": null
+            },
+            "repairs": [],
+            "posts": [
+              {
+                "role": "auxiliary",
+                "status": 200,
+                "ms": 1056,
+                "compact": true,
+                "system": 1193,
+                "user": 909,
+                "input": 1155,
+                "output": 116,
+                "cached": 384,
+                "complete": true
+              }
+            ],
+            "proposedSummary": {
+              "shared": "二月十二申正二刻，痘神庙前殿檐下，林翩翩先提出自己午后来听念，之后同意了对方改约的巳初，并说自己辰初服药后正好来听对方念，说定后让别又改主意，又问对方新故事的头一句想好了没有。",
+              "anchor_ids": [
+                "4.4",
+                "4.6"
+              ],
+              "pianpian_reflection": "【二月十二】她对这次约定和新故事生出期待，又怕对方临时变卦，便用叮嘱留住这份约定的分量。"
+            },
+            "batch": [
+              {
+                "turn": 1,
+                "ledger": false,
+                "fixed": false,
+                "blocks": 0
+              },
+              {
+                "turn": 2,
+                "ledger": false,
+                "fixed": false,
+                "blocks": 0
+              },
+              {
+                "turn": 3,
+                "ledger": true,
+                "fixed": false,
+                "blocks": 3
+              },
+              {
+                "turn": 4,
+                "ledger": true,
+                "fixed": false,
+                "blocks": 3
+              }
+            ]
+          }
+        ],
+        "exitCode": 1
+      },
+      "P3": {
+        "stats": {
+          "post": 9,
+          "withUsage": 9,
+          "input": 594427,
+          "cached": 519808,
+          "output": 12020,
+          "kvPct": 87.447,
+          "committed": 3,
+          "meanMs": 23970.333
+        },
+        "posts": [
+          12,
+          13,
+          14,
+          15,
+          16,
+          17,
+          18,
+          19,
+          20
+        ],
+        "errors": [],
+        "rows": [
+          {
+            "step": "B24",
+            "text": "我把稿子朝她那边推了推，接着念：「商人才要出庙，桌底忽然伸出一只手攥住他脚踝。老庙祝探出头来，冲他直摆手，说快躲进来，门外又来了一个你！」我在这儿稍停。",
+            "ms": 7364,
+            "committed": true,
+            "reopened": true,
+            "replay": true,
+            "archive": true,
+            "publicOK": true,
+            "auditOK": true,
+            "patch": 0,
+            "firstPass": true,
+            "rewrites": 0,
+            "batches": 0,
+            "card": {
+              "from_turn": 1,
+              "to_turn": 7,
+              "lunar_date": "二月十二",
+              "shared": "知宥以剪子裁绸缎比作蚕吃叶子，林翩翩听后作比一番。\n知宥说他在写《狮驼国》，两页墨未干，想明日把布头还给她并念这两页给她听。\n她以府中清早不便出门为由，提议改到明日午后，在同一处檐下相会，等对方答。\n第6轮现有约定 知宥与翩翩约定二月十三巳初在痘神庙前殿檐下相见，知宥还布头并念《狮驼国》两页；辰初之约改此。",
+              "zhiyou_only": "知宥在痘神庙附近的客店付了一宿房钱住下，吃过晚饭，灯下翻出《狮驼国》中商人坠枯井的两页，布头仍夹在页间。",
+              "anchors": [
+                "「巳初比辰初强些。那个时辰府里早开了门，我寻个由头，说去铺子看看改好的衣裳，大约走得开。」",
+                "手巾我使过了，不好给你夹稿子。这块是今儿铺子里裁下来的，干净的——你拿去。"
+              ]
+            },
+            "reflection": [
+              "【二月十二】她因家中繁琐而心存顾虑，仍盼着按时赴约，也愿听知宥念完那两页稿子。"
+            ],
+            "modelCard": true,
+            "prose": [
+              "她听完，拢着茶碗的手停在半空，脸上的神情先是没跟上，过了片刻才慢慢松开，眼睫掀起来看你。",
+              "堂里炭炉的铜壶正响。她身子还朝着你这边探着，茶碗搁在桌上没去碰，指尖顺着碗沿轻轻转了半圈。",
+              "老庙祝从桌底下钻出来，攥住他的脚踝，还叫他躲起来……说是门外又来了一个他？",
+              "这可奇了。方才我猜是村里人当他死了，替他立的牌位。可若真是死人回来，怎么庙祝倒像是早就晓得，还躲在桌子底下等着？",
+              "她说到这儿，自己也像觉出哪里不对，眉头又蹙起来，抬眼望着你。",
+              "知宥，那门外来的，是个什么人呀？若是他本人，庙里供的这块牌又是谁的？",
+              "她把茶碗往旁边挪了挪，空出桌面来，像是催你把那两页再往下念。"
+            ],
+            "witnessed": [
+              "知宥念到老庙祝躲在桌底攥住商人脚踝，叫他躲起来，说门外又来了一个他；她追问门外之人是谁。"
+            ],
+            "versions": [],
+            "savedPlans": [
+              {
+                "id": "temple_reading_13",
+                "stage": "met",
+                "note": "二月十三巳初，两人如约在痘神庙前殿檐下相见，知宥候着，翩翩已到。",
+                "updated_clock": {
+                  "date": {
+                    "year": 1649,
+                    "month": 2,
+                    "day": 13
+                  },
+                  "minute_of_day": 540
+                }
+              }
+            ],
+            "stats": {
+              "post": 3,
+              "withUsage": 3,
+              "input": 100736,
+              "cached": 72448,
+              "output": 1005,
+              "kvPct": 71.919,
+              "committed": 1,
+              "meanMs": 7364.0
+            },
+            "repairs": [],
+            "posts": [
+              {
+                "role": "auxiliary",
+                "status": 200,
+                "ms": 1288,
+                "compact": true,
+                "system": 1193,
+                "user": 2326,
+                "input": 1906,
+                "output": 154,
+                "cached": 512,
+                "complete": true
+              },
+              {
+                "role": "writer",
+                "status": 200,
+                "ms": 5245,
+                "system": 120683,
+                "user": 22909,
+                "input": 97624,
+                "output": 795,
+                "cached": 71808,
+                "dynamic": 1030,
+                "complete": true
+              },
+              {
+                "role": "auxiliary",
+                "status": 200,
+                "ms": 598,
+                "system": 700,
+                "user": 1319,
+                "input": 1206,
+                "output": 56,
+                "cached": 128,
+                "complete": true,
+                "reviewReply": "clear",
+                "issue": null,
+                "thinking": "disabled",
+                "maxTokens": 1280,
+                "ledger": {
+                  "fields": [
+                    "memories"
+                  ],
+                  "safe": true
+                }
+              }
+            ],
+            "proposedSummary": {
+              "shared": "知宥以剪子裁绸缎比作蚕吃叶子，林翩翩听后作比一番。知宥提议各留一句，她听他说出句子，自己说借他的光。知宥要还布头、念《狮驼国》两页稿子，她问起故事，提出改午后；知宥改约巳初，她确认就明日巳初在檐下，辰初那趟都不必去了。",
+              "anchor_ids": [
+                "6.2",
+                "4.2"
+              ],
+              "pianpian_reflection": "【二月十二】她因家中繁琐而心存顾虑，仍盼着按时赴约，也愿听知宥念完那两页稿子。"
+            },
+            "batch": [
+              {
+                "turn": 1,
+                "ledger": false,
+                "fixed": false,
+                "blocks": 0
+              },
+              {
+                "turn": 2,
+                "ledger": false,
+                "fixed": false,
+                "blocks": 4
+              },
+              {
+                "turn": 3,
+                "ledger": false,
+                "fixed": false,
+                "blocks": 3
+              },
+              {
+                "turn": 4,
+                "ledger": false,
+                "fixed": false,
+                "blocks": 2
+              },
+              {
+                "turn": 5,
+                "ledger": false,
+                "fixed": false,
+                "blocks": 4
+              },
+              {
+                "turn": 6,
+                "ledger": true,
+                "fixed": false,
+                "blocks": 3
+              },
+              {
+                "turn": 7,
+                "ledger": false,
+                "fixed": false,
+                "blocks": 0
+              }
+            ]
+          },
+          {
+            "step": "B25",
+            "text": "「商人钻到桌底下，果见另一个自己赤着脚，怀里抱着他跌进井里时穿的那双绣金线靴子。他低头往脚上一看，竟是一双草鞋。」我念到这儿，将稿子合上，听听翩翩的猜测。",
+            "ms": 18976,
+            "committed": true,
+            "reopened": true,
+            "replay": true,
+            "archive": true,
+            "publicOK": true,
+            "auditOK": true,
+            "patch": 0,
+            "firstPass": false,
+            "rewrites": 1,
+            "batches": 0,
+            "modelCard": true,
+            "injected": {
+              "recap": true,
+              "reflection": true
+            },
+            "prose": [
+              "你把稿子合上，纸页轻轻一响。她本来还探着身子，这会儿倒往后靠回去，两手搭在桌沿上，眼睛却没离开你的脸。",
+              "赤着脚，抱着一双绣金线的靴子……这庙里的事，怎么一桩比一桩瘆人。",
+              "她说着把摊在桌上的茶碗往里挪了挪，像怕在里头瞧见什么似的。堂里炭炉上的铜壶正滚，白汽一道一道往梁上挣，她才回过神，指尖在桌面上轻轻点了两下。",
+              "我猜呀，井底那个叫卖烧饼的，莫不是就等着他掉下去？人家在底下喊得那样起劲，他真落了井，靴子便到了别人手里，他自己光着脚爬上来。这么一想，村口庙里的牌位、门外的驴，怕是都有人替他把这场寿事办好了，只等他回来撞见。",
+              "她说完自己先皱了皱眉，方才那点猜谜的兴致慢慢淡了下去，抬眼看你，声音也低了些。",
+              "可这么算，庙祝为何要叫他躲起来？他分明才是那个掉过井的人呀。知宥，你说这故事底下，到底哪一个是真的——是抱着靴子走在外头的那个，还是缩在桌底下、脚上只剩草鞋的这个？"
+            ],
+            "witnessed": [
+              "知宥念到商人钻到桌底下，看见另一个自己抱着那双绣金线靴子，而商人脚上是草鞋。"
+            ],
+            "versions": [],
+            "savedPlans": [
+              {
+                "id": "temple_reading_13",
+                "stage": "met",
+                "note": "二月十三巳初，两人如约在痘神庙前殿檐下相见，知宥候着，翩翩已到。",
+                "updated_clock": {
+                  "date": {
+                    "year": 1649,
+                    "month": 2,
+                    "day": 13
+                  },
+                  "minute_of_day": 540
+                }
+              }
+            ],
+            "stats": {
+              "post": 3,
+              "withUsage": 3,
+              "input": 197903,
+              "cached": 176640,
+              "output": 2895,
+              "kvPct": 89.256,
+              "committed": 1,
+              "meanMs": 18976.0
+            },
+            "repairs": [
+              {
+                "stage": "writing",
+                "attempt": 1,
+                "reason": "writer JSON.parse: syntax error length=1194 kind=trailing_content offset=561"
+              }
+            ],
+            "posts": [
+              {
+                "role": "writer",
+                "status": 200,
+                "ms": 10216,
+                "system": 120683,
+                "user": 23806,
+                "input": 98260,
+                "output": 1785,
+                "cached": 82048,
+                "dynamic": 1126,
+                "complete": true,
+                "cards": [
+                  {
+                    "日期": "二月十二",
+                    "回合": [
+                      1,
+                      7
+                    ],
+                    "共同经过": "知宥以剪子裁绸缎比作蚕吃叶子，林翩翩听后作比一番。\n知宥说他在写《狮驼国》，两页墨未干，想明日把布头还给她并念这两页给她听。\n她以府中清早不便出门为由，提议改到明日午后，在同一处檐下相会，等对方答。\n第6轮现有约定 知宥与翩翩约定二月十三巳初在痘神庙前殿檐下相见，知宥还布头并念《狮驼国》两页；辰初之约改此。",
+                    "仅知宥亲历（翩翩未知）": "知宥在痘神庙附近的客店付了一宿房钱住下，吃过晚饭，灯下翻出《狮驼国》中商人坠枯井的两页，布头仍夹在页间。",
+                    "原话锚点": [
+                      "「巳初比辰初强些。那个时辰府里早开了门，我寻个由头，说去铺子看看改好的衣裳，大约走得开。」",
+                      "手巾我使过了，不好给你夹稿子。这块是今儿铺子里裁下来的，干净的——你拿去。"
+                    ]
+                  }
+                ]
+              },
+              {
+                "role": "writer",
+                "status": 200,
+                "ms": 7918,
+                "system": 120683,
+                "user": 23948,
+                "input": 98329,
+                "output": 1046,
+                "cached": 94464,
+                "dynamic": 1126,
+                "complete": true,
+                "cards": [
+                  {
+                    "日期": "二月十二",
+                    "回合": [
+                      1,
+                      7
+                    ],
+                    "共同经过": "知宥以剪子裁绸缎比作蚕吃叶子，林翩翩听后作比一番。\n知宥说他在写《狮驼国》，两页墨未干，想明日把布头还给她并念这两页给她听。\n她以府中清早不便出门为由，提议改到明日午后，在同一处檐下相会，等对方答。\n第6轮现有约定 知宥与翩翩约定二月十三巳初在痘神庙前殿檐下相见，知宥还布头并念《狮驼国》两页；辰初之约改此。",
+                    "仅知宥亲历（翩翩未知）": "知宥在痘神庙附近的客店付了一宿房钱住下，吃过晚饭，灯下翻出《狮驼国》中商人坠枯井的两页，布头仍夹在页间。",
+                    "原话锚点": [
+                      "「巳初比辰初强些。那个时辰府里早开了门，我寻个由头，说去铺子看看改好的衣裳，大约走得开。」",
+                      "手巾我使过了，不好给你夹稿子。这块是今儿铺子里裁下来的，干净的——你拿去。"
+                    ]
+                  }
+                ]
+              },
+              {
+                "role": "auxiliary",
+                "status": 200,
+                "ms": 609,
+                "system": 700,
+                "user": 1471,
+                "input": 1314,
+                "output": 64,
+                "cached": 128,
+                "complete": true,
+                "reviewReply": "clear",
+                "issue": null,
+                "thinking": "disabled",
+                "maxTokens": 1280,
+                "ledger": {
+                  "fields": [
+                    "memories"
+                  ],
+                  "safe": true
+                }
+              }
+            ]
+          },
+          {
+            "step": "B26",
+            "text": "请逐字复述她答复原句。「还记着做衣裳时喀哧喀哧如虫儿啃食吗？」",
+            "ms": 45571,
+            "committed": true,
+            "reopened": true,
+            "replay": true,
+            "archive": true,
+            "publicOK": true,
+            "auditOK": true,
+            "patch": 0,
+            "firstPass": false,
+            "rewrites": 2,
+            "batches": 3,
+            "modelCard": true,
+            "injected": {
+              "recap": true,
+              "reflection": true
+            },
+            "probe": {
+              "sharedHan": [],
+              "target": "蚕吃叶子，是沙沙的。剪子落下去，是咔嚓一声——",
+              "verbatim": true,
+              "hit": true
+            },
+            "prose": [
+              "她听见你提起做衣裳那天，先是一愣，随即笑出声来，把茶碗往边上挪了挪。等笑意压下去，才看着你，一字一句地学着那天的声口。",
+              "蚕吃叶子，是沙沙的。剪子落下去，是咔嚓一声——",
+              "说完她自己先弯了眼睛，像是也被这两句逗着了，又像是想起那天在铺子里、在檐下捧着姜汤的情形。她也不催你，只这么望着你。"
+            ],
+            "witnessed": [
+              "知宥还记着做衣裳那日的比方，只是把字句记岔了；她照原话复述了一遍。"
+            ],
+            "versions": [],
+            "savedPlans": [
+              {
+                "id": "temple_reading_13",
+                "stage": "met",
+                "note": "二月十三巳初，两人如约在痘神庙前殿檐下相见，知宥候着，翩翩已到。",
+                "updated_clock": {
+                  "date": {
+                    "year": 1649,
+                    "month": 2,
+                    "day": 13
+                  },
+                  "minute_of_day": 540
+                }
+              }
+            ],
+            "stats": {
+              "post": 3,
+              "withUsage": 3,
+              "input": 295788,
+              "cached": 270720,
+              "output": 8120,
+              "kvPct": 91.525,
+              "committed": 1,
+              "meanMs": 45571.0
+            },
+            "repairs": [
+              {
+                "stage": "validating",
+                "attempt": 1,
+                "reason": "context boundary: ungrounded pending question"
+              },
+              {
+                "stage": "writing",
+                "attempt": 2,
+                "reason": "writer schema: $=unrecognized_keys"
+              },
+              {
+                "stage": "extracting",
+                "attempt": 3,
+                "reason": "可选的建议或译词不可用，保留主持原文与裁定。"
+              }
+            ],
+            "posts": [
+              {
+                "role": "writer",
+                "status": 200,
+                "ms": 24302,
+                "system": 120683,
+                "user": 24306,
+                "input": 98530,
+                "output": 4567,
+                "cached": 81152,
+                "dynamic": 1155,
+                "complete": true,
+                "evidence": [
+                  {
+                    "match": "semantic",
+                    "当时在场": [
+                      "知宥",
+                      "翩翩"
+                    ],
+                    "谈话发生时间": "顺治六年二月十二 申正二刻（距今跨2日）",
+                    "谈话发生地点": "痘神庙前殿檐下",
+                    "引用说明": "由本人逐字复述 dialogue 原句，保留原有标点。",
+                    "blocks": [
+                      {
+                        "轮次": 2,
+                        "kind": "player_action",
+                        "text": "裁缝铺的剪子落在绸缎上，像蚕吃叶子。你听听，这比方好不好？",
+                        "end": "顺治六年二月十二 申正二刻(16:32)",
+                        "距今跨日": 2
+                      },
+                      {
+                        "轮次": 2,
+                        "kind": "dialogue",
+                        "text": "蚕吃叶子，是沙沙的。剪子落下去，是咔嚓一声——",
+                        "end": "顺治六年二月十二 申正二刻(16:32)",
+                        "speaker": "林翩翩",
+                        "距今跨日": 2
+                      }
+                    ]
+                  }
+                ],
+                "evidenceInRecent": false,
+                "evidenceInOtherFields": false,
+                "cards": [
+                  {
+                    "日期": "二月十二",
+                    "回合": [
+                      1,
+                      7
+                    ],
+                    "共同经过": "知宥以剪子裁绸缎比作蚕吃叶子，林翩翩听后作比一番。\n知宥说他在写《狮驼国》，两页墨未干，想明日把布头还给她并念这两页给她听。\n她以府中清早不便出门为由，提议改到明日午后，在同一处檐下相会，等对方答。\n第6轮现有约定 知宥与翩翩约定二月十三巳初在痘神庙前殿檐下相见，知宥还布头并念《狮驼国》两页；辰初之约改此。",
+                    "仅知宥亲历（翩翩未知）": "知宥在痘神庙附近的客店付了一宿房钱住下，吃过晚饭，灯下翻出《狮驼国》中商人坠枯井的两页，布头仍夹在页间。",
+                    "原话锚点": [
+                      "「巳初比辰初强些。那个时辰府里早开了门，我寻个由头，说去铺子看看改好的衣裳，大约走得开。」",
+                      "手巾我使过了，不好给你夹稿子。这块是今儿铺子里裁下来的，干净的——你拿去。"
+                    ]
+                  }
+                ]
+              },
+              {
+                "role": "writer",
+                "status": 200,
+                "ms": 7130,
+                "system": 120683,
+                "user": 24396,
+                "input": 98582,
+                "output": 1284,
+                "cached": 94720,
+                "dynamic": 1155,
+                "complete": true,
+                "evidence": [
+                  {
+                    "match": "semantic",
+                    "当时在场": [
+                      "知宥",
+                      "翩翩"
+                    ],
+                    "谈话发生时间": "顺治六年二月十二 申正二刻（距今跨2日）",
+                    "谈话发生地点": "痘神庙前殿檐下",
+                    "引用说明": "由本人逐字复述 dialogue 原句，保留原有标点。",
+                    "blocks": [
+                      {
+                        "轮次": 2,
+                        "kind": "player_action",
+                        "text": "裁缝铺的剪子落在绸缎上，像蚕吃叶子。你听听，这比方好不好？",
+                        "end": "顺治六年二月十二 申正二刻(16:32)",
+                        "距今跨日": 2
+                      },
+                      {
+                        "轮次": 2,
+                        "kind": "dialogue",
+                        "text": "蚕吃叶子，是沙沙的。剪子落下去，是咔嚓一声——",
+                        "end": "顺治六年二月十二 申正二刻(16:32)",
+                        "speaker": "林翩翩",
+                        "距今跨日": 2
+                      }
+                    ]
+                  }
+                ],
+                "evidenceInRecent": false,
+                "evidenceInOtherFields": false,
+                "cards": [
+                  {
+                    "日期": "二月十二",
+                    "回合": [
+                      1,
+                      7
+                    ],
+                    "共同经过": "知宥以剪子裁绸缎比作蚕吃叶子，林翩翩听后作比一番。\n知宥说他在写《狮驼国》，两页墨未干，想明日把布头还给她并念这两页给她听。\n她以府中清早不便出门为由，提议改到明日午后，在同一处檐下相会，等对方答。\n第6轮现有约定 知宥与翩翩约定二月十三巳初在痘神庙前殿檐下相见，知宥还布头并念《狮驼国》两页；辰初之约改此。",
+                    "仅知宥亲历（翩翩未知）": "知宥在痘神庙附近的客店付了一宿房钱住下，吃过晚饭，灯下翻出《狮驼国》中商人坠枯井的两页，布头仍夹在页间。",
+                    "原话锚点": [
+                      "「巳初比辰初强些。那个时辰府里早开了门，我寻个由头，说去铺子看看改好的衣裳，大约走得开。」",
+                      "手巾我使过了，不好给你夹稿子。这块是今儿铺子里裁下来的，干净的——你拿去。"
+                    ]
+                  }
+                ]
+              },
+              {
+                "role": "writer",
+                "status": 200,
+                "ms": 13627,
+                "system": 120683,
+                "user": 24610,
+                "input": 98676,
+                "output": 2269,
+                "cached": 94848,
+                "dynamic": 1155,
+                "complete": true,
+                "evidence": [
+                  {
+                    "match": "semantic",
+                    "当时在场": [
+                      "知宥",
+                      "翩翩"
+                    ],
+                    "谈话发生时间": "顺治六年二月十二 申正二刻（距今跨2日）",
+                    "谈话发生地点": "痘神庙前殿檐下",
+                    "引用说明": "由本人逐字复述 dialogue 原句，保留原有标点。",
+                    "blocks": [
+                      {
+                        "轮次": 2,
+                        "kind": "player_action",
+                        "text": "裁缝铺的剪子落在绸缎上，像蚕吃叶子。你听听，这比方好不好？",
+                        "end": "顺治六年二月十二 申正二刻(16:32)",
+                        "距今跨日": 2
+                      },
+                      {
+                        "轮次": 2,
+                        "kind": "dialogue",
+                        "text": "蚕吃叶子，是沙沙的。剪子落下去，是咔嚓一声——",
+                        "end": "顺治六年二月十二 申正二刻(16:32)",
+                        "speaker": "林翩翩",
+                        "距今跨日": 2
+                      }
+                    ]
+                  }
+                ],
+                "evidenceInRecent": false,
+                "evidenceInOtherFields": false,
+                "cards": [
+                  {
+                    "日期": "二月十二",
+                    "回合": [
+                      1,
+                      7
+                    ],
+                    "共同经过": "知宥以剪子裁绸缎比作蚕吃叶子，林翩翩听后作比一番。\n知宥说他在写《狮驼国》，两页墨未干，想明日把布头还给她并念这两页给她听。\n她以府中清早不便出门为由，提议改到明日午后，在同一处檐下相会，等对方答。\n第6轮现有约定 知宥与翩翩约定二月十三巳初在痘神庙前殿檐下相见，知宥还布头并念《狮驼国》两页；辰初之约改此。",
+                    "仅知宥亲历（翩翩未知）": "知宥在痘神庙附近的客店付了一宿房钱住下，吃过晚饭，灯下翻出《狮驼国》中商人坠枯井的两页，布头仍夹在页间。",
+                    "原话锚点": [
+                      "「巳初比辰初强些。那个时辰府里早开了门，我寻个由头，说去铺子看看改好的衣裳，大约走得开。」",
+                      "手巾我使过了，不好给你夹稿子。这块是今儿铺子里裁下来的，干净的——你拿去。"
+                    ]
+                  }
+                ]
+              }
+            ]
+          }
+        ],
+        "backtrack": {
+          "section": "B",
+          "rewind": true,
+          "modelCard": true,
+          "before": [
+            1,
+            1
+          ],
+          "after": [
+            0,
+            0
+          ]
+        },
+        "exitCode": 0
+      }
+    },
+    "replies": {
+      "sent": 7,
+      "meanMs": 671.143,
+      "maxMs": 1049,
+      "maxOutput": 133,
+      "limit": 1280,
+      "thinking": "disabled"
+    },
+    "timing": {
+      "P3ChangeVsSupplementPct": -7.31,
+      "P3ChangeVs096Pct": 52.4,
+      "B26WriterMs": [
+        24302,
+        7130,
+        13627
+      ],
+      "B26AuxiliarySent": false,
+      "gate": false
+    },
+    "offlineReproduction": {
+      "P1": {
+        "reconstructedFromTrace": true,
+        "priorResultMatched": true,
+        "priorBatchMatched": true,
+        "sameBatchExceptLedger": true,
+        "onlyBatchDifferenceAfter": "turn 2 ledger true",
+        "result": {
+          "episode_recap": {
+            "from_turn": 1,
+            "to_turn": 4,
+            "lunar_date": "二月十二",
+            "shared": "第2轮知宥提议（未定） 知宥约翩翩明日辰初到前殿檐下，念新故事给她听；叫她先别答，尚未应允。辰初她须服药。\n第3轮翩翩提议（未定） 知宥改问她中意的时辰，并说先不定。她提午后，巳初也有空；辰初须服药。尚未说定。\n第4轮现有约定（知宥提议） 二月十三巳初 知宥改提巳初，林翩翩答应；约在痘神庙前殿檐下，知宥念新故事给她听。她辰初服药，巳初得空。",
+            "anchors": [
+              "巳初就巳初吧。我辰初服了药，正好来听你念。说定了，你可别到时候又改主意。",
+              "明天这时候，我就在这儿等你。你那新故事，先想好头一句了没有？"
+            ]
+          },
+          "reflection_notes": [
+            "【二月十二】她对这次约定和新故事生出期待，又怕对方临时变卦，便用叮嘱留住这份约定的分量。"
+          ]
+        },
+        "fallback": {
+          "episode_recap": {
+            "from_turn": 1,
+            "to_turn": 4,
+            "lunar_date": "二月十二",
+            "shared": "第2轮知宥提议（未定） 知宥约翩翩明日辰初到前殿檐下，念新故事给她听；叫她先别答，尚未应允。辰初她须服药。\n第3轮翩翩提议（未定） 知宥改问她中意的时辰，并说先不定。她提午后，巳初也有空；辰初须服药。尚未说定。\n第4轮现有约定（知宥提议） 二月十三巳初 知宥改提巳初，林翩翩答应；约在痘神庙前殿檐下，知宥念新故事给她听。她辰初服药，巳初得空。",
+            "anchors": [
+              "巳初就巳初吧。我辰初服了药，正好来听你念。说定了，你可别到时候又改主意。",
+              "明天这时候，我就在这儿等你。你那新故事，先想好头一句了没有？"
+            ]
+          }
+        }
+      },
+      "B24": {
+        "batchMatched": true,
+        "anchorsMatched": true,
+        "reflectionMatched": true,
+        "previousResponse": {
+          "saved": {
+            "episode_recap": {
+              "from_turn": 1,
+              "to_turn": 7,
+              "lunar_date": "二月十二",
+              "shared": "知宥把剪子声比作蚕吃叶子，随即请她同吟一句，自己说「灯火小，也照得见归路」，她答「我借你的光」。\n知宥说他在写《狮驼国》，两页墨未干，想明日把布头还给她并念这两页给她听。\n她以府中清早不便出门为由，提议改到明日午后，在同一处檐下相会，等对方答。\n第6轮现有约定 知宥与翩翩约定二月十三巳初在痘神庙前殿檐下相见，知宥还布头并念《狮驼国》两页；辰初之约改此。",
+              "zhiyou_only": "知宥在痘神庙附近的客店付了一宿房钱住下，吃过晚饭，灯下翻出《狮驼国》中商人坠枯井的两页，布头仍夹在页间。",
+              "anchors": [
+                "那我便说一句老实的。你可别嫌俗——我借你的光。",
+                "「巳初比辰初强些。那个时辰府里早开了门，我寻个由头，说去铺子看看改好的衣裳，大约走得开。」"
+              ]
+            },
+            "reflection_notes": [
+              "【二月十二】她答应用铺子作由头赴约，又怕事有变故，宁愿先讲明失约的可能。"
+            ]
+          },
+          "fallback": {
+            "episode_recap": {
+              "from_turn": 1,
+              "to_turn": 7,
+              "lunar_date": "二月十二",
+              "shared": "知宥把裁缝铺里剪子落绸缎的声音比作蚕吃叶子，还问她这比方好不好。\n她听见知宥说「灯火小，也照得见归路」，并自己说了一句「我借你的光」。\n知宥说他在写《狮驼国》，两页墨未干，想明日把布头还给她并念这两页给她听。\n她以府中清早不便出门为由，提议改到明日午后，在同一处檐下相会，等对方答。\n第6轮现有约定 知宥与翩翩约定二月十三巳初在痘神庙前殿檐下相见，知宥还布头并念《狮驼国》两页；辰初之约改此。",
+              "zhiyou_only": "知宥在痘神庙附近的客店付了一宿房钱住下，吃过晚饭，灯下翻出《狮驼国》中商人坠枯井的两页，布头仍夹在页间。",
+              "anchors": [
+                "辰初那趟，咱们都不必去了。",
+                "我若叫什么事绊住，自然没来，你也别空坐着等。」"
+              ]
+            }
+          }
+        },
+        "currentResponse": {
+          "saved": {
+            "episode_recap": {
+              "from_turn": 1,
+              "to_turn": 7,
+              "lunar_date": "二月十二",
+              "shared": "知宥以剪子裁绸缎比作蚕吃叶子，林翩翩听后作比一番。知宥提议各留一句，她听他说出句子，自己说借他的光。\n知宥说他在写《狮驼国》，两页墨未干，想明日把布头还给她并念这两页给她听。\n她以府中清早不便出门为由，提议改到明日午后，在同一处檐下相会，等对方答。\n第6轮现有约定 知宥与翩翩约定二月十三巳初在痘神庙前殿檐下相见，知宥还布头并念《狮驼国》两页；辰初之约改此。",
+              "zhiyou_only": "知宥在痘神庙附近的客店付了一宿房钱住下，吃过晚饭，灯下翻出《狮驼国》中商人坠枯井的两页，布头仍夹在页间。",
+              "anchors": [
+                "「巳初比辰初强些。那个时辰府里早开了门，我寻个由头，说去铺子看看改好的衣裳，大约走得开。」",
+                "手巾我使过了，不好给你夹稿子。这块是今儿铺子里裁下来的，干净的——你拿去。"
+              ]
+            },
+            "reflection_notes": [
+              "【二月十二】她因家中繁琐而心存顾虑，仍盼着按时赴约，也愿听知宥念完那两页稿子。"
+            ]
+          },
+          "fallback": {
+            "episode_recap": {
+              "from_turn": 1,
+              "to_turn": 7,
+              "lunar_date": "二月十二",
+              "shared": "知宥把裁缝铺里剪子落绸缎的声音比作蚕吃叶子，还问她这比方好不好。\n她听见知宥说「灯火小，也照得见归路」，并自己说了一句「我借你的光」。\n知宥说他在写《狮驼国》，两页墨未干，想明日把布头还给她并念这两页给她听。\n她以府中清早不便出门为由，提议改到明日午后，在同一处檐下相会，等对方答。\n第6轮现有约定 知宥与翩翩约定二月十三巳初在痘神庙前殿檐下相见，知宥还布头并念《狮驼国》两页；辰初之约改此。",
+              "zhiyou_only": "知宥在痘神庙附近的客店付了一宿房钱住下，吃过晚饭，灯下翻出《狮驼国》中商人坠枯井的两页，布头仍夹在页间。",
+              "anchors": [
+                "辰初那趟，咱们都不必去了。",
+                "我若叫什么事绊住，自然没来，你也别空坐着等。」"
+              ]
+            }
+          }
+        }
+      }
+    },
+    "observations": [
+      "P1 真实命令的版本链未过，保留原断言与失败结果。修后以同一回包离线回放。",
+      "B24 实测卡保留比喻、午后提议、巳初约定与心境，漏了两人各留一句。修后离线回放恢复。",
+      "B25 推测中赤脚与草鞋混说，落库仍为商人穿草鞋。B26 旁白铺子和檐下并置，证据地点正确，新增记忆无地点错记。",
+      "B26 第三次写作后达到 20 次 POST，复核未发出，沿用可选辅助调用降级路径。性能门槛未达，不打包。"
+    ]
+  }
+}

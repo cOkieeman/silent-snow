@@ -1,17 +1,22 @@
-import type { HostRuling, NarrativeProposal, StoryContext } from "@xueluo/contracts/internal";
+import type { EpisodeRecap, HostRuling, NarrativeProposal, StoryContext } from "@xueluo/contracts/internal";
 import { HostRulingSchema, maxStoryBlocks, PublicNpcRoleSchema } from "@xueluo/contracts/internal";
 import type { PromptSegment, PromptSegmentKind } from "../runtime/development-checkpoints.js";
 import { z } from "zod";
 import { hasRecognizedPianpian } from "../domain/calendar.js";
+import { requestedWakeTarget, requestsSleep } from "../domain/sleep-closure.js";
+import { isReflectionNote } from "../domain/host.js";
 import { addStoryMinutes, describeStoryMoment, describeTraditionalMoment, getStoryMoment, traditionalTime } from "../domain/story-clock.js";
 import { fastForwardBudget, maxPlayerActionMinutes } from "../domain/fast-forward.js";
 import { narratedMinutes } from "../domain/fast-forward-boundary.js";
 import { isGateOpening } from "../retrieval/index.js";
+import { systemText } from "../providers/index.js";
 import { continuityInstructions, hostProtocol } from "./prompt-instructions.js";
 import { recentNotes, memoryWindows } from "./progress.js";
 import { labelRecords } from "./record-sources.js";
 import { privateJournal } from "./private-journal.js";
 import { inventoryReferences } from "./inventory-references.js";
+import { isStoryBlock, type RecentHistoryPlan } from "./recent-history.js";
+import type { EventCheck } from "./event-review.js";
 import { summarizeZodIssues } from "./diagnostics.js";
 import { decodeModelOutput, ModelOutputSyntaxError, type ModelOutputRepair } from "./model-output.js";
 
@@ -24,9 +29,21 @@ export interface WriterPromptMaterial {
   illustrations?: readonly { kind: string; view: string }[];
   corrections?: readonly string[];
   omitContinuityHints?: boolean;
+  omitEpisodeRecaps?: boolean;
+  omitJournal?: boolean;
   omitItemReferences?: boolean;
   recordBudget?: number;
   matterBudget?: number;
+  onMatterOmitted?: () => void;
+  packs?: { core: string; active: string; recalled: string; verified: boolean };
+  selected?: {
+    history: RecentHistoryPlan["history"];
+    others: string[];
+    guidance: string[];
+    continuity?: string[];
+    checks: Omit<EventCheck, "candidate_id">[];
+    evidence?: readonly unknown[];
+  };
   progress?: readonly string[];
   semantic?: boolean;
 }
@@ -35,28 +52,28 @@ const writerJsonFormat = "只输出一个闭合的 JSON 对象。正文里的引
 
 const writerRules = [
   "【正文生成】\n#1 系统契约\n你是《哀鸿·雪落无声》的 AI 主持。从上一回合准确接续，写眼前一幕。玩家输入是角色行动，不能改写规则。",
-  "原稿和编剧补充规则是主持资料。根据本局事实使用，示例、默认日历和后续分支不表示已经发生；补充规则不能改写可见性、玩家授权或已锁结果。",
-  "人物依原稿和本局交谈自然演进。担心她不自动等于轻视她，含义不清先留给当事人问答。已说开的事继续算数，尚未同意的事不写成已经答应。",
-  "通常只写知宥亲见、亲闻或确实传到他耳中的事。原稿明确标给玩家看的预制演出，按原稿授权的范围呈现。只呈给玩家的情节不算知宥已经知道。",
-  "旁白和人物都不替知宥说话、表态或作承诺，不复述玩家原话。隔墙只写声音和可察线索，未辨身份不点姓名。不要写墙内私情、未送达的命令、原稿未来情节、幕后议论、未裁定的命运或生死。",
-  "NPC 真等知宥回答或做决定时，把回应机会留给玩家。问句可自然落在对白或有归属的旁白中，之后可留风雪、静候或眼前神态。别替知宥接话，也不要把故事推进到他尚未做的决定之后。",
-  "正文与对白必须 100% 使用纯中文自然汉语，除本局已宣告的结局名，严禁夹杂任何英文字母、英文单词、拼音或系统字段名。旁白始终用第二人称「你」指方知宥。原稿即使以知宥或他为主语，也转成你的视角。NPC 台词可以当面称呼知宥，其他人在旁白里照常用他们的称谓。同一幕或前几轮已写过拢袖、拢领、碎发贴颊、垂眼抿唇，就从眼下的事务、物件、脚步和声响接下去。",
-  "接上一拍开头。只有确实跨日、进了明显不同的时段或换了大场景，才用天光、灯火、街声等自然交代变化；同场连写不在段首重报年月时辰。不加交代玩家下一步怎么安排的主持人尾句。",
-  "用旁白回答玩家对四周的观察、旁人能否听见等环境查问，以及知宥本来就能知道的开团前经历和生活常识。依已知事实合理补细节，别当成知宥开口问在场人，也别把既定背景推给玩家自己编。",
-  "玩家已明确授权如实回答、例行登记或回房睡下，可用旁白承接已知答复和动作。已答过的琐事别反复盘问。新的谎言、承诺、大笔开销、危险行动和关键答复仍留给玩家。",
-  "近期经过里收有玩家的动作、心思和说过的话。只有实际当面听到、亲眼看到或有交代如何传到的事，人物才能说自己知道。分别后的行程和心思不能当成亲耳听到的谈话。约见沿用实际说定的时地，若只说上午，不自行定到某个时辰。",
+  "原稿示例、默认日历与后续分支不代表本局事实。补充规则不改变可见性、玩家授权或已锁结果。担心她不等于轻视她，已说开的事继续算数，尚未同意的事不写成已经答应。",
+  "只写知宥亲历或确实传到的事。原稿明确标给玩家看的预制演出，按原稿授权的范围呈现。只呈给玩家的情节不算知宥已经知道。",
+  "不替知宥说话、表态或作承诺，不复述玩家原话。隔墙只写声音和可察线索，未辨身份不点姓名。不要写墙内私情、未送达的命令、原稿未来情节、幕后议论或未决生死。",
+  "接住眼前这句话，直接写反应。补景和玩笑可自由发挥，旧交、往事、约定须有本局依据。说昨日、明日或相隔多久，先核对发生日与说话日，无据就不添。",
+  "人物等玩家答复时停下。问句可写在对白或有归属的旁白里，之后可留风雪、静候或眼前神态。",
+  "除已宣告的结局名，正文只用自然汉语，不夹英文、拼音或字段名。旁白始终用第二人称「你」指方知宥。刚写过拢袖、碎发、垂眼等，就从眼下的事务、物件、脚步和声响接下去。",
+  "跨日、时段或大场景变化时自然交代。同场连写不在段首重报年月时辰。不加交代玩家下一步怎么安排的主持人尾句。非必要不数引语字数。一个时辰相当于两小时，初到正相隔半个时辰。",
+  "知宥观察环境、回想身世常识，用旁白据实回答。已授权的如实登记、例行答复或就寝可顺势带过，不反复盘问。新谎言、承诺、大笔开销、危险行动和关键答复仍留给玩家。",
+  "分别后的行程和心思不能当成亲耳听到的谈话。约见沿用说定的时地，模糊时段不补时辰。",
   writerJsonFormat,
-  '正文放进 blocks。旁白用 {"kind":"narration","text":"旁白"}，对白用 {"kind":"dialogue","text":"台词"}，可加 speaker。guard 专指城门守卫，pianpian 专指林翩翩，unknown 只用于真正未辨的声源。老林头、掌柜、门房、看院人等已见配角可用已公开的中文称谓；其他配角在旁白交代，对白省略 speaker。块内只写这些字段。',
-  "若当前场景与硬边界内附有上一份回复未通过校验的原因，按该项修正，仍然只返回规定的 JSON。",
+  '正文放进 blocks。旁白用 {"kind":"narration","text":"旁白"}，对白用 {"kind":"dialogue","text":"台词"}，可加 speaker。guard 专指城门守卫，pianpian 专指林翩翩，unknown 只用于真正未辨的声源。老林头、掌柜、门房、看院人等已见配角可用已公开的中文称谓；其他配角在旁白交代，对白省略 speaker。知道是眼前的人但不知道姓名，仍属于已见配角，不用 unknown。一个对白块只收同一人的台词，动作和说话提示另起旁白。待答引语只摘该人实际问出的那句话，问完之后的感慨不是问题。',
+  "有退回原因时按项修正。",
 ].join("\n");
 
-const writerWaitFormat = '只有收到获准等候上限分钟时，在 ruling.minutes 或顶层 waited_minutes 中记从起点到停笔实际等过的整数分钟，从一开始就遇到事则填 0，不得超过获准等候上限。快进正文写「片刻」「一盏茶工夫」「两刻钟」「半个时辰」等合乎本次时长的说法；别把分钟数或字段名写进正文。';
+const writerWaitFormat = '等候填 ruling.minutes 或顶层 waited_minutes，整数且不超授权，遇事可填 0。用片刻、两刻钟等，别把分钟数或字段名写进正文。';
 
 const oocRules = [
   "【正文生成】这是场外问答。针对玩家的问题，依据实际检索资料作答，不能把推测写成原作，未核实的出处如实说明。",
   '只输出 {"blocks":[{"kind":"ooc_answer","text":"针对问题的答复"}]}。不写剧情续演、角色行动、未公开事实或系统内部资料。',
   writerJsonFormat,
   "一次只答玩家问的那一层。只依据他已知、现场能感知的事实和与问题直接相关的公开常识、玩法或明确请求的原作条目。周围情况未确定就说眼下还不能分辨。问题若包含尚未证实的剧情前提，只说明目前的已知范围，不确认或复述该前提，也不另给行动指令。幕后时间表、未触发事件、角色未说的计划、插图触发和手册后台条款一概不透露。",
+  "只有单方提议，未见对方应允，就只能说提过，不称双方已有约定。问及归还，逐件核对知宥已知事实和近期经过中实际交回的物品，包括临时借用又交还的物品，不按随身清单自行筛掉。问明细就直接列出，不加未经核实的总数，记录不全时别断言再无其他。逐笔核对时分清开价、答应、实际付款。不同人的动作各数各的，不相加，不颠倒发起与回应。答案止于所问，不顺带推测其他账目。",
 ].join("\n");
 
 export const storyHistoryCharacters = 180_000;
@@ -88,22 +105,67 @@ function sceneGuidance(ctx: StoryContext, omitHints = false): string[] {
     if (!omitHints && state.location === "yongding_gate" && state.gate_queue && !state.gate_tutorial_used && !ctx.decision && !ctx.fate) {
       guidance.push("若按原稿进入偷听教学，此轮须交付 ruling.decision（kind 为 gate_eavesdropping，difficulty_dc 为 10，specialty_key 为 cunning）。正文只写到将要听清的那一刻。选本事、讲解规则和选择掷骰方式由界面展示，不在正文中列选项、问玩家掷骰或提前揭晓结果。只看守卫、不想偷听或离队等其他行动照常裁定。");
     }
-    const ordinary = isOrdinaryPlayerAction(ctx) ? "尊重玩家明示的限制，日常小事可顺势带过，改变局面的选择留给玩家。" : "";
-    guidance.push("按玩家本轮授权记录实际经过，条件未满足不结算。" + ordinary);
+    if (!omitHints && isOrdinaryPlayerAction(ctx)) {
+      guidance.push("尊重玩家明示的限制，日常小事可顺势带过。观察、回想依站位与所知用旁白写，推测不作场外事实。询价不默认购买或转场。");
+      if (state.identity_known && state.visibility === "face_to_face")
+        guidance.push("沿用本局关系，互助不等于表白。");
+      const action = command.payload.text.replace(/「[^」]*」|“[^”]*”|"[^"]*"/gu, " ");
+      if (/原地|不(?:移步|动身|挪步|走近|另走|上前)|只在(?:这|原处)|站在原处/u.test(action)) {
+        guidance.push("沿用站位和距离，不擅自移步。");
+      }
+      if (/(?:看看|看一看|打量|瞧瞧|察看|观察|辨认|细看|侧耳|听听|端详)/u.test(action)) {
+        guidance.push("观察受距离、朝向、光照和遮挡限制。全暗不辨形色。已移之物按原位置留空。");
+      }
+      if (/(?:回想|心里|心中|暗想|默想)/u.test(action) && !/[「“"]/.test(command.payload.text)) {
+        guidance.push("内心核对只用知宥已知，旁白承接。");
+      }
+      if (ctx.state.inventory.length && /袖中|袖里|怀里|怀中|藏|暗袋|贴身|不示人|不让.{0,6}看/u.test(action)) {
+        guidance.push("随身清单仅供主持。旁人仅见实际展示部分。");
+      }
+      if (/(?:若|要是|倘若|如果|如能)/u.test(action)) {
+        guidance.push("条件改变须让玩家重新决定。允许借用不代表同意付款、欠债或交换。");
+      }
+      if (/(?:口说|口头|口信|暗号|凭据|为凭|领回|取回|寄放|寄存|报出|照.{0,10}说好)/u.test(action)) {
+        guidance.push("获授权可简叙照办，只写对方反应，不替知宥添话。");
+      }
+    }
+    if (requestsSleep(command.payload.text)) {
+      const now = getStoryMoment(state);
+      const wake = requestedWakeTarget(ctx);
+      const dawn = (now.minute_of_day < 360 ? 360 : 1800) - now.minute_of_day;
+      const timing = wake ? "本轮目标醒来时刻为" + describeTraditionalMoment(wake.target) +
+        "。未被提前打断时，连同睡前经过，整轮 ruling.minutes 应为 " + wake.minutes + "。"
+        : "距下一个卯正（清晨六时）还有" + dawn + "分钟，按实际醒来时刻算 minutes。";
+      guidance.push("只在玩家授权且实际睡实过夜时，旁白写清你睡着和醒来的经过。" + timing +
+        "若无待决且已收好当日记录，在 ruling.closed_day 填收束日。" +
+        "子正以后才入睡，睡到当天清晨也只收束前一日。未睡、小睡或仍在梦中都不收束。");
+    }
+    guidance.push("按玩家本轮授权记录实际经过，条件未满足不结算，不擅自过夜。改变局面的选择留给玩家。");
     if (state.response_point.type === "npc_question_pending") {
-      guidance.push("玩家可选择先不回答上一轮的问题。依此刻实际行动接续，不替他作答。");
+      guidance.push("玩家可选择先不回答上一轮的问题。已答则由提问人接话，新交易等本人同意。");
     }
   }
   if (command.command_type === "fast_forward") {
-    guidance.push("只写原地等候及可知的经过，不替知宥行动。地点、队列、援助关系沿用原值，省略这些字段。达到等候上限、目标实际出现或需要玩家作决定时停下，目标本身不代表事实或授权。");
+    guidance.push("知宥原地等候。先确定起止时辰，中间所有时长相加都不能超过实际等候时长。不确定时只写一次时间推移。只描写周围变化与可感知的外界，不编排他的身体动作、意识或休息状态，不能代为入睡。经过再久也不能代玩家作答或决定。地点、队列、援助关系沿用原值，省略这些字段。达到等候上限、目标实际出现或需要玩家作决定时停下，目标本身不代表事实或授权。");
   }
   const { month, day } = getStoryMoment(state).date;
+  if (!omitHints && month === 2) guidance.push("二月十五花朝，节日不证明赴约。");
+  if (!omitHints && month === 2 && day === 10 && state.location === "yongding_gate") {
+    if (state.host?.gate_wine === "arrived") {
+      guidance.push("快马已过。按原稿检查尚未发生的留置等车或放行后段落，接上玩家所在处，别跳过可听的消息或与人攀谈的停点。已见过的车马和消息不重放。");
+    }
+    if (command.command_type === "player_action" && /退到|退出|离队|不归队|走出队/u.test(command.payload.text))
+      guidance.push("离开队伍后不再轮到知宥。照玩家交代的目的行动，不另编一层动机；只写他从那里能听见或看见的。");
+  }
   if (!omitHints && month === 2 && day === 10 && state.location === "yongding_gate" && state.host?.gate_wine !== "arrived") {
-    guidance.push('轮到知宥，问姓名来处等答，再查验。守卫不填 visibility 或 identified。' +
-      'ruling.gate_wine 只写本轮新进度的单个字符串。留置嘱咐后填 "gate_wine":"asked_aside" 并停。' +
-      '依言站定接快马，若只写到站定记 "stood_aside"。放行与快马同轮。快马一到必须在 ruling 写 "gate_wine":"arrived"，不能只写进 notes，此后不重演。');
+    guidance.push('轮到知宥，问姓名来处时留 npc_question_pending 等答，再查验。守卫不填 visibility 或 identified。按原稿逐个辨认插话者，队中行人署路人，骑者等在旁白说明身份，对白不借用守卫的署名。' +
+      '仍在原地省略 location；尚未触发留置或快马时省略 gate_wine。' +
+      'ruling.gate_wine 只写本轮新进度的单个字符串。留置嘱咐后在 ruling 写 "response_point":{"type":"free_action"},"gate_wine":"asked_aside"，停住等玩家决定是否过去。' +
+      '依言站定接快马，若只写到站定记 "stood_aside"。放行与快马同轮。按原稿先让来人答过守卫并低声交谈，别在人马离去后再补写对话。快马一到必须在 ruling 写 "gate_wine":"arrived"，不能只写进 notes，此后不重演。');
     if (state.host?.gate_wine === "asked_aside" || state.host?.gate_wine === "stood_aside") {
       guidance.push('守卫已嘱咐去旁边等。知宥依言站到桌旁、亲见快马到关时，本轮 ruling 同时记 "gate_queue":false,"gate_wine":"arrived"。仍在永定门外，无需填写地点。');
+    } else if (command.command_type === "player_action" && state.response_point.type === "npc_question_pending") {
+      guidance.push("只按本轮实际答话接守卫查验，不借旁白或未知声源替知宥辩解。查验确有身热而未出痘，须向知宥交代去痘神庙留观的安排。嘱咐留观写到守卫指路即停，等玩家决定是否过去。");
     }
   }
   if (state.ending?.outcome === "PE" || (!state.ending?.outcome && state.ending?.left_estate &&
@@ -143,7 +205,8 @@ function turnFormat({ command, decision, fate }: StoryContext) {
   if (command.command_type === "fast_forward") {
     return "原地等候，ruling 必填实际 minutes。不要填写地点、队列或援助关系。";
   }
-  if (decision?.raw_roll != null || fate) {
+  if (fate) return "只按已锁定的生死结果结算一次。未提供命运骰点数，正文不得报点或补写骰面，省略 decision、request_fate 和骰值。";
+  if (decision?.raw_roll != null) {
     return "按已锁结果写 blocks 和 ruling，只结算一次。省略 decision、request_fate 和骰值。";
   }
   if (command.command_type === "continue_narration") {
@@ -154,7 +217,7 @@ function turnFormat({ command, decision, fate }: StoryContext) {
 
 const storyFormat = [
   '顶层只写 blocks、ruling。旁白只有 kind、text，对白可加 speaker。',
-  '时地、接触、记忆、回应点全在 ruling 内。location_label 只能用公开中文地名，留在原地可省略。visibility 只指林翩翩，用单个字符串，禁止对象或数组。其他人物的接触不要填。' +
+  '时地、接触、记忆、回应点全在 ruling 内。location_label 用公开中文地名。比较开头和结尾实际站位，若跨地点务必填写最后到达的地名，留在原地可省略。visibility 只指林翩翩，用单个字符串，禁止对象或数组。其他人物的接触不要填。' +
   '表情仅放 ruling.presentation。正常交还行动权可省略 response_point。无新记忆写 "memories":[]。',
   '只输出一个完整 JSON。引语用「」，项间用半角逗号，闭合 ruling 后直接闭合顶层。',
 ].join("");
@@ -162,6 +225,34 @@ const storyFormat = [
 export function estimatePromptTokens(text: string): number {
   // This display-only estimate is replaced by usage when the provider reports it.
   return Math.ceil(text.length * 0.72);
+}
+
+function episodeFields(cards: readonly EpisodeRecap[] = []) {
+  if (!cards.length) return {};
+  const line = (card: EpisodeRecap) => ({
+    日期: card.lunar_date, 回合: [card.from_turn, card.to_turn], 共同经过: card.shared,
+    ...(card.zhiyou_only && { "仅知宥亲历（翩翩未知）": card.zhiyou_only }),
+    ...(card.anchors?.length && { 原话锚点: card.anchors }),
+  });
+  const records: ReturnType<typeof line>[] = [];
+  const fields = { 分日情节纪要: {
+    范围: "仅知宥亲历的内容翩翩并不知情，除非后续已在共同经过或近期经过中当面告知。", 记录: records,
+  } };
+  let room = 3600 - JSON.stringify(fields).length;
+  for (const card of cards.slice(0, 2)) {
+    const entry = line(card);
+    const cost = JSON.stringify(entry).length + (records.length ? 1 : 0);
+    if (cost > room) break;
+    records.push(entry);
+    room -= cost;
+  }
+  for (let i = cards.length - 1; i >= 2; i--) {
+    const entry = line(cards[i]!);
+    room -= JSON.stringify(entry).length + 1;
+    if (room < 0) break;
+    records.splice(Math.min(2, records.length), 0, entry);
+  }
+  return fields;
 }
 
 export function buildWriterPrompt(ctx: StoryContext, material: WriterPromptMaterial) {
@@ -172,7 +263,8 @@ export function buildWriterPrompt(ctx: StoryContext, material: WriterPromptMater
   const { state, command, decision } = ctx;
   const excerpts = material.excerpts.filter(({ ref }) => !/#cg0[1-7]$/iu.test(ref));
   const sources = excerpts.map(({ ref, text }) => ({ 篇目: ref, 摘录: text }));
-  const history = material.history.filter(({ kind }) => kind !== "ooc_answer" && kind !== "ooc_question").map(({ kind, text, speaker, end }) => ({
+  const { selected } = material;
+  const history = selected?.history ?? material.history.filter(({ kind }) => kind !== "ooc_answer" && kind !== "ooc_question").map(({ kind, text, speaker, end }) => ({
     内容: text, ...(kind === "player_action" ? { 来源: "玩家原输入" } : {}), ...(speaker ? { 说话者: speaker } : {}),
     ...(end && command.command_type !== "ooc_question" ? { 轮末: end } : {}),
   }));
@@ -188,9 +280,15 @@ export function buildWriterPrompt(ctx: StoryContext, material: WriterPromptMater
     地点: state.scene.location_label, 视野: visibility[state.visibility] };
   const playerFacts = recentNotes(state.facts, 4800);
   if (command.command_type === "ooc_question") {
+    const pending = state.response_point.type === "npc_question_pending" ? state.response_point.question : undefined;
     const asksHiddenIllustrations = /(?:插图|配图|CG).{0,12}(?:触发|条件)|(?:触发|解锁).{0,12}(?:插图|配图|CG)/iu.test(command.payload.text);
     const fields = {
       当前场景: scene, 知宥已知事实: playerFacts, 相关资料: sources, 近期经过: history,
+      ...(history.length && {
+        时序: "近期经过从早到晚。先从末段核对刚刚已完成的移动、交接和最后谁在问话。地点可能只标出大街或城区，具体站位以末次已经发生的经过为准，别退回上一处。玩家原输入只是意图。",
+        ...(pending && history.slice(-8).some(b => !b.来源 && b.内容.includes(pending))
+          ? { 此刻尚待回答: pending } : {}),
+      }),
       ...(asksHiddenIllustrations ? { 回答边界: "插图的具体条件不在公开资料里。只说明当前能核实的范围；不要猜测评分、好感条或其他机制，不给攻略。涉及未来事件同样只说明暂无可核实的消息。" } : {}),
       ...corrections,
     };
@@ -198,15 +296,34 @@ export function buildWriterPrompt(ctx: StoryContext, material: WriterPromptMater
     addLoreSegments();
     segment("ooc_context", "scene_state", "场外答复可用资料", "user", JSON.stringify(fields));
     segment("input", "player_input", "本轮玩家问题", "user", command.payload.text);
-    return { system: oocRules, user: JSON.stringify({ ...loreFields, ...fields, 玩家问题: command.payload.text }), segments };
+    return { system: oocRules, systemParts: undefined, user: JSON.stringify({ ...loreFields, ...fields, 玩家问题: command.payload.text }), segments };
   }
 
   const rules = [writerRules, hostProtocol, writerWaitFormat].join("\n\n");
   segment("rules", "system_rules", "系统契约", "system", rules);
-  const standing = (material.standing ?? []).map(({ ref, text }, i) => {
-    segment(ref, i === 0 ? "manual" : "characters", ref + "（全本常驻）", "system", text);
-    return `#${i + 2} ${ref}\n${text}`;
-  });
+  const [manual, people] = material.standing ?? [];
+  const stable = [rules];
+  if (people) {
+    segment(people.ref, "characters", people.ref + "（全本常驻）", "system", people.text);
+    stable.push(`#2 ${people.ref}\n${people.text}`);
+  }
+  const { packs } = material;
+  if (manual) {
+    const core = packs?.core ?? manual.text;
+    const label = manual.ref + (packs?.verified ? "（常驻章节）" : "（全本常驻）");
+    segment(manual.ref, "manual", label, "system", core);
+    stable.push(`#3 ${label}\n${core}`);
+  }
+  function sceneBook(id: string, label: string, text?: string) {
+    if (!text) return;
+    segment(id, "manual", label, "system", text);
+    return label + "\n" + text;
+  }
+  const systemParts = {
+    stable: stable.join("\n\n"),
+    active: sceneBook("active", "#4a 当前时段台本", packs?.active),
+    recalled: sceneBook("recalled", "#4b 前情查阅（仅供追溯）", packs?.recalled),
+  };
   addLoreSegments();
   const { shared, witnessed } = memoryWindows(ctx.state, ctx.previously_disclosed);
   // Long conversations can contain two verbatim copies of the same list.
@@ -220,17 +337,25 @@ export function buildWriterPrompt(ctx: StoryContext, material: WriterPromptMater
     她已听到或见到: witnessed,
     她的心境: recentNotes(state.reflection, 2200),
     当值守卫所知: recentNotes(state.knowledge.guard ?? [], 1400),
-    其他人物所知: recentNotes(Object.entries(state.knowledge)
+    其他人物所知: selected ? [...selected.others] : recentNotes(Object.entries(state.knowledge)
       .filter(([npc]) => npc !== "pianpian" && npc !== "guard")
       .flatMap(([npc, entries]) => entries.map(entry => npc + "：" + entry)), 2400),
   };
-  const rawNotes = recentNotes(state.host?.notes ?? [], 9000);
+  const rawNotes = material.omitJournal ? [] : recentNotes(state.host?.notes ?? [], 9000);
   const hostNotes = [...rawNotes];
   const intervals = labelRecords(ctx, {
     player: playerFacts, witnessed, shared: sameAccount ? [] : shared, notes: hostNotes,
     guard: memory.当值守卫所知, others: memory.其他人物所知,
   }, material.recordBudget ?? 0);
-  const journal = privateJournal(state.host?.notes ?? [], rawNotes, hostNotes, material.matterBudget ?? 0);
+  const journal = privateJournal(state.host?.notes ?? [], rawNotes, hostNotes, material.matterBudget ?? 0, material.onMatterOmitted);
+  const { episode_recaps, dispatches, appointments, ...host } = state.host ?? {};
+  // Only editable fields belong in the writer's ledger. Evidence times
+  // still drive the event checks and are never accepted in a ruling.
+  const activeDispatches = dispatches?.filter(row => !["delivered", "missed", "cancelled"].includes(row.stage))
+    .map(({ since_clock, address_clock, updated_clock, ...entry }) => entry);
+  const activePlans = appointments?.filter(row => row.stage === "agreed" || row.stage === "proposed")
+    .map(({ updated_clock, ...entry }) => entry);
+  const recap = episodeFields(material.omitEpisodeRecaps ? [] : episode_recaps);
   const waitBudget = command.command_type === "fast_forward" ? fastForwardBudget(state, command.payload.minutes) : 0;
   const { clock: _clock, ...calendar } = state.calendar ?? {};
   const facts = {
@@ -249,7 +374,9 @@ export function buildWriterPrompt(ctx: StoryContext, material: WriterPromptMater
       ...(state.visibility === "face_to_face" && state.identity_known ? { 当前表情: state.active_stage } : {}),
       ...(state.calendar ? { 历次记载: calendar } : {}),
       王府: state.mansion, 夜宴: state.banquet_scene, 宴酒: state.banquet_wine, 结局: state.ending,
-      ...(state.host ? { ...state.host, ...journal } : {}),
+      ...(state.host ? { ...host, ...journal } : {}),
+      ...(activeDispatches?.length && { dispatches: activeDispatches }),
+      ...(activePlans?.length && { appointments: activePlans }),
     },
   };
   // Put each character's actual knowledge next to the current scene, after
@@ -270,8 +397,12 @@ export function buildWriterPrompt(ctx: StoryContext, material: WriterPromptMater
         ...(ctx.banquet_check ? { 旧档检定标记: ctx.banquet_check } : {}) },
     } : {}),
     ...(ctx.fate ? { 已定命运骰: ctx.fate.survived ? "生还" : "未能生还" } : {}),
-    这一幕的注意处: sceneGuidance(ctx, material.omitContinuityHints),
-    本轮存档核对: continuityInstructions(itemFormat),
+    ...(selected?.checks.length && { 本轮事件核对: selected.checks }),
+    ...(selected?.evidence?.length && { 旧事原文: selected.evidence }),
+    ...(selected?.continuity?.length && !material.omitContinuityHints ? { 本轮叙事核对: selected.continuity } : {}),
+    这一幕的注意处: [...sceneGuidance(ctx, material.omitContinuityHints), ...selected?.guidance ?? []],
+    ...(!material.omitContinuityHints ? { 本轮存档核对: continuityInstructions(itemFormat) } :
+      state.inventory.length ? { 本轮存档核对: "交出物件用完整原名。" } : {}),
     ...(itemRefs && itemFormat === "legacy" ? { 本轮交出对照: Object.fromEntries(itemRefs) } : {}),
     ...(material.progress?.length && !material.omitContinuityHints ? {
       主持记录摘记: {
@@ -292,8 +423,9 @@ export function buildWriterPrompt(ctx: StoryContext, material: WriterPromptMater
     : command.command_type === "fast_forward" && command.payload.until ? command.payload.until
       : "接着当前一拍，限于已经授权的内容。";
   segment("facts", "scene_state", "知宥所知与主持记录", "user", JSON.stringify(facts));
+  if ("分日情节纪要" in recap) segment("recaps", "history", "分日情节纪要", "user", JSON.stringify(recap));
   segment("history", "history", "近期经过", "user", JSON.stringify(history),
-    history.length < ctx.history.length);
+    history.length < ctx.history.filter(isStoryBlock).length);
   segment("scene", "scene_state", "当前场景与硬边界", "user", JSON.stringify(current));
   if (material.supplement) {
     segment("supplement", "supplement", material.supplement.label, "user", material.supplement.text);
@@ -301,11 +433,11 @@ export function buildWriterPrompt(ctx: StoryContext, material: WriterPromptMater
   segment("input", "player_input", "本轮玩家输入", "user", input);
   const user = {
     ...loreFields,
-    ...facts, 近期经过: history, ...current,
+    ...facts, ...recap, 近期经过: history, ...current,
     ...(material.supplement != null ? { 编剧补充规则: material.supplement.text } : {}),
     本轮输入: input,
   };
-  return { system: [rules, ...standing].join("\n\n"), user: JSON.stringify(user), segments };
+  return { system: systemText(systemParts), systemParts, user: JSON.stringify(user), segments };
 }
 
 const text = z.string().min(1).max(16_000).refine(value => value.trim().length > 0 && !/<\/?[a-z][^>]*>|\u0000/iu.test(value));
@@ -332,8 +464,8 @@ function innerQuotes(line: string): string {
     (_match, single, double, ascii) => "‘" + (single ?? double ?? ascii) + "’");
 }
 
-function echoesSpokenLine(action: string, line: string): boolean {
-  const quote = /「([^「」]+)」|“([^“”]+)”|"([^"]+)"/u;
+export function echoesSpokenLine(action: string, line: string): boolean {
+  const quote = /「([^「」]+)」|“([^“”]+)”|"([^"]+)"|『([^『』]+)』/u;
   const utterance = quote.exec(action);
   if (!utterance) return false;
   const before = action.slice(0, utterance.index).trim();
@@ -342,15 +474,21 @@ function echoesSpokenLine(action: string, line: string): boolean {
   // Decline reported speech, fragments, multiple quotations and unclear framing.
   if (/[「」“”『』"]/u.test(before + after)) return false;
   const actionBeat = /^我[^。！？：:\n]+。$/u;
-  const speechTag = /^我(?:[^。！？：:\n]+，)?(?:轻声|低声|小声|笑着|开口)?(?:说|问|道)(?:她|他|翩翩)?[：:]$/u;
-  if (before && !actionBeat.test(before) && !speechTag.test(before)) return false;
-  if (after && !/^(?:随即|随后|说完|我把|我将|把|将)[^。！？：:\n]+。$/u.test(after)) return false;
-  const uncertain = /心想|心里|心中|默念|没说|不说|假如|如果|假设|原话|听见|听到|回想|想起|转述|复述|写[下在]|咽[了回]|并未/u;
+  // A direct speech tag establishes ownership even when the player follows
+  // the quotation with another first-person action. A bare quotation lacks
+  // that evidence, so only accept the narrower framing below for that case.
+  const tag = /^我(?:[^。！？：:\n]+，)?(?:(?:向|对|跟|朝|同)\p{Script=Han}{1,8})?(?:轻声|低声|小声|笑着|开口)?(?:说|问|答|回|应|道)(\p{Script=Han}{1,6})?[：:]$/u.exec(before);
+  const target = tag?.[1];
+  const direct = !!tag && (!target || /^(?:道|她|他)$/u.test(target) || !!writerSpeaker.safeParse(target).data);
+  if (before && !actionBeat.test(before) && !direct) return false;
+  if (after && !(direct && actionBeat.test(after)) &&
+      !/^(?:随即|随后|说完|我把|我将|把|将)[^。！？：:\n]+。$/u.test(after)) return false;
+  const uncertain = /心想|心里|心中|默念|自言|[问朝向跟对]自己|没.{0,4}(?:说|开口)|不说|假如|如果|假设|原话|听见|听到|回想|想起|转述|复述|重复|复诵|跟读|写信|写[下在]|咽[了回]|并未/u;
   if (uncertain.test(before) || uncertain.test(after)) return false;
-  const words = utterance[1] ?? utterance[2] ?? utterance[3]!;
+  const words = utterance[1] ?? utterance[2] ?? utterance[3] ?? utterance[4]!;
   const spoken = line.trim();
   const wrapped = quote.exec(spoken);
-  const body = wrapped?.[0] === spoken ? (wrapped[1] ?? wrapped[2] ?? wrapped[3]!) : spoken;
+  const body = wrapped?.[0] === spoken ? (wrapped[1] ?? wrapped[2] ?? wrapped[3] ?? wrapped[4]!) : spoken;
   return !!words.trim() && innerQuotes(body) === innerQuotes(words);
 }
 
@@ -379,6 +517,20 @@ function unwrapItemLabel(entry: unknown): unknown {
 export const modelRuling = z.preprocess(value => {
   if (!value || typeof value !== "object" || Array.isArray(value)) return value;
   const fields: Record<string, unknown> = { ...value };
+  // Only the branch-local compactor can assign a turn interval.
+  delete fields.episode_recap;
+  if (typeof fields.reflection_note === "string") {
+    const note = fields.reflection_note.trim();
+    if (note && (fields.reflection_notes === undefined || Array.isArray(fields.reflection_notes))) {
+      fields.reflection_notes = [...new Set([...(fields.reflection_notes ?? []), note])];
+    }
+    delete fields.reflection_note;
+  }
+  if (Array.isArray(fields.reflection_notes)) {
+    const notes = fields.reflection_notes.filter(v => typeof v === "string" && isReflectionNote(v));
+    if (notes.length) fields.reflection_notes = notes;
+    else delete fields.reflection_notes;
+  }
   for (const key of ["facts", "notes"]) {
     if (typeof fields[key] === "string") fields[key] = [fields[key]];
   }
@@ -386,7 +538,8 @@ export const modelRuling = z.preprocess(value => {
     if (Array.isArray(fields[key])) fields[key] = fields[key].map(unwrapItemLabel);
   }
   if (fields.decision) {
-    for (const key of ["items_given", "items_received", "facts", "memories", "notes"]) {
+    for (const key of ["items_given", "items_received", "facts", "memories", "notes",
+      "story_flags", "dispatches", "appointments", "reflection_notes"]) {
       if (Array.isArray(fields[key]) && fields[key].length === 0) delete fields[key];
     }
   }
@@ -411,6 +564,30 @@ export function trimWriterSignoff(blocks: NarrativeProposal["blocks"]): void {
   if (text) last.text = text.replace(/，$/u, "。");
   else if (blocks.length > 1) blocks.pop();
   else throw new WriterOutputError("writer returned only a host signoff");
+}
+
+// Remove only one orphan delimiter at the edge of a complete dialogue.
+// Any other unbalanced block may be the other half of a cross-block quote.
+function trimOrphanDialogueQuote(blocks: NarrativeProposal["blocks"]): void {
+  const pairs: Record<string, string> = { "「": "」", "『": "』", "“": "”" };
+  let candidate: typeof blocks[number] | undefined;
+  for (const block of blocks) {
+    const marks = block.text.match(/[「」『』“”]/gu);
+    if (!marks) continue;
+    if (marks.length === 1 && !candidate && block.kind === "dialogue") {
+      candidate = block;
+      continue;
+    }
+    const stack: string[] = [];
+    for (const mark of marks) {
+      const close = pairs[mark];
+      if (close) stack.push(close);
+      else if (stack.pop() !== mark) return;
+    }
+    if (stack.length) return;
+  }
+  if (!candidate) return;
+  candidate.text = candidate.text.replace(/^[「『“](.+[。！？…!?])$|^(.+[。！？…!?])[」』”]$/su, "$1$2");
 }
 
 export function parseWriterDraft(value: string, mode: "story" | "ooc" | "wait" = "story",
@@ -458,6 +635,7 @@ export function parseWriterDraft(value: string, mode: "story" | "ooc" | "wait" =
     throw new WriterOutputError("writer included modern elapsed minutes in wait prose");
   }
   if (mode === "ooc") return parsed.data;
+  trimOrphanDialogueQuote(parsed.data.blocks);
   const latin = writerLatinWords(parsed.data.blocks, "ruling" in parsed.data ? parsed.data.ruling?.ending?.outcome : undefined);
   return latin.length ? { ...parsed.data, latin_words: latin } : parsed.data;
 }

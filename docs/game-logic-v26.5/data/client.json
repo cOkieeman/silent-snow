@@ -1,0 +1,749 @@
+[
+  {
+    "id": "entry",
+    "title": "开卷与续读",
+    "intro": "先识别本地引擎，再决定读哪一局。开篇在设备上读取，正式主持按配置连接模型。",
+    "groups": [
+      {
+        "title": "启动与运行模式",
+        "nodes": [
+          {
+            "id": "entry-probe",
+            "title": "探测宿主与资源",
+            "role": "程序",
+            "text": "启动时同时取公开资源表并检查引擎。原生移动端先创建嵌入的运行时，桌面询问本机桥接，浏览器访问本地开发宿主。资源表首次失败会在切页时重试。",
+            "refs": [
+              "frontend/src/session/useGameSession.ts:441-474",
+              "frontend/src/api/localEngineAdapter.ts:1182-1217"
+            ]
+          },
+          {
+            "id": "entry-local",
+            "title": "连接本地引擎",
+            "role": "程序",
+            "text": "宿主可用且偏好为本地时，客户端经适配器取公开状态。桌面和原生移动端注入 SQLite、网络、密钥存储、剧本读取和召回接口。存档在本机，模型请求按所选线路发出。",
+            "refs": [
+              "frontend/src/session/useGameSession.ts:452-458",
+              "frontend/electron/main.mjs:585-614",
+              "frontend/src/platform/capacitorNativeHost.ts:809-846"
+            ]
+          },
+          {
+            "id": "entry-demo",
+            "title": "转入离线演示",
+            "role": "兼容",
+            "text": "宿主不可用或曾选演示时使用公开夹具，按预设场景回放。设置里的更多调试选项能模拟断线、冲突，也能在宿主可用时切回本地。切换会重新读取对应的存档列表和模型状态。",
+            "refs": [
+              "frontend/src/api/adapter.ts:5-42",
+              "frontend/src/session/useGameSession.ts:583-601",
+              "frontend/src/settings/SettingsView.tsx:1566-1638"
+            ]
+          },
+          {
+            "id": "entry-bootstrap",
+            "title": "预读最近一局",
+            "role": "程序",
+            "text": "先清理上次的正文与演出，再并行读取存档列表、模型设置及内置线路。列表有记录时预读第一局的活动分支、历史和公开待办，停在卷首。已有画卷指令标为历史，避免刚启动便开幕。",
+            "refs": [
+              "frontend/src/session/useGameSession.ts:398-439",
+              "frontend/src/presentation/director.ts:176-187"
+            ]
+          }
+        ]
+      },
+      {
+        "title": "主持线路与密钥",
+        "nodes": [
+          {
+            "id": "entry-model",
+            "title": "内置体验或自选线路",
+            "role": "玩家",
+            "text": "安装包提供内置线路时，未设密钥可自动启用默认项，有多个配置时可手动切换。自定义线路支持 OpenAI 兼容、Gemini 和 Anthropic 协议。开篇可离线读，模型接手时要有可用线路。",
+            "refs": [
+              "frontend/src/settings/SettingsView.tsx:586-645",
+              "frontend/src/settings/SettingsView.tsx:780-799",
+              "frontend/electron/main.mjs:605-615",
+              "frontend/src/shell/TitleView.tsx:186-195"
+            ]
+          },
+          {
+            "id": "entry-configure",
+            "title": "测试并保存模型",
+            "role": "玩家",
+            "text": "选择预设或填写地址和模型名，可拉取、筛选模型并测试连通性，再保存配置。主模型之外可指定提取模型和独立地址。真实适配器把超时限定在 15 至 180 秒，连接失败可从提示返回设置。",
+            "refs": [
+              "frontend/src/settings/SettingsView.tsx:216-267",
+              "frontend/src/settings/SettingsView.tsx:1018-1037",
+              "frontend/src/api/localEngineAdapter.ts:961-1010",
+              "frontend/src/play/ConflictBanner.tsx:20-51"
+            ]
+          },
+          {
+            "id": "entry-secret",
+            "title": "区分线路记录与密钥",
+            "role": "程序",
+            "text": "设置页最多保留八条近期主线路摘要，保存后清空两个密钥输入框。主密钥留空沿用已有设置，也可显式清除。清空提取接口地址时同步清除其独立密钥。公开配置只回传密钥存在状态和提示。",
+            "refs": [
+              "frontend/src/settings/SettingsView.tsx:254-286",
+              "frontend/src/api/localEngineAdapter.ts:981-1024",
+              "packages/contracts/src/public.ts:214-251"
+            ]
+          }
+        ]
+      },
+      {
+        "title": "卷首的四个去向",
+        "nodes": [
+          {
+            "id": "entry-title",
+            "title": "打开卷首",
+            "role": "玩家",
+            "text": "无进度时主按钮从永定门开始。有进度时显示公开时地，主按钮改为继续阅读。副菜单提供新游戏、读档、画廊与回顾、设置。普通存档列表按更新时间排序，并按标题过滤开发检查点。",
+            "refs": [
+              "frontend/src/shell/TitleView.tsx:77-126",
+              "frontend/src/shell/TitleView.tsx:145-239"
+            ]
+          },
+          {
+            "id": "entry-new",
+            "title": "另开一局",
+            "role": "玩家",
+            "text": "新游戏创建独立存档。选从永定门开始时，适配器先建局，再用新局的两个版本号提交跳过导语。成功后读入固定开场，正文停在玩家可以自由行动的位置，旧局保留。",
+            "refs": [
+              "frontend/src/shell/TitleView.tsx:182-203",
+              "frontend/src/api/localEngineAdapter.ts:612-637",
+              "packages/engine/src/runtime/commands.ts:111-118",
+              "frontend/src/session/useGameSession.ts:618-646"
+            ]
+          },
+          {
+            "id": "entry-intro",
+            "title": "读导语与开局前问答",
+            "role": "玩家",
+            "text": "选读完整导语后可先问规则。此时输入框把单独的“开始”识别为确认，其余文字都送场外提问。点击“开始正篇”也能进场。确认成功清掉旧草稿并切回行动，防止把问话带进剧情。",
+            "refs": [
+              "frontend/src/play/composerRules.ts:26-29",
+              "frontend/src/reader/NovelReader.tsx:792-805",
+              "frontend/src/session/useGameSession.ts:735-741",
+              "frontend/src/session/useGameSession.ts:789-801"
+            ]
+          },
+          {
+            "id": "entry-resume",
+            "title": "继续阅读或指定存档",
+            "role": "玩家",
+            "text": "有当前快照时直接回行记，也可从存档列表选另一局。显式读档会刷新活动分支、待办和全段公开历史，补送该局未发出的画卷回执。存档列表另有改名与确认删除，切换不会合并两局。",
+            "refs": [
+              "frontend/src/shell/TitleView.tsx:88-126",
+              "frontend/src/shell/TitleView.tsx:353-452",
+              "frontend/src/session/useGameSession.ts:603-616",
+              "frontend/src/api/localEngineAdapter.ts:665-686"
+            ]
+          }
+        ]
+      },
+      {
+        "title": "带走进度与排查问题",
+        "nodes": [
+          {
+            "id": "entry-archive",
+            "title": "迁移完整存档",
+            "role": "玩家",
+            "text": "设置中可导出当前局的 JSON 存档包，可选迁档口令。导入时解析文件并将口令交给引擎校验，成功后自动载入返回的新局编号。迁档与小说导出用途不同，接着游玩要用完整存档。",
+            "refs": [
+              "frontend/src/settings/SettingsView.tsx:1390-1447",
+              "frontend/src/session/useGameSession.ts:1245-1260",
+              "frontend/src/session/useGameSession.ts:1326-1345"
+            ]
+          },
+          {
+            "id": "entry-diagnose",
+            "title": "导出诊断记录",
+            "role": "玩家",
+            "text": "设置页可生成 Markdown 或 JSON 诊断报告。报告合并平台、线路状态、公开进度、正文和宿主可提供的诊断信息，敏感字段会过滤。记录可能包含玩家输入和剧透，分享前先检查内容。",
+            "refs": [
+              "frontend/src/settings/SettingsView.tsx:1455-1494",
+              "frontend/src/session/useGameSession.ts:1261-1310",
+              "frontend/src/platform/diagnosticLog.ts:160-193"
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "id": "play",
+    "title": "行记与玩家选择",
+    "intro": "阅读器和输入栏跟随当前分支的公开快照。人物等你回答、判定待确认和生成中各有不同的操作。",
+    "groups": [
+      {
+        "title": "双端共用一段正文",
+        "nodes": [
+          {
+            "id": "play-desktop",
+            "title": "桌面阅读与快捷键",
+            "role": "玩家",
+            "text": "非原生移动环境宽度达到 900 像素时进入桌面壳。戏台和行记并排，能收起戏台。非编辑状态可按 H 净看画面，Esc 打开游玩菜单，从里面切换存档或调整阅读偏好。",
+            "refs": [
+              "frontend/src/App.tsx:12-30",
+              "frontend/src/shell/DesktopShell.tsx:127-175",
+              "frontend/src/shell/DesktopShell.tsx:514-555",
+              "frontend/src/shell/DesktopShell.tsx:716-763"
+            ]
+          },
+          {
+            "id": "play-mobile",
+            "title": "手机阅读与净屏",
+            "role": "玩家",
+            "text": "原生 Android、iOS 以及不足 900 像素的浏览器使用手机壳。全屏戏台上叠放行记，可展开长文或隐去界面。打字时点击戏台先收键盘。安卓返回键优先处理已打开的浮层，再逐步退回卷首。",
+            "refs": [
+              "frontend/src/App.tsx:12-30",
+              "frontend/src/shell/MobileShell.tsx:64-132",
+              "frontend/src/shell/MobileShell.tsx:273-325"
+            ]
+          },
+          {
+            "id": "play-reader",
+            "title": "读新文或回看旧文",
+            "role": "程序",
+            "text": "公开历史按页接回，串成连续正文。新轮可逐段显字或直接显示。回看时保留当前位置，有新内容可主动跳回当前段落。字号、行距改变时按原段落和视口内的相对位置校正。",
+            "refs": [
+              "frontend/src/api/localEngineAdapter.ts:665-686",
+              "frontend/src/reader/NovelReader.tsx:220-257",
+              "frontend/src/reader/NovelReader.tsx:339-353",
+              "frontend/src/reader/NovelReader.tsx:887-903"
+            ]
+          },
+          {
+            "id": "play-cursor",
+            "title": "保存读到的段落",
+            "role": "程序",
+            "text": "滚动停下约 450 毫秒后记录正在看的正文块，接近底部时记末块。读档按设备和分支恢复。当前客户端传入的块内偏移为零，重新开游戏能回到段落，未细到同一个字。",
+            "refs": [
+              "frontend/src/reader/NovelReader.tsx:425-456",
+              "frontend/src/reader/NovelReader.tsx:536-560",
+              "frontend/src/session/useGameSession.ts:1171-1183",
+              "packages/engine/src/runtime/index.ts:232-248"
+            ]
+          },
+          {
+            "id": "play-status",
+            "title": "查近况与调整阅读",
+            "role": "玩家",
+            "text": "打开方知宥近况可查公开时地、本事、当前分支和已收画卷数，再进入回顾。设置可切换纸墨主题、界面缩放、字体、字号、行距、显字方式、转场和动效偏好。这里不展示人物私记。",
+            "refs": [
+              "frontend/src/play/StatusDrawer.tsx:79-142",
+              "frontend/src/settings/SettingsView.tsx:1046-1138",
+              "frontend/src/settings/SettingsView.tsx:1141-1269"
+            ]
+          }
+        ]
+      },
+      {
+        "title": "行动、问答与推进",
+        "nodes": [
+          {
+            "id": "play-action",
+            "title": "写下行动或对白",
+            "role": "玩家",
+            "text": "输入想做的事或要说的话，提交时去掉首尾空白。草稿按局和分支分开保存在本机。已发送的文字可以先显示在等候区，命令受理后才清空输入框，世界变化要等主持结果正式入档。",
+            "refs": [
+              "frontend/src/session/useGameSession.ts:257-303",
+              "frontend/src/session/useGameSession.ts:789-825",
+              "frontend/src/reader/NovelReader.tsx:701-728",
+              "frontend/src/session/useGameSession.ts:338-372"
+            ]
+          },
+          {
+            "id": "play-quick",
+            "title": "采用推荐行动",
+            "role": "玩家",
+            "text": "有行动权限时，优先使用当前公开快照里的建议，去空去重后最多展示三条。点选就直接发送该行动，也可以自由输入。导语、选本事、掷骰和后记等阶段不展示，编剧模式另有场景建议。",
+            "refs": [
+              "frontend/src/play/composerRules.ts:135-166",
+              "frontend/src/shell/DesktopShell.tsx:621-640",
+              "frontend/src/shell/MobileShell.tsx:399-419",
+              "frontend/src/session/useGameSession.ts:827-850"
+            ]
+          },
+          {
+            "id": "play-ooc",
+            "title": "向主持场外提问",
+            "role": "协作",
+            "text": "切至场外可问规则或已经公开的情况。引擎只接受场外回答，禁止夹带判定、事件和演出，保留原来的回应点。若场内人物在等答复，问完仍由玩家决定怎样回应，不增加故事时间。",
+            "refs": [
+              "frontend/src/session/useGameSession.ts:789-825",
+              "packages/engine/src/domain/narrative.ts:309-326",
+              "packages/engine/src/runtime/projection.ts:55-65"
+            ]
+          },
+          {
+            "id": "play-answer",
+            "title": "人物在等答复",
+            "role": "玩家",
+            "text": "主持留下明确的问题后，输入行动或答话来回应，也能先问场外。界面收起继续推进与快进，不能用空白续写代替选择。显示发问者时采用公开信息，无法确认身份时保留未知称谓。",
+            "refs": [
+              "frontend/src/api/localEngineAdapter.ts:225-270",
+              "frontend/src/api/localEngineAdapter.ts:291-305",
+              "frontend/src/play/composerRules.ts:37-59",
+              "packages/engine/src/runtime/projection.ts:87-96"
+            ]
+          },
+          {
+            "id": "play-skip",
+            "title": "继续或授权快进",
+            "role": "玩家",
+            "text": "能继续时才提供续写。快进按钮还要求引擎允许快进。预设半个时辰、两个时辰、至次日分别提交 60、240、720 分钟，也能指定目标。实际落点以送回的时地和新待办为准。",
+            "refs": [
+              "frontend/src/play/composerRules.ts:9-13",
+              "frontend/src/play/composerRules.ts:37-59",
+              "frontend/src/play/PlayComposer.tsx:288-376",
+              "frontend/src/session/useGameSession.ts:965-993"
+            ]
+          },
+          {
+            "id": "play-skip-limit",
+            "title": "快进入口的限制",
+            "role": "兼容",
+            "text": "引擎在自由行动点也能授权快进，但两端界面还要求可继续，所以有时只能自己写等候行动。自定义快进收到参数无效错误时，适配器会换操作编号，改发遇问话或变故即停的等候行动。",
+            "refs": [
+              "packages/engine/src/domain/fast-forward.ts:16-27",
+              "packages/engine/src/runtime/projection.ts:88-126",
+              "frontend/src/play/composerRules.ts:37-59",
+              "frontend/src/api/localEngineAdapter.ts:739-775"
+            ]
+          }
+        ]
+      },
+      {
+        "title": "检定与终章",
+        "nodes": [
+          {
+            "id": "play-specialty",
+            "title": "首次检定再选本事",
+            "role": "玩家",
+            "text": "首次行动需要判定时才选四年里练成的本事。选项写作、社交、体术、奸诈分别对应近况里的笔墨、应酬、体魄、机变。名称有差异，底层仍是同四个选项，适用时加两点。",
+            "refs": [
+              "frontend/src/reader/SpecialtyPicker.tsx:15-43",
+              "frontend/src/api/mockFixtures.ts:28-53",
+              "frontend/src/play/StatusDrawer.tsx:15-20",
+              "packages/engine/src/runtime/commands.ts:119-135"
+            ]
+          },
+          {
+            "id": "play-cancel-limit",
+            "title": "选择前撤回的限制",
+            "role": "兼容",
+            "text": "选本事页面有“暂不尝试”，但当前正式快照在这一阶段尚未提供判定编号，取消命令又要求已进入判定确认。按代码这条撤回路径接不通。选定本事后可在普通判定笺上换办法。",
+            "refs": [
+              "frontend/src/reader/SpecialtyPicker.tsx:44-49",
+              "frontend/src/shell/DesktopShell.tsx:600-608",
+              "packages/engine/src/runtime/projection.ts:163-175",
+              "packages/engine/src/runtime/commands.ts:139-152"
+            ]
+          },
+          {
+            "id": "play-check",
+            "title": "确认判定或换办法",
+            "role": "玩家",
+            "text": "普通判定笺列出难度、加值和成败后果。可选主持代掷、自行掷骰后报 1 至 20 点，或在落骰前换办法。教学代掷单独标明。锁定后按同一判定继续结算，界面不生成新骰值。",
+            "refs": [
+              "frontend/src/reader/CheckSlip.tsx:153-226",
+              "frontend/src/reader/CheckSlip.tsx:230-302",
+              "packages/engine/src/runtime/commands.ts:136-166"
+            ]
+          },
+          {
+            "id": "play-fate",
+            "title": "单独处理命运骰",
+            "role": "玩家",
+            "text": "快照带命运待办且没有选本事或普通判定时，阅读器切到专用骰笺。可由主持代掷或自行报点，界面没有普通判定的换办法按钮。完成这次处理后再按引擎返回的状态续读。",
+            "refs": [
+              "frontend/src/reader/NovelReader.tsx:829-838",
+              "frontend/src/reader/FateSlip.tsx:108-177",
+              "frontend/src/play/composerRules.ts:77-90"
+            ]
+          },
+          {
+            "id": "play-end",
+            "title": "终章与续读后记",
+            "role": "协作",
+            "text": "结局出现后，行记标出结果和当前阶段。人物还有话等答时仍由玩家回应。后记阶段若获继续权限，点专门的“续读后记”按钮。完结后不再接受新场内行动，可从旧卷回溯另走一条线。",
+            "refs": [
+              "frontend/src/reader/NovelReader.tsx:35-51",
+              "frontend/src/reader/NovelReader.tsx:840-865",
+              "frontend/src/play/composerRules.ts:92-106",
+              "packages/engine/src/runtime/projection.ts:88-96"
+            ]
+          }
+        ]
+      },
+      {
+        "title": "生成中断与重新选择",
+        "nodes": [
+          {
+            "id": "play-waiting",
+            "title": "等待主持或停止",
+            "role": "程序",
+            "text": "双端通过同一会话发送命令，带上局、分支、操作编号和两个版本号。受理后跟踪当前轮，按通知显示写作、提取或修复，生成中另有每 1.5 秒一次的查询。停止也要等引擎确认结果。",
+            "refs": [
+              "frontend/src/session/useGameSession.ts:649-693",
+              "frontend/src/session/useGameSession.ts:476-515",
+              "frontend/src/session/useGameSession.ts:345-372",
+              "frontend/src/reader/NovelReader.tsx:720-728"
+            ]
+          },
+          {
+            "id": "play-recover",
+            "title": "同步、重试或重发",
+            "role": "玩家",
+            "text": "版本冲突时同步并保留草稿，线路问题可转设置。同局同分支有可重传命令时复用操作编号。已失败或停止的轮次可按权限重试或恢复文字改写，锁骰后只允许沿原结果接着结算。",
+            "refs": [
+              "frontend/src/play/ConflictBanner.tsx:20-55",
+              "frontend/src/session/useGameSession.ts:1114-1140",
+              "frontend/src/reader/NovelReader.tsx:730-790",
+              "frontend/src/play/composerRules.ts:81-90"
+            ]
+          },
+          {
+            "id": "play-rewrite",
+            "title": "复制、重写与选稿",
+            "role": "玩家",
+            "text": "正文轮末可复制本轮内容。最新一轮获准重生成时才提供重写。若当前轮有多份候选，可点选未采用的版本。引擎接受后刷新正文、待办及演出，未选中的稿件不会据此播放新画卷。",
+            "refs": [
+              "frontend/src/reader/NovelReader.tsx:355-405",
+              "frontend/src/reader/StoryBlockRow.tsx:342-371",
+              "frontend/src/reader/NovelReader.tsx:867-885",
+              "frontend/src/session/useGameSession.ts:735-754"
+            ]
+          },
+          {
+            "id": "play-backtrack",
+            "title": "从正文回溯再写",
+            "role": "玩家",
+            "text": "选中一轮并确认回溯后，保留该轮和之前的内容，从这里另开分支。若有后一轮的玩家行动，阅读器会把那句填回新分支的输入框，留给玩家修改。旧路线仍可在回顾里查看。",
+            "refs": [
+              "frontend/src/reader/NovelReader.tsx:393-403",
+              "frontend/src/reader/StoryBlockRow.tsx:371-404",
+              "frontend/src/session/useGameSession.ts:996-1019"
+            ]
+          },
+          {
+            "id": "play-edit-limit",
+            "title": "直接修文的入口边界",
+            "role": "兼容",
+            "text": "契约和会话保留事实改写、措辞修订两种命令。当前普通阅读器接出的操作是复制、重写和回溯，另有候选切换。想改变较早的行动时，可从上一轮回溯，改掉带回的草稿再发送。",
+            "refs": [
+              "frontend/src/session/useGameSession.ts:1022-1056",
+              "frontend/src/api/localEngineAdapter.ts:453-462",
+              "frontend/src/reader/StoryBlockRow.tsx:342-404",
+              "frontend/src/shell/DesktopShell.tsx:597-618"
+            ]
+          }
+        ]
+      },
+      {
+        "title": "旧卷、地图与编剧模式",
+        "nodes": [
+          {
+            "id": "play-history",
+            "title": "预览或激活分支",
+            "role": "玩家",
+            "text": "旧卷按父子关系组织分支。预览只取对应分支的历史，正式切换要另发激活命令，成功后回行记。旧卷也能选轮次回溯。导出小说取得当前活动分支的公开 Markdown 文稿。",
+            "refs": [
+              "frontend/src/history/HistoryArchiveView.tsx:39-80",
+              "frontend/src/history/HistoryArchiveView.tsx:269-306",
+              "frontend/src/history/HistoryArchiveView.tsx:551-577",
+              "frontend/src/session/useGameSession.ts:1256-1259"
+            ]
+          },
+          {
+            "id": "play-footprints",
+            "title": "从北京足迹找旧事",
+            "role": "玩家",
+            "text": "回顾把已加载的行动、对白、旁白按轮汇总，按场景标记读取日期和地点。可搜关键字、切换新旧顺序或点足迹筛选。选地标只改变回顾列表，普通游玩不会把知宥送到地图上的地点。",
+            "refs": [
+              "frontend/src/history/HistoryArchiveView.tsx:112-180",
+              "frontend/src/history/HistoryArchiveView.tsx:182-248",
+              "frontend/src/history/HistoryArchiveView.tsx:686-726"
+            ]
+          },
+          {
+            "id": "play-map",
+            "title": "王府地图何时可看",
+            "role": "程序",
+            "text": "院内图可由看过前院解锁，外围图可由发现主府墙口解锁。主持状态也能授予对应地图。两张图按当前分支的状态投影，与整局已见画卷分开计算。打开地图不触发画卷曝光。",
+            "refs": [
+              "packages/engine/src/domain/player-maps.ts:4-12",
+              "packages/engine/src/runtime/projection.ts:172-177",
+              "frontend/src/App.tsx:37-59",
+              "frontend/src/history/HistoryArchiveView.tsx:484-515"
+            ]
+          },
+          {
+            "id": "play-writer",
+            "title": "开启编剧工作台",
+            "role": "兼容",
+            "text": "设置可主动开启编剧模式，出现快捷条、剧本编辑和全画卷预览。可导入覆盖文件、恢复官方版本，桌面支持整套导出 00、01、03、04。编剧预览未解锁的插图不会记作本局真实经历。",
+            "refs": [
+              "frontend/src/settings/SettingsView.tsx:1540-1564",
+              "frontend/src/settings/WriterWorkbenchPanel.tsx:98-171",
+              "frontend/src/settings/WriterWorkbenchPanel.tsx:454-511",
+              "frontend/src/history/cgCatalog.ts:104-125"
+            ]
+          },
+          {
+            "id": "play-sandbox",
+            "title": "从检查点另开测试",
+            "role": "兼容",
+            "text": "编剧可选预制检查点，或指定日期、时地、可见性、关系与前情另建沙盒。北京足迹中的编剧跳转也会创建独立局。这些入口用于复现局面，不代表正式路线会依次走过各检查点。",
+            "refs": [
+              "frontend/src/settings/WriterWorkbenchPanel.tsx:173-201",
+              "frontend/src/history/HistoryArchiveView.tsx:308-321",
+              "frontend/src/api/localEngineAdapter.ts:587-610"
+            ]
+          },
+          {
+            "id": "play-trace",
+            "title": "查看主持请求与回稿",
+            "role": "兼容",
+            "text": "编剧视窗按宿主提供的记录查看提示词片段、回稿、用量和修复尝试，支持筛选、导出、退回和重写。缺少完整记录时会用有限信息补出展示片段，不能把这种视图当成实际发送的完整请求。",
+            "refs": [
+              "frontend/src/play/WriterPromptViewport.tsx:108-145",
+              "frontend/src/play/WriterPromptViewport.tsx:186-236",
+              "frontend/src/play/WriterPromptViewport.tsx:293-360",
+              "frontend/src/play/WriterPromptViewport.tsx:380-411"
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "id": "stage",
+    "title": "戏台、画卷与声音",
+    "intro": "世界状态决定角色能看见什么。正文提交、读到画面、确认展示是三个不同的时点。",
+    "groups": [
+      {
+        "title": "从公开现场到戏台",
+        "nodes": [
+          {
+            "id": "stage-visibility",
+            "title": "判断视线与身份",
+            "role": "程序",
+            "text": "引擎按活动分支投影当面、隔墙、离场或未知声源。只有当面且已识别时才下发翩翩的现场差分。客户端遇到隔墙和未知声源时撤下立绘、改用闻声提示，对白保留未辨身份标记。",
+            "refs": [
+              "packages/engine/src/domain/stage.ts:12-26",
+              "packages/engine/src/runtime/projection.ts:153-160",
+              "frontend/src/presentation/CharacterStage.tsx:389-408",
+              "frontend/src/reader/StoryBlockRow.tsx:265-279"
+            ]
+          },
+          {
+            "id": "stage-face",
+            "title": "切换人物差分",
+            "role": "协作",
+            "text": "主持可建议翩翩的外显表情，引擎只取首个有效的 1 至 15 号整数。公开舞台状态会合并上一表情和新指令，客户端预解码再切图。人物舞台跟随公开快照更新，画卷另有阅读进度检查。",
+            "refs": [
+              "packages/engine/src/domain/presentation.ts:22-36",
+              "packages/engine/src/domain/stage.ts:12-25",
+              "frontend/src/presentation/CharacterStage.tsx:189-245",
+              "frontend/src/shell/DesktopShell.tsx:519-534"
+            ]
+          },
+          {
+            "id": "stage-fallback",
+            "title": "当面缺图时的边界",
+            "role": "兼容",
+            "text": "客户端当面模式若拿不到新立绘编号，会尝试同一路线的上一帧，再退到默认表情。它在这里仅检查是否当面。若出现当面但身份尚未确认的特殊状态，不能单靠返回空编号保证画面隐藏。",
+            "refs": [
+              "frontend/src/api/localEngineAdapter.ts:277-289",
+              "frontend/src/presentation/CharacterStage.tsx:189-208",
+              "frontend/src/presentation/CharacterStage.tsx:338-363"
+            ]
+          },
+          {
+            "id": "stage-background",
+            "title": "按现场选择背景",
+            "role": "程序",
+            "text": "优先显示引擎给出的背景资源。没有匹配资源时，按公开地点名称选择城门、痘神庙、偏院、王府、街市或渡口等背景。前海冰面与渡口复用素材但取景不同，单在对白中谈起江南不会切景。",
+            "refs": [
+              "packages/engine/src/domain/stage.ts:4-10",
+              "frontend/src/presentation/CharacterStage.tsx:57-105",
+              "frontend/src/presentation/CharacterStage.tsx:146-169"
+            ]
+          },
+          {
+            "id": "stage-scene",
+            "title": "换日、移步与风雪",
+            "role": "程序",
+            "text": "按公开时辰调整晨昏色调，室内收雪，二月十三至十五的室外加强雪势。游玩中同局换日或地点变化时可出现转场帘。动画取决于显示偏好，只表现已经落定的时地，不推进游戏时钟。",
+            "refs": [
+              "frontend/src/presentation/CharacterStage.tsx:107-125",
+              "frontend/src/presentation/SceneTransitionCurtain.tsx:56-109",
+              "frontend/src/App.tsx:87-100"
+            ]
+          }
+        ]
+      },
+      {
+        "title": "七幅画卷的剧情依据",
+        "nodes": [
+          {
+            "id": "stage-temple",
+            "title": "庙中相望与礼拜",
+            "role": "主持",
+            "text": "第一幅对应二月十一后殿衣架旁抬眼相望。第二、三幅对应十一或十二礼拜，远处见背影，近处见侧脸。按本轮知宥实际驻足的视角取一幅。换轮后确有新的所见，才可能用另一幅。",
+            "refs": [
+              "哀鸿·雪落无声_v26.5/00_开团与主持手册.md:2636-2638",
+              "哀鸿·雪落无声_v26.5/00_开团与主持手册.md:2644-2646",
+              "packages/engine/src/domain/scene-illustrations.ts:4-10"
+            ]
+          },
+          {
+            "id": "stage-mansion",
+            "title": "乔装、理妆与去留",
+            "role": "主持",
+            "text": "第四幅是十三或十四乔装入府后在人群中望见翩翩。第五幅是十五傍晚亲眼见她准备献舞。第六幅按手册需在王府或偏院门边，当面看到她尚未决定去留、正伤心思量。隔门听声和读信均不满足。",
+            "refs": [
+              "哀鸿·雪落无声_v26.5/00_开团与主持手册.md:2639-2641",
+              "packages/engine/src/domain/scene-illustrations.ts:11-16"
+            ]
+          },
+          {
+            "id": "stage-afterword",
+            "title": "共同离京后的生活",
+            "role": "主持",
+            "text": "第七幅要等两人共同离京、结局已定，后日谈实际写到仍在一处的城外生活。承诺同行、备船或遥想江南都不足以出图。十五夜席间相望留给文字，与庙中的第一幅分开处理。",
+            "refs": [
+              "哀鸿·雪落无声_v26.5/00_开团与主持手册.md:2642-2646",
+              "packages/engine/src/domain/scene-illustrations.ts:31-41"
+            ]
+          },
+          {
+            "id": "stage-cg",
+            "title": "批准本轮画卷",
+            "role": "协作",
+            "text": "主持按实际所见选图，程序再过滤已见、导语、场外、可见性和部分阶段冲突。旧格式一次提多幅时保留最后一幅合格图，绑定末个正文块。具体日期、动作及心境仍需主持按手册判断。",
+            "refs": [
+              "packages/engine/src/domain/presentation.ts:6-25",
+              "packages/engine/src/domain/presentation.ts:37-45",
+              "packages/engine/src/domain/scene-illustrations.ts:36-54"
+            ]
+          }
+        ]
+      },
+      {
+        "title": "从批准到已见",
+        "nodes": [
+          {
+            "id": "stage-queue",
+            "title": "排队、预载与取消",
+            "role": "程序",
+            "text": "正式提交后取当前局和分支的未见画卷。导演按指令编号去重，可提前预载，同一时间只开一幕。切局或切支会取消旧队列并重置声音。读档时已有的演出记为历史，避免翻阅旧文时强制重播。",
+            "refs": [
+              "frontend/src/session/useGameSession.ts:371-380",
+              "frontend/src/presentation/director.ts:123-157",
+              "frontend/src/presentation/director.ts:176-220"
+            ]
+          },
+          {
+            "id": "stage-anchor",
+            "title": "等玩家读到锚点",
+            "role": "程序",
+            "text": "页面须在前台、行记可见，玩家没有回看旧文。若给定正文锚点，须已挂载、已揭示且正在视口内。兼容没有显式锚点的回合指令时，检查本轮正文是否揭完以及末段是否可见或已读至底。",
+            "refs": [
+              "frontend/src/presentation/director.ts:82-119",
+              "frontend/src/presentation/director.ts:160-174",
+              "frontend/src/presentation/director.ts:222-228"
+            ]
+          },
+          {
+            "id": "stage-exposure",
+            "title": "画面入屏才报已见",
+            "role": "程序",
+            "text": "图像加载完成、画框稳定、页面可见且透明度至少六成时才尝试上报。常规观察器要求至少半幅入屏，回到前台另有一次检查。画廊查看没有正式演出指令，预载或查看缩略图也不会自动记为已见。",
+            "refs": [
+              "frontend/src/presentation/CgCurtain.tsx:146-185",
+              "frontend/src/presentation/director.ts:230-240"
+            ]
+          },
+          {
+            "id": "stage-dismiss",
+            "title": "提前合卷或加载失败",
+            "role": "玩家",
+            "text": "确认展示前合卷只记本机跳过该条指令，不伪造曝光。加载失败时也不发回执。关闭当前画面后再检查队列中的下一幅，已经正式提交的正文和玩家待办不依赖图片加载成功。",
+            "refs": [
+              "frontend/src/presentation/director.ts:30-49",
+              "frontend/src/presentation/director.ts:242-257",
+              "frontend/src/presentation/CgCurtain.tsx:256-282"
+            ]
+          },
+          {
+            "id": "stage-receipt",
+            "title": "保存与补送回执",
+            "role": "程序",
+            "text": "回执发送失败时尝试暂存本机，显式加载该局时再补送。引擎只认可曾被采纳的候选所含画卷指令，按局记录对应图片。换分支、回溯或同局重述沿用已见集合，新游戏另算。",
+            "refs": [
+              "frontend/src/session/useGameSession.ts:1142-1167",
+              "frontend/src/session/useGameSession.ts:305-329",
+              "frontend/src/session/useGameSession.ts:603-614",
+              "packages/engine/src/runtime/index.ts:211-231",
+              "哀鸿·雪落无声_v26.5/00_开团与主持手册.md:2648-2648"
+            ]
+          },
+          {
+            "id": "stage-gallery",
+            "title": "回顾画卷与返回现场",
+            "role": "玩家",
+            "text": "普通画廊按本局已见列表浏览。只有仍能匹配画卷指令及其正文锚点时才可提取当时片段、回溯到该轮。正式历史适配器通常只带正文，已见画卷也被快照过滤，因此有图未必能跳回原轮。",
+            "refs": [
+              "frontend/src/history/cgCatalog.ts:104-153",
+              "frontend/src/presentation/CgCurtain.tsx:357-385",
+              "frontend/src/api/localEngineAdapter.ts:665-686",
+              "packages/engine/src/runtime/projection.ts:153-160"
+            ]
+          }
+        ]
+      },
+      {
+        "title": "声音与阅读提示",
+        "nodes": [
+          {
+            "id": "stage-music",
+            "title": "选择当前配乐",
+            "role": "程序",
+            "text": "明确指定且有资源的曲目优先。否则先看终章和城外地点，再查公开正文里翩翩答应同行的表述，随后按偏院等室内地点或默认雪景选曲。这是界面的配乐判断，不能用听到的曲子证明承诺成立。",
+            "refs": [
+              "frontend/src/presentation/AudioBar.tsx:27-60",
+              "frontend/src/presentation/AudioBar.tsx:62-102",
+              "frontend/src/api/localEngineAdapter.ts:277-289"
+            ]
+          },
+          {
+            "id": "stage-audio",
+            "title": "播放、环境声与静音",
+            "role": "玩家",
+            "text": "音乐、环境声和短音效分开控制。环境声优先响应指令，缺省按室内外切炉火或风声。同曲避免重启，单次音效按指令去重。可调总音量及分轨、暂停或静音，播放受限时仍可读文。",
+            "refs": [
+              "frontend/src/presentation/AudioBar.tsx:136-189",
+              "frontend/src/presentation/audioEngine.ts:333-360",
+              "frontend/src/presentation/audioEngine.ts:417-443",
+              "frontend/src/presentation/audioEngine.ts:537-586"
+            ]
+          },
+          {
+            "id": "stage-host",
+            "title": "区分主持说明与正文",
+            "role": "程序",
+            "text": "阅读器在同一稿的旁白中识别主持人提示、加值和掷骰说明，连续的引语可沿用主持口吻，回到普通叙述时结束。这里处理的是已输出文字的排版，旧档也能显示，不会据此再发起检定。",
+            "refs": [
+              "frontend/src/reader/hostVoice.ts:3-43",
+              "frontend/src/reader/StoryBlockRow.tsx:233-264"
+            ]
+          }
+        ]
+      }
+    ]
+  }
+]

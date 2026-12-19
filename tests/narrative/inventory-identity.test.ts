@@ -49,6 +49,30 @@ it("falls back to complete literal names on duplicate keys, reserved-looking old
   }
   const collision = context([a, b]);
   expect(hostProposal(collision, blocks, { items_given: [same!] }).ruling?.items_given).toEqual([]);
+  expect(hostProposal(collision, blocks, { items_given: [same + "（用尽）"] }).ruling?.items_given).toEqual([]);
+});
+
+it("requires one complete current key or literal name before a single parenthetical use note", () => {
+  const ctx = context([blue, red]);
+  const [key, other] = inventoryReferences(ctx.state.inventory)!.keys();
+  const given = (item: string) => hostProposal(ctx, blocks, { items_given: [item] }).ruling?.items_given;
+  expect(given(key + " (已交还)")).toEqual([blue]);
+  expect(given(red + "（送人）")).toEqual([red]);
+  for (const bad of [key + "（归还", key + "（归还)", key + "（）", key + "( )", key + "（归还）后",
+    key + "（" + other + "）", key + " 与 " + other + "（归还）", "交还" + key + "（归还）"]) {
+    expect(given(bad)).toEqual([]);
+  }
+  for (const bad of ["纸船一只（归还）", blue + "（归还）（另借）", blue + "（归还）后", blue + "的残片（丢弃）"]) {
+    expect(given(bad)).toEqual([bad]);
+  }
+  ctx.state.inventory = [red];
+  expect(given(key + "（归还）")).toEqual([]);
+  ctx.state.inventory = ["手帕", "手帕（蓝）"];
+  expect(given("手帕（蓝）")).toEqual(["手帕（蓝）"]);
+  ctx.state.inventory = ["手帕", "木牌"];
+  expect(given("手帕（已交还）")).toEqual(["手帕"]);
+  ctx.state.inventory = ["手帕", "手帕"];
+  expect(given("手帕（已交还）")).toEqual(["手帕（已交还）"]);
 });
 
 it("does not save stale internal keys as new items when a branch no longer holds them", () => {
@@ -71,7 +95,7 @@ it("retains every attempted handoff for the existing wait authorization check", 
   const ctx = context([blue]);
   ctx.command = { ...ctx.command, command_type: "fast_forward", payload: { minutes: 15 } };
   const [key] = inventoryReferences(ctx.state.inventory)!.keys();
-  for (const item of [blue, key!, key + "（已还）"]) {
+  for (const item of [blue, key!, key + "（已还）", blue + "（已还）", key + "（已还"]) {
     const draft = hostProposal(ctx, blocks, { items_given: [item] }, 1);
     expect(() => approveNarrative(ctx, draft)).toThrow("Waiting does not authorize another action");
   }
@@ -85,6 +109,7 @@ it("keeps the previous short-name format and decoder only with the switch off", 
   expect(old.本轮交出对照).toEqual({ "物1·纸船一只": blue, "物2·纸船一只": red });
   expect(old.本轮存档核对).toContain("左侧短名");
   expect(hostProposal(ctx, blocks, { items_given: ["物2·纸船一只"] }).ruling?.items_given).toEqual([red]);
+  expect(hostProposal(ctx, blocks, { items_given: ["物2·纸船一只（送人）"] }).ruling?.items_given).not.toContain(red);
   ctx.stable_item_refs = true;
   expect(hostProposal(ctx, blocks, { items_given: ["物2·纸船一只"] }).ruling?.items_given).not.toContain(red);
 });

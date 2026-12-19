@@ -7,6 +7,7 @@ import type { Narrator, WorldState } from "@xueluo/contracts/internal";
 import type { HttpTransport, RecallEncoder, SecretStore, SqliteDriver, StorySourceLoader } from "@xueluo/contracts/ports";
 import { openingState } from "../domain/reducer.js";
 import { createModelNarrator } from "../narrative/index.js";
+import { batchedRecallEncoder } from "../narrative/evidence-recall.js";
 import { createModelService, defaultModelTimeoutSeconds, ModelError } from "../providers/index.js";
 import { createStoryIndex } from "../retrieval/index.js";
 import { displayBlocks } from "../domain/expression.js";
@@ -110,12 +111,13 @@ async function initializeRuntime(options: InternalRuntimeOptions, initialState: 
       attempt.prompt_trace = { ...attempt.prompt_trace, ...trace };
       await tx.put("attempts", context.campaign_id, context.generation_attempt_id, attempt);
     }) : undefined,
-    campaignId => transaction(tx => tx.listExposures(campaignId)), options.progressReminders, options.recallEncoder);
+    campaignId => transaction(tx => tx.listExposures(campaignId)), options.progressReminders,
+    options.recallEncoder && batchedRecallEncoder(options.recallEncoder));
   const jobs = new JobRunner(repo, narrator, options.sqlite, index, development, options.progressReminders, {
     ...(options.recordTimes === false && { record_times: false }),
     ...(options.witnessSources === false && { witness_sources: false }),
     ...(options.stableItemRefs === false && { stable_item_refs: false }),
-  }, !!options.recallEncoder && !options.narrator);
+  }, !!options.narrator);
   await safe(() => jobs.recover());
 
   async function createCampaign(request: CreateCampaignRequest, state: WorldState, checkpointOpening?: string): Promise<PlayerSnapshot> {
@@ -206,7 +208,7 @@ async function initializeRuntime(options: InternalRuntimeOptions, initialState: 
         }));
       });
     },
-    submitCommand: (campaignId, command) => submit(repo, jobs, campaignId, command),
+    submitCommand: (campaignId, command) => submit(repo, jobs, campaignId, command, index.gateNarration),
     subscribeEvents: jobs.subscribe,
     async recordCgExposure(campaignId, request) {
       const parsed = CgExposureReceiptSchema.safeParse(request);

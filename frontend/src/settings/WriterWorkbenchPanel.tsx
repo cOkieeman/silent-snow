@@ -1,3 +1,4 @@
+import { OFFICIAL_BOOKS } from '../../shared/storyBooks.mjs';
 import { STORY_VERSION } from '@xueluo/contracts';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type {
@@ -11,7 +12,10 @@ import { IconDownload, IconFolder, IconRefresh, IconUpload } from '../design/ico
 import { isCapacitorNativeHostReady } from '../platform/capacitorNativeHost';
 import { isElectronDesktop, type StoryOverrideStatus } from '../platform/desktopWindow';
 import {
-  applyStoryOverrideFiles,
+  importWriterSelection,
+  planWriterImport,
+  summarizeWriterImport,
+  type WriterImportItem,
   clearStoryOverrideNow,
   exportDesktopStarterFolder,
   exportEditableStoryFile,
@@ -48,7 +52,7 @@ const writerExports = [
 
 /**
  * Clean 5-block Writer Workbench (Settings -> 编剧模式):
- * 1. 常驻内容 (主持手册 00 / 人物设定 01)
+ * 1. 剧本编辑 (00 / 01 / 分册)
  * 2. 原文世界书 (预拆词条 + 关键词命中注入)
  * 3. 尾部强提醒 (03 演戏铁律与禁套话)
  * 4. 跳转测试 (章节一键直达 + 自由日期/地点空降)
@@ -61,6 +65,15 @@ export function WriterWorkbenchPanel({ session }: WriterWorkbenchPanelProps) {
   const [confirmResetOpen, setConfirmResetOpen] = useState(false);
   const [customJumpOpen, setCustomJumpOpen] = useState(false);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+
+  const folderInputRef = useRef<HTMLInputElement | null>(null);
+  const [selection, setSelection] = useState<WriterImportItem[]>([]);
+  const report = summarizeWriterImport(selection);
+  const books = status?.editableBooks ?? OFFICIAL_BOOKS;
+  const packs = books.filter((book) => book.includes('/'));
+  const [pack, setPack] = useState('');
+  const [editorBook, setEditorBook] = useState('01_人物.md');
+  const exportPack = packs.includes(pack) ? pack : packs[0];
 
   const isElectron = isElectronDesktop();
   const isNativeMobile = isCapacitorNativeHostReady();
@@ -95,7 +108,7 @@ export function WriterWorkbenchPanel({ session }: WriterWorkbenchPanelProps) {
     });
   }, [refreshStatus]);
 
-  const handleExportFile = async (fileName: (typeof writerExports)[number][0]) => {
+  const handleExportFile = async (fileName: string) => {
     setWorking(true);
     try {
       const result = await exportEditableStoryFile(fileName);
@@ -113,7 +126,7 @@ export function WriterWorkbenchPanel({ session }: WriterWorkbenchPanelProps) {
       const res = await exportDesktopStarterFolder();
       if (!res.canceled && res.status) {
         setStatus(res.status);
-        session.showToast('已导出当前全套剧本（00 + 01 + 03 + 04）并打开目录');
+        session.showToast('已导出当前全套剧本并打开目录');
       }
     } catch (err) {
       session.showToast(err instanceof Error ? err.message : '导出全套剧本失败');
@@ -137,22 +150,23 @@ export function WriterWorkbenchPanel({ session }: WriterWorkbenchPanelProps) {
     }
   };
 
-  const handleImportFiles = async (fileList: FileList | null) => {
-    if (!fileList || fileList.length === 0) return;
+  const chooseFiles = (input: HTMLInputElement) => {
+    if (input.files?.length) setSelection(planWriterImport(Array.from(input.files), books));
+    input.value = '';
+  };
+
+  const handleImportFiles = async () => {
+    if (working || !report.ready) return;
     setWorking(true);
     try {
-      const map: Record<string, string> = {};
-      for (const file of Array.from(fileList)) {
-        map[file.name] = await file.text();
-      }
-      const next = await applyStoryOverrideFiles(map);
+      const { status: next, count } = await importWriterSelection(selection);
       setStatus(next);
-      session.showToast(`已导入 ${Object.keys(map).length} 份文稿并立即生效`);
+      setSelection([]);
+      session.showToast(`已导入 ${count} 份文稿并立即生效`);
     } catch (err) {
       session.showToast(err instanceof Error ? err.message : '导入文稿失败');
     } finally {
       setWorking(false);
-      if (fileInputRef.current) fileInputRef.current.value = '';
     }
   };
 
@@ -162,6 +176,7 @@ export function WriterWorkbenchPanel({ session }: WriterWorkbenchPanelProps) {
     try {
       const next = await clearStoryOverrideNow();
       setStatus(next);
+      setSelection([]);
       session.showToast('已恢复官方原稿');
     } catch (err) {
       session.showToast(err instanceof Error ? err.message : '恢复失败');
@@ -218,8 +233,8 @@ export function WriterWorkbenchPanel({ session }: WriterWorkbenchPanelProps) {
             className={`writer-wb-tab ${tab === 'permanent' ? 'is-active' : ''}`}
             onClick={() => setTab('permanent')}
           >
-            <span className="tab-label-full">常驻内容</span>
-            <span className="tab-label-short">常驻</span>
+            <span className="tab-label-full">剧本编辑</span>
+            <span className="tab-label-short">剧本</span>
           </button>
           <button
             type="button"
@@ -264,10 +279,13 @@ export function WriterWorkbenchPanel({ session }: WriterWorkbenchPanelProps) {
         </div>
       </div>
 
-      {/* 1. 常驻内容 (00 主持 / 01 人物) */}
+      {/* 1. 剧本编辑 (00 / 01 / 分册) */}
       {tab === 'permanent' && (
         <div className="mac-group" style={{ padding: 14 }}>
           <PermanentDocEditor
+            editableBooks={books}
+            initialBook={books.includes(editorBook) ? editorBook : '01_人物.md'}
+            onBookChange={setEditorBook}
             onSaved={(nextStatus, msg) => {
               setStatus(nextStatus);
               session.showToast(msg);
@@ -456,12 +474,37 @@ export function WriterWorkbenchPanel({ session }: WriterWorkbenchPanelProps) {
         <div className="mac-group" style={{ padding: 14, display: 'flex', flexDirection: 'column', gap: 12 }}>
           <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
             <strong style={{ fontSize: 13.5 }}>
-              {status?.active ? '当前状态：自定义修改生效中' : '当前状态：官方原稿 ' + STORY_VERSION}
+              {status?.health.ok === false ? '文稿检查未通过' : status?.active ? '当前状态：自定义修改生效中' : '当前状态：官方原稿 ' + STORY_VERSION}
             </strong>
             <span className="mac-row-desc">
-              改完测试满意后，把整套剧本文件（00 主持 + 01 人物 + 03 尾部强提醒 + 04 原文世界书）导出发给程序即可直接封进正式版。
+              {!isNativeMobile && '导入目录会保留分册路径。'}同名文件请分别指定目标册，确认后才会生效。
             </span>
           </div>
+
+          {status?.health.ok === false && (
+            <div className="mac-row-desc" role="alert">
+              {status.health.missingAnchors.map(({ file, target }) => file + ' · ' + target).join('，')}
+            </div>
+          )}
+          {!isElectron && exportPack && (
+            <div className="w-inline-top-row">
+              <select
+                className="w-inline-select"
+                style={{ flex: '1 1 170px', minWidth: 0 }}
+                aria-label="选择要导出的分册"
+                value={exportPack}
+                disabled={working}
+                onChange={(e) => setPack(e.target.value)}
+              >
+                {packs.map((path) => <option key={path}>{path}</option>)}
+              </select>
+              <button type="button" className="btn btn-primary" disabled={working}
+                onClick={() => void handleExportFile(exportPack)}>
+                <IconDownload size={14} />
+                <span>导出分册</span>
+              </button>
+            </div>
+          )}
 
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
             {isElectron ? (
@@ -473,7 +516,7 @@ export function WriterWorkbenchPanel({ session }: WriterWorkbenchPanelProps) {
                   onClick={() => void handleExportAllDesktop()}
                 >
                   <IconDownload size={14} />
-                  <span>一键导出当前全套剧本（00 + 01 + 03 + 04）</span>
+                  <span>一键导出当前全套剧本</span>
                 </button>
                 {status?.folderPath && (
                   <button
@@ -523,6 +566,14 @@ export function WriterWorkbenchPanel({ session }: WriterWorkbenchPanelProps) {
             </button>
 
             {!isNativeMobile && (
+              <button type="button" className="btn btn-ghost" disabled={working}
+                onClick={() => folderInputRef.current?.click()}>
+                <IconFolder size={14} />
+                <span>导入目录</span>
+              </button>
+            )}
+
+            {!isNativeMobile && (
               <button
                 type="button"
                 className="btn btn-ghost"
@@ -530,8 +581,8 @@ export function WriterWorkbenchPanel({ session }: WriterWorkbenchPanelProps) {
                 onClick={() =>
                   void reloadStoryOverrideNow().then((next) => {
                     setStatus(next);
-                    session.showToast('已刷新文稿');
-                  })
+                    session.showToast(next.health.ok ? '已刷新文稿' : '文稿检查未通过');
+                  }).catch((error) => session.showToast(error instanceof Error ? error.message : '刷新文稿失败'))
                 }
               >
                 <IconRefresh size={14} />
@@ -552,14 +603,66 @@ export function WriterWorkbenchPanel({ session }: WriterWorkbenchPanelProps) {
             )}
 
             <input
+              ref={folderInputRef}
+              type="file"
+              {...{ webkitdirectory: '' }}
+              multiple
+              hidden
+              onChange={(e) => chooseFiles(e.currentTarget)}
+            />
+            <input
               ref={fileInputRef}
               type="file"
-              accept=".md,.txt,.json"
+              accept=".md,.json"
               multiple
               style={{ display: 'none' }}
-              onChange={(e) => void handleImportFiles(e.target.files)}
+              onChange={(e) => chooseFiles(e.currentTarget)}
             />
           </div>
+
+          {selection.length > 0 && (
+            <div className="w-inline-editor">
+              <strong role="status">
+                可接收 {report.accepted.length} 份 · 待指定 {report.pending} 份 · 冲突 {report.conflicts.length} 处 · 跳过 {report.rejected.length} 份
+              </strong>
+              {status?.mode === 'folder' && (
+                <span className="w-inline-hint">导入后会断开当前外部目录。原目录中的文件将保留。</span>
+              )}
+              {selection.map(({ file, candidates, target }, index) => candidates.length > 1 && (
+                <label key={index} className="w-inline-hint">
+                  第 {index + 1} 份 · {file.name}（{file.size.toLocaleString()} 字节）
+                  <select className="w-inline-select" value={target} disabled={working}
+                    onChange={(e) => setSelection(selection.map((item, i) =>
+                      i === index ? { ...item, target: e.target.value } : item
+                    ))}>
+                    <option value="">请选择目标册</option>
+                    {candidates.map((path) => <option key={path}>{path}</option>)}
+                  </select>
+                </label>
+              ))}
+              {report.conflicts.length > 0 && (
+                <span role="alert">目标重复，请重新选择 · {report.conflicts.join('、')}</span>
+              )}
+              <details className="w-inline-hint">
+                <summary>查看接收与跳过清单</summary>
+                <div className="mac-scroll" style={{ maxHeight: 132, overflow: 'auto', overflowWrap: 'anywhere' }}>
+                  {report.accepted.map(({ target }, i) => <div key={i}>接收 · {target}</div>)}
+                  {report.rejected.map(({ file }, i) => <div key={i}>跳过 · {file.webkitRelativePath || file.name}</div>)}
+                </div>
+              </details>
+              {!report.ready && !report.pending && !report.conflicts.length && (
+                <span role="alert">未找到可导入的文稿，原设置未变。</span>
+              )}
+              <div className="w-inline-top-row">
+                <button type="button" className="btn btn-ghost" disabled={working}
+                  onClick={() => setSelection([])}>取消</button>
+                <button type="button" className="btn btn-primary" disabled={!report.ready || working}
+                  onClick={() => void handleImportFiles()}>
+                  确认导入 {report.accepted.length} 份
+                </button>
+              </div>
+            </div>
+          )}
         </div>
       )}
 

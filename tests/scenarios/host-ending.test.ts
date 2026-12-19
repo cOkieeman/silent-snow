@@ -34,7 +34,8 @@ async function boot(initial: WorldState, script: NarrativeProposal[], override?:
     sqlite, secrets: memorySecrets(), http: offlineHttp, storySource: {
       async readText(path) {
         reads.push(path);
-        return override ?? storySource.readText(path);
+        if (override && path.startsWith("后日谈/")) return override;
+        return storySource.readText(path);
       },
     },
     narrator: { async propose(context) {
@@ -152,6 +153,7 @@ it("lets the player answer both carriage questions before the already-printed va
   next = await runtime.getPlayerState(state.campaign_id);
   expect(next.ending).toEqual({ outcome: "PE", phase: "finished" });
   expect(next.latest_blocks).toHaveLength(21);
+  expect(reads).toEqual(["索引/装载.json", "后日谈/PE.md"]);
   expect(next.scene_meta.location_label).toBe("桂林");
   expect(next.latest_blocks[9]?.text).toBe("桂林有家书坊，正等着你写完《狮驼国》的下半部。为了这桩事，你们便在桂林住了下来。");
   expect(JSON.stringify(next)).not.toMatch(/未能刊印|隐藏结局|欢迎回到永定门外|authored_passage/u);
@@ -171,7 +173,7 @@ it.each(["HE", "PE"] as const)("does not replace a pending question with the %s 
 
 it("prints the HE invitation only once even when the host started quoting it", async () => {
   const first = "感谢你游玩《雪落无声》。";
-  const { runtime, state } = await boot({ ...pe, ending: { ...endingFor(pe), outcome: "HE" } }, [
+  const { runtime, state, reads } = await boot({ ...pe, ending: { ...endingFor(pe), outcome: "HE" } }, [
     { ...proposal({ ending: { phase: "finished" } }), blocks: [{ kind: "narration", text: "窗外雪仍在下。\n\n" + first }] },
   ]);
   const turn = await submit(runtime, state, continueStory);
@@ -180,6 +182,10 @@ it("prints the HE invitation only once even when the host started quoting it", a
   expect(text.slice(0, 3)).toEqual(["窗外雪仍在下。", "——", first]);
   expect(text.filter(t => t === first)).toHaveLength(1);
   expect(text.at(-1)).toBe("欢迎回到永定门外。");
+  // The injected narrator may also consult the dance text for a knowledge check.
+  expect(reads.filter(path => path.startsWith("后日谈/"))).toEqual(["后日谈/二周目.md"]);
+  expect(reads).not.toContain("00_开团与主持手册.md");
+  expect(text.join("")).not.toMatch(/好春杏|端茶的小丫头|详本\/15/u);
 });
 
 it("appends the invitation without taking any of the host's 96 blocks", async () => {
@@ -221,7 +227,7 @@ it.each(["playing", "other ending", "ooc", "check", "private override"])("blocks
   const turn = await waitTurn(runtime, state.campaign_id, result.turn_id!, t => t.job_status === "failed" || t.phase === "committed");
   expect(turn.error?.code).toBe("INVALID_PROPOSAL");
   expect(turn.candidates).toHaveLength(0);
-  expect(reads).toEqual(mode === "private override" ? ["00_开团与主持手册.md"] : []);
+  expect(reads).toEqual(mode === "private override" ? ["索引/装载.json", "后日谈/PE.md"] : []);
   expect(JSON.stringify(turn)).not.toContain("主持私记");
   const after = await runtime.getPlayerState(state.campaign_id);
   expect(after.latest_blocks).toEqual(state.latest_blocks);

@@ -126,6 +126,7 @@ export interface StoryOverrideStatus {
   active: boolean;
   mode: 'builtin' | 'folder' | 'files';
   folderPath: string | null;
+  editableBooks?: string[];
   overriddenFiles: Array<{ name: string; bytes: number; mtime: string }>;
   hasSupplementRule: boolean;
   updatedAt: string | null;

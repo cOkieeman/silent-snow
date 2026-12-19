@@ -185,11 +185,11 @@ it("keeps a boat's key across returning a lamp and reopening the save without mi
   const ref = (item: string) => Object.keys(table).find(k => table[k] === item)!;
   expect(Object.values(table)).toEqual([lamp, boat, own]);
   const unchanged = await play("我再点一点东西。", [narrates("东西还在原处。")], {
-    items_given: [boat.replace("压在", "原压在"), ref(lamp) + "（归还）"],
+    items_given: [boat.replace("压在", "原压在"), ref(lamp) + "（归还"],
     items_received: [ref(boat), "退回" + ref(lamp)],
   });
   expect(unchanged.state.inventory).toEqual([lamp, boat, own]);
-  const returned = await play("我把灯还给店里。", [narrates("掌柜接过油灯。")], { items_given: [ref(lamp)] });
+  const returned = await play("我把灯还给店里。", [narrates("掌柜接过油灯。")], { items_given: [ref(lamp) + "（归还）"] });
   expect(returned.state.inventory).toEqual([boat, own]);
   const handoff = await play("我把苇灯送给翩翩。", [says("苇灯……好名字。")], { items_given: [ref(boat)] });
   expect(handoff.prompt.主持记录.随身物件).toEqual({ [ref(boat)]: boat, [ref(own)]: own });

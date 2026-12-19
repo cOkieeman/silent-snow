@@ -1,3 +1,7 @@
+import {
+  isEditableBook, isImportableFile, isLegacyManual, manifestBookPaths, normalizeImportFiles,
+  OFFICIAL_BOOKS, parseStoryManifest
+} from '../../shared/storyBooks.mjs';
 import type {
   TurnSourceTrace,
   VisibilityMode,
@@ -208,52 +212,29 @@ export const WRITER_RELATIONSHIPS: ReadonlyArray<{ id: WriterRelationshipStage; 
   { id: 'completed', label: '已付诸行动' }
 ];
 
-const ANDROID_CRITICAL_MANUAL_HEADINGS = [
-  'fixed-intro',
-  'cg',
-  '1.1 玩家授权与NPC行动',
-  '2.2 一颗骰子，两种结果',
-  '4.1 方知宥',
-  '4.2 林翩翩',
-  '5.3 首次真正睡眠（记忆恢复）',
-  '5.3a 二月十一 那一眼',
-  '5.3b 二月十二 她亲自来取扇',
-  '抵达与值守',
-  '迁入后的日常',
-  '7.4 收束方式'
-];
+const MANUAL = '00_开团与主持手册.md';
+const PEOPLE = '01_人物.md';
+const MANIFEST = '索引/装载.json';
+const MOBILE_ANCHORS: Record<string, string[]> = {
+  [MANUAL]: ['fixed-intro'],
+  '常驻/7_存档与插图.md': ['cg'],
+  '详本/10.md': ['gate-opening'],
+  '详本/15.md': ['dance-15', 'banquet-gaze'],
+  '后日谈/PE.md': ['banquet-pe-epilogue'],
+  '后日谈/二周目.md': ['he-again']
+};
 
-const ANDROID_CRITICAL_CHAR_HEADINGS = [
-  '一、先让这个人判断和行动',
-  '五、林翩翩：把实时变化写成眼前的人',
-  'ref-continuity',
-  'ref-r3',
-  'ref-r41',
-  'ref-r6',
-  'ref-reconcile',
-  'lin'
-];
-
-function quickCheckMarkdownAnchors(
-  fileName: string,
-  text: string,
-  required: readonly string[]
-): Array<{ file: string; target: string }> {
-  const missing: Array<{ file: string; target: string }> = [];
-  const headings = new Set<string>();
-  const anchors = new Set<string>();
-  for (const row of text.split('\n')) {
-    const h = /^(#{1,6}) +(.+?)\r?$/.exec(row);
-    if (h) headings.add(h[2]);
-    const a = /^<a id="([^"]+)"><\/a>\s*$/.exec(row);
-    if (a) anchors.add(a[1]);
-  }
-  for (const target of required) {
-    if (!headings.has(target) && !anchors.has(target)) {
-      missing.push({ file: fileName, target });
-    }
-  }
-  return missing;
+// Only cache immutable assets packaged in the APK. Never cache user drafts or failed reads.
+const builtinBooks = new Map<string, string>();
+const cacheableBooks = new Set([MANIFEST, WORLDBOOK_FILENAME, SUPPLEMENT_FILENAME, ...OFFICIAL_BOOKS]);
+async function readMobileAsset(files: Record<string, string>, name: string) {
+  if (typeof files[name] === 'string') return files[name];
+  const cached = builtinBooks.get(name);
+  if (cached !== undefined) return cached;
+  const text = await createMobileStorySourceLoader(undefined, files).readText(name);
+  if (/^\s*(?:<!doctype html|<html[\s>])/i.test(text)) throw new Error('内置文稿不可读');
+  if (cacheableBooks.has(name)) builtinBooks.set(name, text);
+  return text;
 }
 
 const DEFAULT_STATUS: StoryOverrideStatus = {
@@ -270,36 +251,62 @@ const DEFAULT_STATUS: StoryOverrideStatus = {
   }
 };
 
-function buildAndroidStatus(): StoryOverrideStatus {
-  const files = getAndroidStoryOverrideFiles();
+async function buildAndroidStatus(files = getAndroidStoryOverrideFiles()): Promise<StoryOverrideStatus> {
   const entries = Object.entries(files).map(([name, content]) => ({
     name,
     bytes: new TextEncoder().encode(content).byteLength,
     mtime: new Date().toISOString()
   }));
-  const missingAnchors: Array<{ file: string; target: string }> = [];
-  if (typeof files['00_开团与主持手册.md'] === 'string') {
-    missingAnchors.push(
-      ...quickCheckMarkdownAnchors(
-        '00_开团与主持手册.md',
-        files['00_开团与主持手册.md'],
-        ANDROID_CRITICAL_MANUAL_HEADINGS
-      )
-    );
+  const missingAnchors: StoryOverrideStatus['health']['missingAnchors'] = [];
+  const legacy = isLegacyManual(files[MANUAL] ?? '');
+  let paths: readonly string[] = [MANUAL, PEOPLE, SUPPLEMENT_FILENAME];
+  if (legacy) {
+    if (MANIFEST in files) missingAnchors.push({ file: MANIFEST, target: '旧版整本不能搭配分册清单' });
+  } else {
+    try {
+      paths = manifestBookPaths(parseStoryManifest(await readMobileAsset(files, MANIFEST)));
+    } catch (error) {
+      missingAnchors.push({ file: MANIFEST, target: error instanceof Error ? error.message : '装载清单不可读' });
+    }
   }
-  if (typeof files['01_人物.md'] === 'string') {
-    missingAnchors.push(
-      ...quickCheckMarkdownAnchors(
-        '01_人物.md',
-        files['01_人物.md'],
-        ANDROID_CRITICAL_CHAR_HEADINGS
-      )
-    );
+  for (const name of Object.keys(files)) {
+    if (!isImportableFile(name) || (isEditableBook(name) && name !== SUPPLEMENT_FILENAME && !paths.includes(name))) {
+      missingAnchors.push({ file: name, target: '当前剧本未装载此文件' });
+    }
+  }
+  const required: Record<string, string[]> = legacy ? { [MANUAL]: ['fixed-intro', 'cg'] } : MOBILE_ANCHORS;
+  const editableBooks = paths.filter((name) => name !== SUPPLEMENT_FILENAME);
+  await Promise.all([...paths, WORLDBOOK_FILENAME].map(async (file) => {
+    try {
+      const text = await readMobileAsset(files, file);
+      if ((file !== SUPPLEMENT_FILENAME && !text.trim()) || /^\s*(?:<!doctype html|<html[\s>])/i.test(text)) {
+        throw new Error('文稿不可读');
+      }
+      if (file === WORLDBOOK_FILENAME) {
+        const data = JSON.parse(text.replace(/^\uFEFF/u, ''));
+        if (data?.version !== 1 || !Array.isArray(data.entries)) {
+          missingAnchors.push({ file, target: '世界书格式错误' });
+        }
+      }
+      for (const target of required[file] ?? []) {
+        const section = clientSections(text).find((s) => s.anchor === target);
+        const needsQuote = ['fixed-intro', 'gate-opening', 'he-again', 'banquet-pe-epilogue'].includes(target);
+        if (!section || (needsQuote && !/^>[^\S\r\n]*\S/m.test(text.slice(section.start, section.end)))) {
+          missingAnchors.push({ file, target });
+        }
+      }
+    } catch {
+      missingAnchors.push({ file, target: '文稿缺失或不可读' });
+    }
+  }));
+  for (const file of Object.keys(required)) {
+    if (!paths.includes(file)) missingAnchors.push({ file, target: '缺少必需分册' });
   }
   return {
     active: entries.length > 0,
     mode: entries.length > 0 ? 'files' : 'builtin',
     folderPath: null,
+    editableBooks,
     overriddenFiles: entries,
     hasSupplementRule: Boolean(files[SUPPLEMENT_FILENAME]?.trim()),
     updatedAt: entries.length > 0 ? new Date().toISOString() : null,
@@ -309,6 +316,23 @@ function buildAndroidStatus(): StoryOverrideStatus {
       truncationWarnings: []
     }
   };
+}
+
+function checkHealth(status: StoryOverrideStatus) {
+  if (!status.health.ok) {
+    const issue = status.health.missingAnchors[0];
+    throw new Error(issue ? '文稿检查失败：' + issue.file + ' · ' + issue.target : '文稿检查失败');
+  }
+}
+
+async function commitMobileFiles(files: Record<string, string>, previous = getAndroidStoryOverrideFiles()) {
+  const status = await buildAndroidStatus(files);
+  checkHealth(status);
+  if (JSON.stringify(previous) !== JSON.stringify(getAndroidStoryOverrideFiles())) {
+    throw new Error('文稿已变化，请刷新后重试');
+  }
+  setAndroidStoryOverrideFiles(files);
+  return status;
 }
 
 export async function fetchStoryOverrideStatus(): Promise<StoryOverrideStatus> {
@@ -380,18 +404,83 @@ export async function applyStoryOverrideFolder(folderPath: string): Promise<Stor
   return body.status;
 }
 
+export interface WriterImportItem {
+  file: File;
+  candidates: string[];
+  target: string;
+}
+
+function importTargets(file: File, books: readonly string[]): string[] {
+  const relative = (file.webkitRelativePath || file.name).replace(/\\/g, '/').normalize('NFC');
+  const parts = relative.split('/');
+  if (parts.some((p) => !p || p === '.' || p === '..')) return [];
+  if (parts.length > 1) {
+    // A directory picker prefixes the selected root. A single book directory
+    // (e.g. 详本) may also be picked directly.
+    const path = isImportableFile(relative) ? relative : parts.slice(1).join('/');
+    return isImportableFile(path) ? [path] : [];
+  }
+  if (isImportableFile(relative)) return [relative];
+  if (relative === '装载.json') return [MANIFEST];
+  // SAF / browser downloads have flat names. Round-trip our own named exports.
+  const exported = relative.replace(/^(常驻|详本|简本|后日谈)_/, '$1/');
+  if (isEditableBook(exported)) return [exported];
+  return [...new Set([...books, ...OFFICIAL_BOOKS])].filter(
+    (book) => isEditableBook(book) && book.endsWith('/' + relative)
+  );
+}
+
+export function planWriterImport(files: File[], books: readonly string[]): WriterImportItem[] {
+  return files.map((file) => {
+    const candidates = importTargets(file, books);
+    return { file, candidates, target: candidates.length === 1 ? candidates[0] : '' };
+  });
+}
+
+export function summarizeWriterImport(items: WriterImportItem[]) {
+  const rejected = items.filter((item) => !item.candidates.length);
+  const accepted = items.filter((item) => item.candidates.includes(item.target));
+  const pending = items.length - rejected.length - accepted.length;
+  const seen = new Set<string>();
+  const conflicts = new Set<string>();
+  for (const { target } of accepted) {
+    const name = target.toLowerCase();
+    if (seen.has(name)) conflicts.add(target);
+    seen.add(name);
+  }
+  const ready = accepted.length > 0 && !pending && !conflicts.size;
+  return { accepted, rejected, conflicts: [...conflicts], pending, ready };
+}
+
+export async function importWriterSelection(items: WriterImportItem[]) {
+  const { accepted, ready } = summarizeWriterImport(items);
+  if (!ready) throw new Error('未选择有效文稿或目标册冲突，原设置未变。');
+  const files: Record<string, string> = {};
+  for (const { file, target } of accepted) files[target] = await file.text();
+  const status = await applyStoryOverrideFiles(files);
+  const received = status.overriddenFiles.filter(({ name }) => Object.hasOwn(files, name));
+  return { status, count: received.length };
+}
+
 export async function applyStoryOverrideFiles(
-  files: Record<string, string>
+  input: Record<string, string>
 ): Promise<StoryOverrideStatus> {
+  const files = normalizeImportFiles(input);
   const desktop = getDesktopBridge();
-  if (desktop?.storyOverride) {
-    return desktop.storyOverride.setFiles(files);
+  const status = desktop?.storyOverride
+    ? await desktop.storyOverride.setFiles(files)
+    : isAndroidNativeHostReady()
+      ? await commitMobileFiles({ ...getAndroidStoryOverrideFiles(), ...files })
+      : await applyWebFiles(files);
+  checkHealth(status);
+  const accepted = new Set(status.overriddenFiles.map(({ name }) => name));
+  if (!status.active || Object.keys(files).some((name) => !accepted.has(name))) {
+    throw new Error('文稿未全部生效，请核对已接收的文件和目录');
   }
-  if (isAndroidNativeHostReady()) {
-    const merged = { ...getAndroidStoryOverrideFiles(), ...files };
-    setAndroidStoryOverrideFiles(merged);
-    return buildAndroidStatus();
-  }
+  return status;
+}
+
+async function applyWebFiles(files: Record<string, string>) {
   const res = await fetch('/_local-engine/story-override/set-files', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -449,8 +538,7 @@ export async function saveSupplementRuleText(text: string): Promise<StoryOverrid
     } else {
       next[SUPPLEMENT_FILENAME] = text;
     }
-    setAndroidStoryOverrideFiles(next);
-    return buildAndroidStatus();
+    return commitMobileFiles(next);
   }
   const res = await fetch('/_local-engine/story-override/supplement', {
     method: 'POST',
@@ -469,9 +557,10 @@ export async function saveSupplementRuleText(text: string): Promise<StoryOverrid
 }
 
 export async function exportEditableStoryFile(
-  fileName: '00_开团与主持手册.md' | '01_人物.md' | typeof SUPPLEMENT_FILENAME | typeof WORLDBOOK_FILENAME
+  fileName: string
 ): Promise<{ saved: boolean; message?: string }> {
   if (fileName === WORLDBOOK_FILENAME) return exportWorldbookFile();
+  assertEditableBook(fileName);
 
   let content: string;
   if (fileName === SUPPLEMENT_FILENAME) {
@@ -497,7 +586,7 @@ export async function exportEditableStoryFile(
   }
   return exportTextFile({
     title: `导出 ${fileName}`,
-    defaultName: fileName,
+    defaultName: fileName.replace('/', '_'),
     mimeType: 'text/markdown;charset=utf-8',
     content,
     filters: [{ name: 'Markdown 文稿', extensions: ['md', 'txt'] }]
@@ -510,8 +599,7 @@ export async function reloadStoryOverrideNow(): Promise<StoryOverrideStatus> {
     return desktop.storyOverride.reload();
   }
   if (isAndroidNativeHostReady()) {
-    setAndroidStoryOverrideFiles(getAndroidStoryOverrideFiles());
-    return buildAndroidStatus();
+    return commitMobileFiles(getAndroidStoryOverrideFiles());
   }
   const res = await fetch('/_local-engine/story-override/reload', { method: 'POST' });
   const body = (await res.json()) as {
@@ -560,7 +648,7 @@ export interface StageSectionTarget {
   id: string;
   label: string;
   hint: string;
-  file: '00_开团与主持手册.md' | '01_人物.md';
+  file: string;
   target: string;
 }
 
@@ -569,21 +657,21 @@ export const WRITER_STAGE_TARGETS: readonly StageSectionTarget[] = [
     id: 'stage_gate',
     label: '永定门外 · 入城查验',
     hint: '仅在永定门场景生效',
-    file: '00_开团与主持手册.md',
+    file: '详本/10.md',
     target: '第四段 临到城门'
   },
   {
     id: 'stage_first_sleep',
     label: '初夜安眠 · 旧忆回笼',
     hint: '仅在首次入睡醒来时生效',
-    file: '00_开团与主持手册.md',
+    file: '详本/10.md',
     target: '5.3 首次真正睡眠（记忆恢复）'
   },
   {
     id: 'stage_pox_day11',
     label: '二月十一 · 痘神庙初遇',
     hint: '仅在二月十一痘神庙那一眼生效',
-    file: '00_开团与主持手册.md',
+    file: '详本/11.md',
     target: '5.3a 二月十一 那一眼'
   },
   {
@@ -611,7 +699,7 @@ export const WRITER_STAGE_TARGETS: readonly StageSectionTarget[] = [
     id: 'stage_day15',
     label: '二月十五 · 十五夜宴与入府',
     hint: '仅在十五夜宴与梳妆时生效',
-    file: '00_开团与主持手册.md',
+    file: '详本/15.md',
     target: '5.8 十五夜宴'
   },
   {
@@ -625,7 +713,7 @@ export const WRITER_STAGE_TARGETS: readonly StageSectionTarget[] = [
     id: 'stage_wall_sachet',
     label: '偏院外墙 · 墙缝传话与香囊',
     hint: '仅在偏院外墙隔墙互动时生效',
-    file: '00_开团与主持手册.md',
+    file: '详本/16.md',
     target: '知道院门后，怎样和她说上话'
   },
   {
@@ -646,7 +734,7 @@ export const WRITER_STAGE_TARGETS: readonly StageSectionTarget[] = [
     id: 'stage_departure',
     label: '离府出城 · 渡口与后续安顿',
     hint: '仅在离府出城与渡口时生效',
-    file: '00_开团与主持手册.md',
+    file: '常驻/6_离京与结局.md',
     target: '5.10 离城与后续安顿'
   },
   {
@@ -670,7 +758,7 @@ export interface LoadedSectionData {
 const DIRECTOR_NOTE_START = '<!-- 导演纸条:开始 -->';
 const DIRECTOR_NOTE_END = '<!-- 导演纸条:结束 -->';
 
-function locateClientSection(text: string, target: string) {
+function clientSections(text: string) {
   const sections: Array<{
     title: string;
     depth: number;
@@ -681,26 +769,34 @@ function locateClientSection(text: string, target: string) {
   const open: typeof sections = [];
   let offset = 0;
   let anchor: string | undefined;
+  let anchorStart: number | undefined;
   for (const row of text.split('\n')) {
     const heading = /^(#{1,6}) +(.+?)\r?$/.exec(row);
     const marker = /^<a id="([^"]+)"><\/a>\s*$/.exec(row);
     if (marker) {
       anchor = marker[1];
+      anchorStart ??= offset;
     } else if (heading) {
       const depth = heading[1].length;
       while (open.length && open[open.length - 1].depth >= depth) {
-        open.pop()!.end = offset;
+        open.pop()!.end = anchorStart ?? offset;
       }
       const sec = { title: heading[2], depth, anchor, start: offset, end: text.length };
       anchor = undefined;
+      anchorStart = undefined;
       sections.push(sec);
       open.push(sec);
     } else if (row.trim()) {
       anchor = undefined;
+      anchorStart = undefined;
     }
     offset += row.length + 1;
   }
-  const found = sections.find((s) => s.title === target || s.anchor === target);
+  return sections;
+}
+
+function locateClientSection(text: string, target: string) {
+  const found = clientSections(text).find((s) => s.title === target || s.anchor === target);
   if (!found) return null;
   const headingEnd = text.indexOf('\n', found.start);
   const bodyStart = headingEnd === -1 ? text.length : headingEnd + 1;
@@ -734,18 +830,24 @@ function injectClientDirectorNote(body: string, noteText: string): string {
   return `${DIRECTOR_NOTE_START}\n【本环节导演提示】${cleanNote}\n${DIRECTOR_NOTE_END}\n\n${cleaned.replace(/^\r?\n/, '')}`;
 }
 
-async function readAndroidBookText(fileName: string): Promise<string> {
-  const overrides = getAndroidStoryOverrideFiles();
-  if (typeof overrides[fileName] === 'string') return overrides[fileName];
-  const res = await fetch(`./xueluo-story/${encodeURIComponent(fileName)}`);
-  if (!res.ok) throw new Error(`未能读取内置文稿：${fileName}`);
-  return res.text();
+function assertEditableBook(fileName: string) {
+  if (!isEditableBook(fileName)) throw new Error('仅可读写已允许的剧本文稿');
+}
+
+async function readAndroidBookText(fileName: string, files = getAndroidStoryOverrideFiles()): Promise<string> {
+  if (fileName.includes('/')) {
+    if (isLegacyManual(files[MANUAL] ?? '')) throw new Error('旧版整本没有独立分册');
+    const manifest = parseStoryManifest(await readMobileAsset(files, MANIFEST));
+    if (!manifestBookPaths(manifest).includes(fileName)) throw new Error('该分册不在当前装载清单内');
+  }
+  return readMobileAsset(files, fileName);
 }
 
 export async function readEditableSection(
   fileName: string,
   target: string
 ): Promise<LoadedSectionData> {
+  assertEditableBook(fileName);
   const desktop = getDesktopBridge();
   if (desktop?.storyOverride?.readSection) {
     return desktop.storyOverride.readSection(fileName, target);
@@ -775,22 +877,30 @@ export async function readEditableSection(
   return body.data;
 }
 
+async function updateMobileSection(fileName: string, target: string, replace: (body: string) => string) {
+  const previous = getAndroidStoryOverrideFiles();
+  const full = await readAndroidBookText(fileName, previous);
+  const loc = locateClientSection(full, target);
+  if (!loc) throw new Error('未找到章节：' + target);
+  const prefix = full.slice(0, loc.bodyStart);
+  const body = replace(loc.body);
+  const separator = body && !prefix.endsWith('\n') ? '\n' : '';
+  const updated = prefix + separator + body + full.slice(loc.end);
+  return commitMobileFiles({ ...previous, [fileName]: updated }, previous);
+}
+
 export async function saveEditableSection(
   fileName: string,
   target: string,
   newBody: string
 ): Promise<StoryOverrideStatus> {
+  assertEditableBook(fileName);
   const desktop = getDesktopBridge();
   if (desktop?.storyOverride?.saveSection) {
     return desktop.storyOverride.saveSection(fileName, target, newBody);
   }
   if (isAndroidNativeHostReady()) {
-    const full = await readAndroidBookText(fileName);
-    const loc = locateClientSection(full, target);
-    if (!loc) throw new Error(`未找到章节：${target}`);
-    const updated = `${full.slice(0, loc.bodyStart)}${newBody.replace(/\s+$/, '')}\n\n${full.slice(loc.end)}`;
-    setAndroidStoryOverrideFiles({ ...getAndroidStoryOverrideFiles(), [fileName]: updated });
-    return buildAndroidStatus();
+    return updateMobileSection(fileName, target, () => newBody.replace(/\s+$/, '') + '\n\n');
   }
   const res = await fetch('/_local-engine/story-override/section', {
     method: 'POST',
@@ -809,18 +919,13 @@ export async function saveStageDirectorNote(
   target: string,
   noteText: string
 ): Promise<StoryOverrideStatus> {
+  assertEditableBook(fileName);
   const desktop = getDesktopBridge();
   if (desktop?.storyOverride?.saveDirectorNote) {
     return desktop.storyOverride.saveDirectorNote(fileName, target, noteText);
   }
   if (isAndroidNativeHostReady()) {
-    const full = await readAndroidBookText(fileName);
-    const loc = locateClientSection(full, target);
-    if (!loc) throw new Error(`未找到章节：${target}`);
-    const updatedBody = injectClientDirectorNote(loc.body, noteText);
-    const updated = full.slice(0, loc.bodyStart) + updatedBody + full.slice(loc.end);
-    setAndroidStoryOverrideFiles({ ...getAndroidStoryOverrideFiles(), [fileName]: updated });
-    return buildAndroidStatus();
+    return updateMobileSection(fileName, target, (body) => injectClientDirectorNote(body, noteText));
   }
   const res = await fetch('/_local-engine/story-override/section', {
     method: 'POST',
@@ -835,55 +940,28 @@ export async function saveStageDirectorNote(
 }
 
 export async function listEditableChapters(
-  fileName: '00_开团与主持手册.md' | '01_人物.md'
+  fileName: string
 ): Promise<EditableChapterItem[]> {
+  assertEditableBook(fileName);
   const desktop = getDesktopBridge();
   if (desktop?.storyOverride?.listChapters) {
     return desktop.storyOverride.listChapters(fileName);
   }
   if (isAndroidNativeHostReady()) {
     const full = await readAndroidBookText(fileName);
-    const rows = full.split('\n');
-    const items: EditableChapterItem[] = [];
-    const stack: Array<{ depth: number; idx: number }> = [];
-    let offset = 0;
-    let pendingAnchor: string | undefined;
-    const starts: number[] = [];
-    const ends: number[] = [];
-    for (const row of rows) {
-      const m = /^<a id="([^"]+)"><\/a>\s*$/.exec(row);
-      const h = /^(#{1,6}) +(.+?)\r?$/.exec(row);
-      if (m) {
-        pendingAnchor = m[1];
-      } else if (h) {
-        const depth = h[1].length;
-        while (stack.length && stack[stack.length - 1].depth >= depth) {
-          const popped = stack.pop()!;
-          ends[popped.idx] = offset;
-        }
-        const idx = items.length;
-        items.push({
+    const minDepth = fileName.includes('/') ? 1 : 2;
+    return clientSections(full)
+      .filter(({ depth }) => depth >= minDepth && depth <= 3)
+      .map(({ title, anchor, depth, start, end }) => {
+        const headingEnd = full.indexOf('\n', start);
+        return {
           file: fileName,
-          target: pendingAnchor || h[2],
-          title: h[2],
+          target: anchor || title,
+          title,
           depth,
-          chars: 0
-        });
-        starts[idx] = offset + row.length + 1;
-        ends[idx] = full.length;
-        stack.push({ depth, idx });
-        pendingAnchor = undefined;
-      } else if (row.trim()) {
-        pendingAnchor = undefined;
-      }
-      offset += row.length + 1;
-    }
-    return items
-      .map((item, i) => ({
-        ...item,
-        chars: Math.max(0, full.slice(starts[i], ends[i]).trim().length)
-      }))
-      .filter((s) => s.depth >= 2 && s.depth <= 3);
+          chars: headingEnd < 0 ? 0 : full.slice(headingEnd + 1, end).trim().length
+        };
+      });
   }
   try {
     const res = await fetch('/_local-engine/story-override/section', {
@@ -944,8 +1022,7 @@ export async function saveWorldbook(doc: WorldbookDocument): Promise<StoryOverri
   if (isAndroidNativeHostReady()) {
     const overrides = { ...getAndroidStoryOverrideFiles() };
     overrides[WORLDBOOK_FILENAME] = JSON.stringify(clean, null, 2) + '\n';
-    setAndroidStoryOverrideFiles(overrides);
-    return buildAndroidStatus();
+    return commitMobileFiles(overrides);
   }
   const res = await fetch('/_local-engine/story-override/worldbook', {
     method: 'POST',

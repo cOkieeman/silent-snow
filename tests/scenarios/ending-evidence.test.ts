@@ -70,8 +70,8 @@ it("keeps the reconciliation dialogue and a real question, then closes the same 
       .toMatchObject({ phase: "committed", error: null });
     const closed = await runtime.getPlayerState(initial.campaign_id);
     expect(closed.ending).toEqual({ outcome: "HE", phase: "finished" });
-    const invitation = (await storySource.readText("00_开团与主持手册.md"))
-      .split('<a id="he-again"></a>')[1]!.split('<a id="pe-yangzhou"></a>')[0]!
+    const invitation = (await storySource.readText("后日谈/二周目.md"))
+      .split('<a id="he-again"></a>')[1]!
       .split(/\r?\n/u).filter(line => line.startsWith("> ")).map(line => line.slice(2).replace(/\*\*/gu, ""));
     expect(invitation).toHaveLength(15);
     expect(closed.latest_blocks.map(b => b.text)).toEqual(["两人在城外的小屋留了下来。", "——", ...invitation]);

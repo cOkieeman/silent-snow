@@ -4,6 +4,9 @@ import type { EndingState, HostChange, NarrativeProposal, StoryContext, WorldSta
 import { internalFixtures } from "../../packages/contracts/src/fixtures/internal.js";
 import { endingFor } from "../../packages/engine/src/domain/ending.js";
 import { calendarFor } from "../../packages/engine/src/domain/calendar.js";
+import { approveNarrative } from "../../packages/engine/src/domain/narrative.js";
+import { buildStoryContext } from "../../packages/engine/src/narrative/context-builder.js";
+import { createStoryIndex } from "../../packages/engine/src/retrieval/index.js";
 import { createFixtureRuntime } from "../../packages/engine/src/runtime/testing.js";
 import { ensureFateChoice } from "../../packages/engine/src/runtime/fate.js";
 import { loadBranch, loadCampaign } from "../../packages/engine/src/runtime/projection.js";
@@ -117,8 +120,13 @@ it.each([10, 11])("locks the actual departure die %i before narration and preser
   await waitTurn(restarted,current.campaign_id,reused.turn_id!,t => t.phase === "committed");
   expect((await restarted.getPlayerState(current.campaign_id)).ending?.outcome).toBe(outcome);
   const results = contexts.filter(ctx => ctx.fate);
-  expect(results).toHaveLength(3);
-  expect(results.map(ctx => ctx.fate?.survived)).toEqual([raw === 11, raw === 11, raw === 11]);
+  expect(results.map(ctx => ctx.fate)).toEqual(Array(3).fill({ survived: raw === 11 }));
+  const { writer } = await buildStoryContext(createStoryIndex(storySource), results[0]!);
+  const prompt = JSON.parse(writer.user);
+  expect(prompt.已定命运骰).toBe(raw === 11 ? "生还" : "未能生还");
+  expect(prompt.出稿前核对).toContain("正文不得报点");
+  expect(prompt.已定判定).toBeUndefined();
+  expect(writer.user).not.toContain("raw_roll");
   const archive = await repo.exportData(current.campaign_id);
   expect((await restarted.importSaveArchive(await restarted.exportSaveArchive(current.campaign_id))).ok).toBe(true);
   for (const altered of [true,false]) {
@@ -128,6 +136,62 @@ it.each([10, 11])("locks the actual departure die %i before narration and preser
     else delete row.fate;
     await expect(repo.importData(corrupt, "corrupt_fate")).rejects.toThrow();
   }
+});
+
+it("NoCare-05 rejects both a fabricated 15 and the actual 11, then reuses the lock for a clean retry", async () => {
+  const wrong = proposal("命运骰掷出了15点，她活了下来。", survival.ruling);
+  const guessed = proposal("骰面朝上的是十一点。", survival.ruling);
+  const { runtime, sqlite, first, contexts } = await boot([leave, passCare, wrong, guessed, survival], {
+    health: "ill_at_risk", duoduo: "by_zhiyou", duoduo_news_known: true,
+  });
+  const cid = first.campaign_id;
+  const repo = new SqliteRepository(sqlite);
+  const locked = () => repo.transaction(tx => tx.lockedFate(cid));
+  const window = await action(runtime, first, "我陪她出城。");
+  const departure = await action(runtime, window, lookAway);
+  const fate = departure.pending_fate!;
+  await submit(runtime, departure, {
+    command_type: "submit_player_roll", payload: { decision_id: fate.decision_id, raw_roll: 11 },
+  });
+  const result = () => waitTurn(runtime, cid, fate.turn_id, t => t.phase === "failed" || t.phase === "committed");
+  for (const rejected of [wrong, guessed]) {
+    const turn = await result();
+    expect(turn.error?.code).toBe("INVALID_PROPOSAL");
+    expect(turn.pending_fate?.status).toBe("locked");
+    expect(await locked()).toMatchObject({ raw_roll: 11, source: "player" });
+    const current = await runtime.getPlayerState(cid);
+    expect(current.ending).toBeUndefined();
+    expect(JSON.stringify(current)).not.toContain(rejected.blocks[0]!.text);
+    await submit(runtime, current, { command_type: "regenerate_latest", payload: { turn_id: fate.turn_id } });
+  }
+  expect((await result()).phase).toBe("committed");
+  const final = await runtime.getPlayerState(cid);
+  expect(final.latest_blocks.map(b => b.text)).toEqual([survival.blocks[0]!.text]);
+  expect(final.ending?.outcome).toBe("PE");
+  expect(await locked()).toMatchObject({ raw_roll: 11, source: "player" });
+  expect(contexts.filter(ctx => ctx.fate).map(ctx => ctx.fate)).toEqual(Array(3).fill({ survived: true }));
+});
+
+it("also checks public facts, shared memories and questions when only survival was provided", async () => {
+  const { runtime, first, contexts } = await boot([leave, passCare, proposal("次日，她的热退了。")], {
+    health: "ill_at_risk",
+  });
+  const window = await action(runtime, first, "我陪她出城。");
+  const departure = await action(runtime, window, lookAway);
+  const fate = departure.pending_fate!;
+  await submit(runtime, departure, {
+    command_type: "submit_player_roll", payload: { decision_id: fate.decision_id, raw_roll: 11 },
+  });
+  await waitTurn(runtime, first.campaign_id, fate.turn_id, turn => turn.phase === "committed");
+  const ctx = contexts.at(-1)!;
+  const clean = proposal("二月十五，她只喝了一点水。");
+  const fact = "命运骰为十五点。";
+  expect(() => approveNarrative(ctx, clean)).not.toThrow();
+  for (const draft of [
+    { ...clean, ruling: { facts: [fact] } },
+    { ...clean, ruling: { memories: [{ npc: "pianpian", shared: true, fact }] } },
+    { ...clean, response_point: { type: "npc_question_pending", question: "命运骰是十五点吗？" } },
+  ]) expect(() => approveNarrative(ctx, draft)).toThrow("Fate narration must omit the roll");
 });
 
 it("uses a real unmodified d20 for a GM roll and shares its lock with a sibling already waiting", async () => {

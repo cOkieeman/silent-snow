@@ -1,0 +1,343 @@
+@overview loop 一局的主循环
+>新行动才可能提普通判定。选好本事后，落骰前还能撤回。命运骰在正戏结果采纳后另开待办。场外提问不替角色答话。
+entry-new 新局到永定门/可先读导语 | entry-resume 继续当前路线/本机已有进度 | save-import 另建存档/导入通过
+overview-intent 读到当前回应点/看本轮能做什么
+play-action 说话或行动/主动选择 | play-skip 续写或等待/获得许可 | play-ooc 场外提问/答完回原处
+overview-world:12 核对时地、人物与未结事项/本局事实与已采纳历史
+host-draft 主持交出正文或判定提案/程序复核内容与权限
+dice-preview 普通判定待确认/限未锁骰的玩家行动 | turn-commit 采纳并落档/完整结果通过 | turn-fail 保留恢复点/停止或失败
+dice-result:1 按锁定结果接写/回到主持 | stage-visibility:2 正文与演出/仅公开内容 | turn-retry:3 沿用原轮重试/同一判定用原骰
+overview-loop:2 再交还玩家/仍有悬事 | dice-fate-choice:2 另有命运骰待办/选掷法或沿用原骰 | overview-close:2 结团与尾声/事实已定
+~play-ooc overview-intent 答完场外问题
+~dice-result host-draft 已锁骰
+~turn-retry overview-world 重试
+~overview-loop overview-intent 下一轮
+~dice-fate-choice host-draft 命运骰已定
+
+@overview story 故事的主要分岔
+>按农历列出可以介入的机会。同一行可以发生多件事，也可能都错过。晚入城直接接当天，知宥或翩翩死亡则按 BE 收束。
+gate 二月初十 · 永定门/初到北京，发热无疹
+retreat 主动退队/在城外养病 | city-entry 随队受查/据实留观或放行
+overview-openplot 沿本局日历继续/首睡、寻人、查案各看时机
+cost 身体代价是否已付/十三日落 | theatre 鸣玉园与再约/十四日 | wine 两人是否真办成/约在十三或十四夜
+overview-cross 十五夜 · 各自在何处/看原行动、联手和其他选择的后果
+summons 回府候召或提前改意/原线 | feast-change 两王席间发病/联手奏效 | solo 知宥独自行动/席内另判
+d0:1 实际起病才推病案/原行动生效 | news:2 分别等两份死讯/消息各有来路 | r8:3 她听到哪一步/知宥独自成事
+wait-end 分别核对去向与生还/仍能改变局面就继续
+check-end 主持按已定事实取首个相符结局/BE、NE、PE、HE、无名
+~overview-openplot wait-end 错过或绕开夜宴
+~summons wait-end 收手或先离开
+~solo wait-end 其他结果
+
+@entry start 启动到读到第一段
+>先区分本地引擎和演示回放。下方展开本地游玩，固定开篇和已保存的历史都能先读，等到需要主持写新内容再调用模型。
+entry-probe 打开客户端/探测宿主和资源
+entry-local 使用本地引擎/宿主可用且选择本地 | entry-demo 演示回放/选择演示或宿主不可用
+entry-bootstrap:1 取存档列表与线路设置/有进度时预读最近一局
+entry-title 卷首/按有无进度显示入口
+entry-new 开始新游戏/独立存档 | entry-resume 继续或指定一局/已有进度 | entry-archive 从设置导入/选择备份与口令
+entry-intro:1 读导语或直接入场/确认前可先问场外 | turn-view:2 加载当前路线/按快照恢复待办 | save-import:3 校验通过另建一局/保留原档
+play-reader 进入行记/读开篇或接着上次的位置
+
+@entry model 从线路到模型请求
+>模型配置可在设置中单独完成。已有可用线路时直接生成。线路故障可回设置检查，不需要重新开局。
+entry-model 本机有可用线路吗/已保存或有内置体验
+entry-configure 没有或想换线路/配置后可先测试连接
+entry-secret 保存配置和密钥/可另配提取模型
+host-mode 处理需要生成的命令/正戏、场外或等待
+host-send 资料和预算通过后调用/本机按配置直连
+host-draft 有完整回复/进入提案复核 | play-recover 连接或配置失败/保留原轮再处理
+~entry-model host-mode 已有可用线路
+~play-recover entry-configure 按需更换线路
+
+@play play 行记中的每次选择
+>这里展开尚未挂起骰子的回合。人物正在等你答话时，可以先问场外，不能用继续或快进替自己作决定。
+play-reader 读到本轮停笔处/先看可用操作
+play-answer 有人问你/等本人回应 | overview-intent 还能行动或续写/按当前许可选择
+play-ooc:12 先问场外/保留原问题 | play-action:12 自己说或做/也可点选推荐行动 | play-skip:2 继续或快进/须有相应入口
+play-waiting 提交后等待主持/生成中可以申请停止
+host-aside 仅场外答复/不改时钟与回应点 | dice-preview 行动需要判定/停在掷骰之前 | turn-commit 正戏结果获批/写入这一轮
+turn-view 读取新的公开状态/看当前仍待处理的事
+play-check 普通判定/首次先选本事 | play-fate 命运选择/独立骰笺 | play-end 已有结局/看阶段续读后记
+~turn-view play-reader 无骰待处理时继续读
+
+@play tools 阅读以外能做什么
+>按使用位置列出可选工具。读旧文、筛选足迹或看地图都不会改变方知宥的位置。激活路线和回溯需要单独操作。
+play-desktop 桌面壳/书卷与戏台并排 | play-mobile 手机壳/展开长文或净屏
+play-reader 行记及游玩菜单/按当前进度查看
+play-status 近况与阅读设置/公开资料 | play-history 旧卷与回顾/查看历史路线 | play-map 王府地图/按本路线解锁
+stage-gallery:1 回顾已见画卷/按本局曝光记录 | play-footprints:2 从北京足迹找旧事/只筛选回顾列表 | save-switch:2 激活另一条路线/预览不会自动切换
+turn-view:3 读取目标路线/恢复它的时地和待办
+
+@play workbench 编剧检查与故障定位
+>编剧可另建测试局，也能查看宿主已有的追踪。诊断报告可单独导出，分享前先检查其中的玩家原文和剧透。
+overview-dev 选择核查方式/运行测试或查看已有记录
+play-writer 开启编剧模式/使用工作台 | entry-diagnose 从设置导出诊断/查看设备与线路信息
+play-sandbox:1 从检查点另开一局/不覆盖玩家进度 | play-trace:1 打开已有回合的追踪/以宿主实际提供为准
+host-parent:1 试写时读取轮前状态/只用本线已采纳历史 | host-trace:2 若有完整记录/核对消息、修复和用量
+turn-check:1 主持交回测试提案/仍须走正式复核
+
+@journey gate 永定门与进城
+>初十是否偷听只影响听到的闲话。快马在查验后才到，提前退队可能错过。首次睡实才接扬州梦，地点不限。
+gate 初十傍晚 · 队伍里/发热无疹
+eavesdrop 主动细听/首次代掷为示范 | retreat 受查前退队/城外休养，十二傍晚退烧
+city-entry 轮到知宥受查时/先答姓名与来处，见疹不得入城
+wine-rider 初十 · 快马到关/留置等站定，放行则同轮接 | lodging 进城后自选落脚处/无热无疹可正常放行
+temple:1 发热无疹送后殿/初十留观线
+first-meet 十一日走动、循声/可遇拾衣的翩翩 | transfer 十二晨检仍在且见疹/转送旧场院
+return-city:2 顾福提出捎他回城/十二下午仍在场院附近 | late-entry:2 继续留在城外/等退痘后再进城
+~gate city-entry 不偷听，继续排队
+~wine-rider lodging 初十获准进城
+~return-city lodging 答应后进城
+
+@journey visit 相遇、入府与约见
+>三列各举一种来路。留观者也能直接在后殿相遇，未获邀也能去看戏，入府还有其他办法。先看她当天在哪里，再兑现已说好的约。
+overview-openplot 找人，先看日期、行踪与体力/没做过梦也能照面
+shops 前殿礼拜或衣饰铺/各有照面时段 | gate-message 府门留回话处/春杏按址捎话 | father 府旁遇老林头/十一或十二白日
+first-meet:1 十一从前殿到后殿/听到响动再选是否去看 | theatre:2 十四鸣玉园/邀约赶得上且愿赴会 | ritual:3 问火德观的差事/十三或顺延十四
+fan:1 十二取扇能否再见/查扇子和晨检后去处 | farewell:2 散戏前后如何再约/回府后也可能另遣春杏 | palace:3 已入府再找翩翩/差事许可有范围
+appointment 若有邀约，核对原话、时地与答复/看舞、见面、联手、同行各记一件
+
+@journey plan 改意、合作与追逐
+>三列可以并行。劝停与商量联手都可早于十三日落。事后改意仍要承接已付出的代价。府内追逐只在实际事发时开始。
+overview-world 当时各人做了什么/分清意愿、执行与实际后果
+r3 她还要按原计划走吗/可继续、暂缓或停下 | alliance 当面谈宴酒与分工/谈崩可关闭本局 PE | palace 进府探访或另有行动/遇守卫先听玩家
+cost:1 十三日落核对代价/事前有效阻止则免 | wine:2 十三或十四夜/谈妥后再看各自行动 | chase:3 擅入、私会或行刺事发/两种追逐各有规则
+summons:1 十五夜还可改意/候召到做成逐步核实 | feast-change:2 舞毕回席后才可能生变/计划须实际奏效 | captured:3 被拿住仍能回应/按实据和权限处置
+d0:1 原行动生效后/实际起病才起算 | news:2 两王各自回府/死讯逐份确认 | missed:3 因扣问未能赴约/确知被捕才转营救
+~wine chase 暴露后还能逃时
+
+@banquet night 十五夜宴的两条后路
+>未受邀也可以隔湖看舞，没来就接知宥所在处。原线与席变在幕后也会推进，知宥只能用亲见或已传来的消息判断。
+feast 天亮到开席/清场、梳妆、候场各有机会
+feast-entry 知宥到哪里、做什么/街道与薄冰入场分别处理
+dance 能看见她登台/第一声笛响前停 | solo 入席后独自行动/对多铎动手只判一次 | appointment 在别处等候或赴约/照原话接续
+song-end:1 留看且无变故/曲终约先于回席 | r8:2 独自促成多铎身亡/按她所得消息回应 | death:2 失手且她能解围/先让玩家选走或留
+overview-cross:1 舞毕回席时核对宴酒结果/已改变的前提不重演
+summons 原线将散、空府与私召/仍能劝停或先走 | feast-change 两王发病，海成留客/取消送客、候召和私召
+sick:1 十六日起看身体和去向/报病另查十三日代价 | reunion:2 两人是否已在一处/未见按时地继续
+~appointment overview-cross 未在场也核对宴况
+
+@banquet ice 双人过湖与两份确讯
+>席变后，找人、离席和死讯分头推进。两人走正路、未赴宴或没碰上，同样可能收到两份确讯。冰面入场和单人撤离另判。
+feast-change 联手奏效，两王发病/当场只知急病
+reunion 席间能否会合/隔湖只见她张望 | news 两王当夜各自回府身亡/分别记消息何时传到
+next-day:1 未见先照原约/次日接人先查她还在否 | overview-cross:1 已会合，听玩家选择/也可留下说话 | r-pe:2 她收到后一份确讯/记当时 R2，重逢再同喜
+missed:1 到时未见再找人/确知被捕才营救 | street-exit:2 正路留客/获准或等尚书到场 | ice:2 选择从台后相扶过湖/前两险各留一轮
+ice-rescue:3 继续过湖才到第三险/救援必成，停在冰上相拥
+dice-ice 程序复核演出与加值合计/免掷，不改本事或命运骰
+
+@banquet illness 偏院与原线病案
+>三列分别看信物、迁院照护与病案。实际迁院才核对墙缝，实际起病才推 D＋日。两王同夜身亡则不走这条病案。
+sick 十六日起看她在哪里、是否生病/原线报病后、迁院前初诊
+sachet 十七日前后/已约同行无须再托 | annex 十八迁院/以实际交接为准 | d0 十八至廿五/原行动生效且多铎起病
+wall:2 墙缝、传话与探视/主府已见则留原处 | nursing:2 照护能否接续/请医和实际到场分开 | report:3 D＋1 发报，＋4 得报/军前遣使
+order:3 D＋7 接令，＋8 执行/春杏另受提讯
+inquiry D＋10 假供、问话与查墙/仅偏院有缝才可能封挡 | intervene 追查中可介入/呈证、引荐、协请、求见
+verdict D＋12 病亡，随后复核/受命人报事实，多尔衮裁决
+release 消解谋害之嫌/准否离府另议 | wait-end 待查或去向未定/继续给行动机会 | be 翩翩已死亡/有嫌疑本身不能定结局
+
+@people people 相认、心意与同行
+>这些编号对应她挂心的事，可以交织、跳过或改天再谈。她只听见名字时还没有当面相认。首梦恢复的是知宥自己的记忆。
+knowledge 她此刻亲历、听到或收到什么/先核对两个人各自的见闻
+r0 初闻名字或首次照面/当面才接相认 | carry-talk 已经见过/续上回的答复与牵挂
+r05 认出后可问为何来京/问过就沿用原答 | scope 这次究竟提了什么/只按对方所说判断
+r1:12 说起当年记忆/冷遇还没答才追问 | r2:12 说起如今的爱意/若她先问，缘由下回谈 | r3:2 谈原行动要不要继续/尚能改变才谈
+overview-author 按她听懂的内容接话/一件事说开不替其他事作决定
+r6 怎样看待自己/可能同时触动 | r4 若谈同行/先看有无旧约 | alliance 若提议联手/另听分工与答复
+
+@people reflect 同一句同行，处境不同
+>常规线先查旧约。讨论同行时，R4.1 须先谈明 R1、R2，病中原则相同。R4.2 至 R4.4 依她此刻所知择一，察觉受查后不退回。
+pianpian 翩翩眼下想怎样活/她已听到哪一层消息
+r8 知宥独自成事/分清死讯、谁做的、他是否平安 | r4 常规线谈同行/先接已有的答复 | r-pe 联手且她已得两份确讯/依当时 R2 决定是否先表白
+r41:2 R4.1 · 原行动尚可改变/已付代价也能收手 | overview-cross:2 原行动已经完成/她知道起病或察觉受查了吗
+r42:2 R4.2 · 仍在等/无可信病讯，未觉受查 | r43:2 R4.3 · 得到可信病讯/还没察觉受查 | r44:2 R4.4 · 已察觉受查/病讯先来后到都在这里
+scope 说定同行就沿用/再看扶助、路线、许可和执行
+appointment 有约按时地赴会/未听到未答应不算 | departure 已经动身/离府与实际离京分开
+~r41 scope 已答应同行
+
+@end leave 从离府到安顿
+>在城内落脚仍未离京。出城前的实际照料也算。若分头走，给玩家亲办或托人的机会，后续按实际会合与各自去向处理。
+release 正式呈请获准离府/看有权者交领 | escape 另谋出路脱离控制/核实落脚与帮手
+departure 各自真正出城或船已启行/约好分头出城的还要看会合结果
+pursuit 查访与追踪另接/有线索才续查 | care 初次安顿查病险和照护/托人须确已照料
+care-window:2 仍有风险且从未照护/先给玩家一回合
+fate 风险仍在且仍未照护/同局只判一次 | wait-end 这次实际照护已落实/生还后核对其他悬事
+be:1 1 至 10 · 病亡/按死亡收束 | check-end:12 病险已清或 11 至 20 生还/余事落定后分类
+~care wait-end 无风险或已化解
+
+@end endings 五种结局如何区分
+>按手册从上到下取首个成立的结果。尚可改变的事先还给玩家，事实已定但表中无对应项则按实情收住。
+check-end 知宥或翩翩已死亡吗/先查死亡，再查去向
+be 是 · BE/知宥死亡即止 | wait-end 否 · 事情是否都已落定/仍可介入就继续
+overview-intent:2 未定 · 回到玩家/等人、等讯、处理风险 | departure:2 已定 · 她逃出北京了吗/脱离王府控制且出城
+ne:2 否 · NE/她活着，终未逃离 | overview-cross:2 是 · 再核对联手与共同离京/两王是否因此同夜身亡
+pe:2 全部符合 · PE/联手致两王同夜亡，共同离京俱生还 | overview-close:2 未达 PE · 再看其余事实/多铎生死与两人去向
+he:2 多铎已死 · HE/两人活着逃出北京，分开也算 | unnamed:2 多铎还活 · 无名/她活着脱身且已无悬事 | consequence:2 表外情形/据实收住，不另造结局名
+
+@end after 结团不等于立即停笔
+>只报本局结果与缘由，代价依真实经历生成。已说开的事不重演。两人分道扬镳时，收在知宥最后所知，不安排强制重逢。
+check-end 事实齐备的当轮宣布结团/已演死亡结尾不再重复
+be BE · 死亡/他仍活着，闻讯可回应 | ne NE · 留下或分别/交代最后去向 | overview-close 脱身后的余话/看两人能否相见
+reconcile:3 能相聚且还有心事/安全独处，再等玩家答 | carry-talk:3 无须再谈和解/沿用已定的去向
+epilogue HE 或无名/从已定的生活继续 | pe-epilogue PE · 马车说扬州/两问各停一轮
+he:1 HE 后日谈结束/程序附二周目邀请 | unnamed:1 无名/依本局实情收住 | host-finale:2 两问已答才入桂林/按刊印情况核对定稿
+play-end 正文已结束/可读旧文或另开新局
+
+@stage stage 一段正文怎样带出演出
+>画面、配乐和排版可以并行。引擎只向当面且已辨身份的角色下发差分。客户端在当面模式缺图时可能沿用上一帧，身份未明时存在显示偏差。
+turn-view 已采纳的公开正文与场景/本轮实际所见所闻
+stage-visibility 能否看见人物/先看现场视角与身份 | stage-background 背景取自现场/按地点匹配资源 | stage-music 配乐看指令与正文/缺省按场景选择
+stage-face:1 有效表情可切换/隔墙不展示脸 | stage-scene:2 按时地表现晨昏风雪/换日或移步可转场 | stage-audio:3 分轨播放或静音/同曲避免重启
+play-reader 读已提交的文字/素材加载失败也可继续阅读
+stage-host 如有主持说明/只按口吻排版 | stage-anchor 如有获批画卷/另等正文锚点可见
+
+@stage art 从插图候选到记为已见
+>前三组是不同的候选机会。主持看日期、动作与视角，程序另查阶段、曝光和可见性。候选出现不代表玩家已经看过。
+stage-temple 庙中相望、礼拜/第 1 至 3 幅 | stage-mansion 乔装、理妆、去留/第 4 至 6 幅 | stage-afterword 共同离京后的生活/第 7 幅
+stage-cg 选出当前可用的画卷/不合条件就不下发
+turn-commit 随有效结果一同采纳/预览不会触发演出
+stage-queue 当前路线去重与预载/切线清空旧队列
+stage-anchor 前台读到末段锚点/回看旧文时等候
+stage-exposure 画面真正入屏/加载成功且可见 | stage-dismiss 提前合卷或加载失败/不产生曝光
+stage-receipt:1 送出回执/失败暂存，读档时补送
+save-cg 本局登记已见/重复回执不会多记
+stage-gallery 可从画廊回顾/同局回溯仍已见
+
+@turn turn 一条命令怎样落档
+>这里只展开入场与生成两类操作。判定确认、换线和改稿另看对应图。版本冲突时取新快照，同号异文拒绝。
+turn-in 命令格式与所属局/本次操作编号
+turn-id 已受理过/同文复用原回执 | turn-versions 新请求查双版本/当前路线和会话
+turn-allowed:2 检查回应点和待办/文字还需内容检查
+turn-intro 确认或跳过导语/本地写入城门开场 | turn-queue 行动、续写、场外或快进/排入任务
+turn-claim:2 认领本次执行资格/用父状态读采纳历史
+turn-check 主持返回，校验提案/写入前复核令牌
+dice-preview 仅判定预告/等确认 | turn-commit 首份结果获批/正文、事件、状态同写 | save-preview 已有稿的重写/只添候选
+turn-view 取当前公开快照/含可用命令和待办
+~turn-intro turn-view 直接提交
+
+@turn recover 停止、失败与重启
+>首稿未完成时可恢复原轮。已有采纳稿的重写被停止或失败时保留旧稿。重启只恢复仍在排队或失去执行者的任务，已停和已失败的轮次等玩家操作。
+play-waiting 正在等待主持/以本机提交状态为准
+turn-stop 玩家按停止/与正式提交竞速 | turn-fail 生成或提交失败/保存恢复信息 | turn-restart 重启或导入/检查当前路线的任务
+turn-view:1 提交先完成/保留正式结果 | turn-retry:12 已停或失败后重试/沿用输入和锁定结果 | turn-queue:3 未完任务可恢复/原先排队或无人执行
+turn-notify:1 若缺通知按游标补读/也可直接查快照 | turn-claim:23 重新核对版本并领令牌/旧令牌不能再写入
+host-parent:2 取轮前状态重新生成/仍用原判定
+turn-check 复核新提案/通过后才能写入
+
+@dice roll 普通判定与教学骰
+>没有悬念直接叙述。第一次真正判定才选本事。选本事前的“暂不尝试”在当前正式流程接不通，选定后可撤回行动并保留本事。
+dice-trigger 行动是否需要掷骰/主持先判可行性
+host-draft 不需要/直接写结果或说明 | dice-preview 需要/先停在判定之前
+dice-setup:2 尚未选本事/四年经历四选一 | dice-difficulty:2 已选本事/核对这一步的难度
+dice-choice 看清难度、加值和成败后果/落骰前还能撤回
+dice-cancel 收回打算/回到原回应点 | play-check 继续尝试/选择自报或代掷
+dice-self:2 自报原点/教学也按 1 至 20 实算 | dice-gm:2 普通代掷/本机取 1 至 20 | dice-teach:2 城门初次偷听教学代掷/明示预设 14 至 18
+dice-lock 保存原点、加值和成败/达到难度即成功
+dice-result 按锁定结果叙述并结清/出错仍保留骰值
+
+@dice fate 命运骰与免掷例外
+>这里只判翩翩会不会病死。实际照护能解除风险，单有打算还不够。冰窟救人另按双人过湖处理，演出中的加值不带入命运骰。
+dice-fate 离京后首次安顿/主持核对病情与既往照护
+care 无风险或已照护/按实情结清风险 | care-window 风险仍在且未照护/先给玩家一回合
+check-end:12 病死风险已解/核对其他结局条件 | dice-fate-choice:2 回应后仍须判定/主持请求，玩家选掷法
+dice-fate-lock:2 使用整局唯一的骰/已有结果直接沿用
+be 1 至 10/翩翩病亡 | wait-end 11 至 20/生还，未了之事继续
+~wait-end check-end 条件已齐再判
+
+@clock event 一件待办怎样跨场景
+>府门来信和散戏后再约分别追踪。换地点或跨日不替代明确结果。代收也需要后续有人把话带到。
+clock-gate 府门报名或留址/先查回话处 | clock-theatre 十四日散戏/回府后仍可能再想 | clock-appt 本人明确约定/原话或精确时辰
+clock-note 确有进展才写对应事项/同一件事沿用同名
+clock-revise 采纳后取最后更新/同一分支内
+clock-range 结合这次行动看检查范围/按实际时刻排序
+clock-relay 若为口信/核对代收、转告、扑空 | clock-guard 如将越约或跨过送信日/核对同名更新
+clock-apply 审批通过才落档/继续待办或明确结束
+play-answer 遇本人决定即停/送达不等于答应 | overview-intent 没有新问题/按当前许可继续
+~clock-apply clock-revise 仍有后续
+
+@clock calendar 日期与相对日
+>行动和快进按提案经过时间复查越约，单纯续写只查当前时刻。预看范围只用于提醒。病程只在相应路线成立时计算。
+clock-now 取本局当日与分钟/切后台不前进
+clock-range 普通行动/通常预看两小时 | clock-fast 授权快进/以允许的分钟为限 | turn-action 仅继续/核对当前一拍
+clock-list 核对窗口内可能发生的事/看本局前提是否仍成立
+clock-onset 病案有实际起病日吗/预选日期只作提醒 | clock-appt 有明确约定吗/模糊时间不造整点
+clock-offset:1 已起病才查相对日/0、1、4、7、8、10、12 | clock-guard:2 精确约定另查越时/改约按新时间算
+clock-apply 批准并采纳才改时钟/下轮按新状态重算
+~clock-list clock-apply 其他获准的时间变化
+
+@host host 正式主持与辅助
+>主模型负责故事与裁定。正式稿可请辅助补充建议或修整译词，早期格式缺裁定时才需要完整提取。辅助结果也要复核。
+host-parent 从命令与父状态开始/历史只读到轮前
+host-aside 公开场外资料/答复不推时 | ctx-mode 正戏、继续或等待/核对动态材料
+host-send 预算通过才调用/使用主模型配置
+host-draft 主持交回本轮草稿/解析正文与裁定
+turn-aside 场外答复/审批后保留原回应点 | host-primary 正文有裁定/先验完整提案 | host-legacy 只有正戏正文块/按旧格式提取
+turn-commit:1 问答记入历史/不改变世界状态 | host-extra:2 按需补建议或修整译词/可跳过，失败留原稿 | host-check:3 复核提取所得的裁定/仍按正式标准
+turn-check:23 按最终获批内容分流/检查后才能入库
+dice-preview 新提判定/等玩家确认 | overview-loop 已有结果/初稿采纳，重写只添候选
+
+@host repair 一次出稿可能发几个请求
+>主持最多三次出稿，含首次和局部地名修正。每份旧格式稿另有最多三次提取。网络退避、参数兼容和截断重发单算，追踪中的用量会合并。
+host-send 首次输出预算 8,192/截断可用 16,384 重发一次
+host-abort 无法恢复的错误/停止本次生成 | host-trace 获得完整回复/启用追踪时累计用量
+host-check:2 校验内容和提案/失败后区分能否纠正
+overview-loop 通过/转判定或结果 | host-repair 可以纠正/看原因和余下次数 | turn-fail 不可纠正或次数用完/任务仍有效才记失败
+ctx-retry:2 需要完整重写/重算本次消息空间 | host-legacy:2 只有旧格式提取出错/复用已写出的正文
+~ctx-retry host-send 重新出稿
+~host-legacy host-send 重试提取
+
+@context context 哪些材料进入这一轮
+>180,000 是主持 system 和 user 两条消息的合计字符预算。以下并列各项按需纳入，不要求本轮一定有插图、旧事或原作摘录。
+ctx-mode 正式行动、等待或继续/按需加入编剧补充
+ctx-baseline 全本对照与人物/01 全文含 Reflection | ctx-current 父状态和本次命令/待答、待办、既定骰
+ctx-verify:1 核验后按进度选段/无法核对就用全本 | mem-audience:2 原话召回先核听者/已有锁骰则跳过 | ctx-lore:2 另查世界书或原作/如命中则去重摘录
+ctx-fit 按实际空间装最近整轮/目标保住四轮和对照可留轮数
+ctx-evidence 有余量再装旧事/整组取舍、去重 | ctx-tight 保护目标放不下/缩减可选项，留完整后缀
+ctx-cap 计入转义、字段与本轮纠错/合计不超过 180,000
+host-send 能容纳/发出主持请求 | host-abort 必载仍超限/保留输入，不发请求
+
+@context manual 哪段手册能暂退
+>00 的 21 个候选段共 29,269 字符。导语单独判断，其他段须有可靠的进度依据。退出的段落只从本次请求中省去，原稿仍在。
+ctx-verify 核对 v26.5、字节与指纹/00 手册及 01 人物
+ctx-baseline 无法核实/保留全本 | ctx-hold 可按段检查/先看待答、待办与当下场景
+ctx-back:2 有相关追问/保留或调回原文 | ctx-early:2 早期十段/查首睡、离场等进度 | ctx-late:2 后续十一段/查散场、舞毕等进度
+ctx-fit 只省去满足条件的段落/缺证据或仍在进行就保留
+ctx-cap 连同状态和历史复核总长/不得截断必载内容
+~ctx-baseline ctx-fit 按全本计入
+
+@memory memory 一句旧话如何被找回
+>只有当前听者与当时见闻都能对上才召回原话。先查原句与关键词，未命中再看能否用语义检索。共同旧事摘记另行筛选，不能补写原话。
+mem-chain 本分支已采纳前缀/去掉预览、未来和场外
+mem-record 分开各人所知与共同见闻/只认有记录的来源
+mem-audience 原话查找/当前在问谁 | mem-progress 共同旧事摘记/单独按线索筛选
+mem-span:1 有可信听者与原句/只取相关文字
+mem-match 原句或关键词直接命中/约定还要查最新修订 | mem-bge 未命中且允许语义检索/本地排序，歧义就放弃
+mem-expand 有可信命中才扩展/按原话、关联对话或修订分组
+mem-pack 整组计入实际空间/最多三组，初筛五千字符
+mem-guard 再查新对白与共享记录/越界则退回
+
+@memory audience 为什么玩家看过，角色却不知道
+>读者看见、当事人目睹、听到转述、共同见闻各有证据。可见范围只到当时确实接触的部分，不能从一个物件倒推出里面的字。
+mem-dance 献舞里的往事/玩家看到 | mem-work 折好未展开的字/纸张在场 | clock-relay 掌柜帮忙收信/中间人听见
+knowledge 谁亲历、谁转述/先问消息实际到过谁
+mem-record 确有见闻/只记本人已知的部分 | stage-visibility 仅闻声或未辨身份/不可补入看不见的表情 | mem-audience 听者不明/不据此召回原话
+mem-guard 审查新对白、事实和共享记录/来源错误就纠正
+turn-commit 采纳后才进入新的历史/私记继续隔离
+
+@save branch 从哪一刻分出新路线
+>原分支的后续继续保留。重写只产候选，采纳才改变当前历史。修文和改行动是引擎命令，当前普通阅读页没有直接按钮。
+save-history 选中已采纳的回合/查看候选与正文
+play-rewrite 获准重写最新轮/也可比较现有稿件 | play-backtrack 确认回溯/保留所选轮 | play-edit-limit 直接编辑/仅说明引擎能力
+save-preview:1 比较本线末轮候选/新稿暂存，原稿仍生效 | save-fork:12 回溯或改采旧轮、继承轮/以选定轮为新线末尾 | save-edit:3 改行动从轮前另开/按新输入排队
+save-adopt:1 换稿时才重算/可在本线末轮替换 | turn-view:2 读取新路线快照/核对正文与待办 | save-replay:3 若再次要求判定/核对是否同一骰
+dice-result:3 原判定匹配且已锁/沿用旧骰续写 | dice-preview:3 判定改变或尚未锁骰/重新确认后才掷
+
+@save archive 备份、恢复与小说
+>完整存档包含内部进度，要妥善保管。小说导出只含公开叙事。地图跟路线，已见画卷和命运骰跟整局。
+save-migrate 打开本机 SQLite/迁移兼容旧档
+entry-resume 读取本机进度/可另选存档 | entry-archive 选择已有备份/设置中导入
+save-novel:1 导出当前线小说/只用于阅读 | save-export:1 备份整局/跨设备使用口令 | save-check:2 校验包和历史/核对版本与口令
+save-pack:2 大存档按需压缩/超限时保留本机进度 | save-import:3 校验通过另建一局/重映射并写入
+turn-restart:2 导入完成再检查未结任务/原局不会被覆盖
+turn-view 读取新局公开状态/包含当前待办

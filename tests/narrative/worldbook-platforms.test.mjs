@@ -4,16 +4,18 @@ import { tmpdir } from "node:os";
 import { Readable } from "node:stream";
 import { join, matchesGlob, resolve } from "node:path";
 import { expect, it } from "vitest";
-import { STORY_VERSION } from "@xueluo/contracts";
+import { STORY_VERSION as ENGINE_VERSION } from "@xueluo/contracts";
 import { createStoryIndex, gateOpening } from "../../packages/engine/src/retrieval/index.js";
 import { FIXED_INTRO_TITLE, FIXED_INTRO_PARAGRAPHS, S01_OPENING_PARAGRAPHS } from "../../frontend/src/api/mockFixtures.js";
 import { createLocalEngineRequestHandler } from "../../frontend/server/localEngineHostCore.mjs";
 import { validateWorldbook } from "../../scripts/validate-worldbook.mjs";
 import {
-  createOverlayStoryLoader, exportEditableStoryCopy, readWorldbook, WORLDBOOK_FILE,
+  OFFICIAL_STORY_VERSION as STORY_VERSION, createOverlayStoryLoader, exportEditableStoryCopy, readWorldbook, WORLDBOOK_FILE,
   resolveOfficialStoryRoot, MANUAL_FILE, CHARACTERS_FILE, SUPPLEMENT_FILE,
 } from "../../frontend/server/storyOverrideLoader.mjs";
 
+// The client and engine must ship the same official release.
+const engineRoot = resolve("哀鸿·雪落无声_" + ENGINE_VERSION);
 const root = resolve("哀鸿·雪落无声_" + STORY_VERSION);
 const filename = WORLDBOOK_FILE;
 const official = await readFile(join(root, filename), "utf8");
@@ -23,16 +25,36 @@ const draft = { version: 1, entries: [
 
 const books = [MANUAL_FILE, CHARACTERS_FILE, "02_原作文本.md", SUPPLEMENT_FILE, WORLDBOOK_FILE];
 
+it("loads the current modular release through the desktop loader", async () => {
+  expect(STORY_VERSION).toBe(ENGINE_VERSION);
+  expect(validateWorldbook(await readFile(join(engineRoot, filename), "utf8")).errors).toEqual([]);
+  const index = createStoryIndex(createOverlayStoryLoader(engineRoot, () => ({ enabled: false })));
+  const manifest = await index.loadManifest();
+  expect("v" + manifest.version).toBe(ENGINE_VERSION);
+  expect((await index.opening()).narration).toBe(gateOpening);
+  expect(await index.worldbook()).toEqual(JSON.parse(await readFile(join(engineRoot, filename), "utf8")).entries);
+  for (const name of new Set([...manifest.resident, ...Object.values(manifest.stages).flat(),
+    ...Object.values(manifest.endings).flat()])) {
+    expect((await index.fullBook(name)) === await readFile(join(engineRoot, name), "utf8")).toBe(true);
+  }
+});
+
 it("uses the same baseline in preview, packaged Electron, media and the public demo opening", async () => {
   const spec = JSON.parse(await readFile("frontend/electron-builder.json", "utf8"));
   const manifest = JSON.parse(await readFile("frontend/public/media/v0.1/manifest.demo.json", "utf8"));
   expect(manifest.story_version).toBe(STORY_VERSION);
+  expect(spec.files).toContain("shared/storyBooks.mjs");
   expect(resolveOfficialStoryRoot(resolve("."))).toBe(root);
   const story = spec.extraResources.find(resource => resolve("frontend", resource.from) === root);
   expect(story.to).toBe("story-" + STORY_VERSION.replace(".", "-"));
   const filter = name => story.filter.some(pattern => !pattern.startsWith("!") && matchesGlob(name, pattern)) &&
     !story.filter.some(pattern => pattern.startsWith("!") && matchesGlob(name, pattern.slice(1)));
   expect(books.filter(filter)).toEqual(books);
+  if (STORY_VERSION === ENGINE_VERSION) {
+    const nested = ["详本/15.md", "简本/15.md", "常驻/7_存档与插图.md", "后日谈/PE.md", "索引/装载.json"];
+    expect(nested.filter(filter)).toEqual(nested);
+    expect(filter("索引/装载.py")).toBe(false);
+  }
   expect(["CG/01.png", "王府图/主持用/地图.html", "王府图/主持用/全图.png"].filter(filter)).toEqual([]);
   const source = createStoryIndex(createOverlayStoryLoader(root, () => ({ enabled: false })));
   expect([FIXED_INTRO_TITLE, ...FIXED_INTRO_PARAGRAPHS].join("\n\n")).toBe(await source.fixedIntro());
@@ -128,13 +150,25 @@ it.each([
     expect(await readFile(join(output, filename), "utf8")).toBe(official);
     // A second staging pass uses the whole official set, including 02, and removes stale assets.
     for (const name of books) await copyFile(join(root, name), join(manuscript, name));
+    // Exercise the actual recursive copier with same-name v27 files under
+    // its currently configured input root, without changing the client.
+    const nested = ["详本/15.md", "简本/15.md", "常驻/7_存档与插图.md", "后日谈/PE.md", "索引/装载.json", "索引/装载.py"];
+    for (const name of nested) {
+      await mkdir(join(manuscript, name.split("/")[0]), { recursive: true });
+      await copyFile(join(engineRoot, name), join(manuscript, name));
+    }
     for (const name of ["CG", "王府图"]) {
       await mkdir(join(manuscript, name));
       await writeFile(join(manuscript, name, "private.md"), "not part of the public story");
     }
     await writeFile(join(output, "stale.md"), "old");
     execFileSync(process.execPath, [join(frontend, "scripts", script)], { cwd: frontend });
-    expect((await readdir(output)).sort()).toEqual([...books].sort());
+    const staged = nested.filter(name => !name.endsWith(".py"));
+    const dirs = [...new Set(staged.map(name => name.split("/")[0]))];
+    expect((await readdir(output)).sort()).toEqual([...books, ...dirs].sort());
+    for (const dir of dirs) expect(await readdir(join(output, dir))).toEqual(staged.filter(name =>
+      name.startsWith(dir + "/")).map(name => name.split("/")[1]));
+    for (const name of staged) expect((await readFile(join(output, name))).equals(await readFile(join(engineRoot, name)))).toBe(true);
     for (const name of books) expect((await readFile(join(output, name))).equals(await readFile(join(root, name)))).toBe(true);
   } finally {
     await rm(sandbox, { recursive: true, force: true });

@@ -2,6 +2,8 @@ import { readFile } from "node:fs/promises";
 import { describe, expect, it } from "vitest";
 import { createGameRuntime } from "@xueluo/engine";
 import { LEGACY_STORY_VERSIONS, STORY_VERSION, SaveArchiveBundleSchema } from "@xueluo/contracts";
+import type { StoryContext } from "@xueluo/contracts/internal";
+import { internalFixtures } from "../../packages/contracts/src/fixtures/internal.js";
 import { migration001 } from "../../packages/engine/migrations/001-story-storage.js";
 import { migration002 } from "../../packages/engine/migrations/002-content-release.js";
 import { migration003 } from "../../packages/engine/migrations/003-campaign-activity.js";
@@ -15,26 +17,29 @@ import { migration009 } from "../../packages/engine/migrations/009-story-v23-4.j
 import { migration010 } from "../../packages/engine/migrations/010-story-v24-1.js";
 import { migration011 } from "../../packages/engine/migrations/011-story-v24-5.js";
 import { migration012 } from "../../packages/engine/migrations/012-story-v25-1.js";
+import { migration013 } from "../../packages/engine/migrations/013-story-v26-5.js";
 import { createStoryIndex, isGateOpening } from "../../packages/engine/src/retrieval/index.js";
 import { legacyStoryReleases, manualPath } from "../../packages/engine/src/retrieval/manifest.js";
 import { SqliteRepository, type ArchiveData } from "../../packages/engine/src/storage/index.js";
 import { calendarFor, compareStoryMoments, describeStoryMoment, storyMoment } from "../../packages/engine/src/domain/calendar.js";
+import { endingFor } from "../../packages/engine/src/domain/ending.js";
 import { openingState } from "../../packages/engine/src/domain/reducer.js";
+import { closedDayFor, storyStageFor } from "../../packages/engine/src/domain/story-stage.js";
 import { loadBranch, loadCampaign } from "../../packages/engine/src/runtime/projection.js";
 import { sha256 } from "../../packages/engine/src/runtime/save-archive.js";
 import { createFixtureRuntime } from "../../packages/engine/src/runtime/testing.js";
 import { commitDirect } from "../../packages/engine/src/runtime/transitions.js";
-import { command, memorySecrets, offlineHttp, storySource } from "../support/game.js";
+import { command, memorySecrets, offlineHttp, storySource, submit, waitTurn } from "../support/game.js";
 import { createSqliteSandbox } from "../support/sqlite-sandbox.js";
 
 const encoder = new TextEncoder();
 type LegacyVersion = typeof LEGACY_STORY_VERSIONS[number];
-const lastLegacyMigration = { "v19.0": 4, "v20.0": 5, "v22.0": 6, "v22.8": 7, "v23.3": 8, "v23.4": 9, "v24.1": 10, "v24.5": 11, "v25.1": 12 } as const;
+const lastLegacyMigration = { "v19.0": 4, "v20.0": 5, "v22.0": 6, "v22.8": 7, "v23.3": 8, "v23.4": 9, "v24.1": 10, "v24.5": 11, "v25.1": 12, "v26.5": 13 } as const;
 
 async function installLegacySchema(db: SqliteTx, version: LegacyVersion) {
   await db.exec("CREATE TABLE xl_migrations (version INTEGER PRIMARY KEY)");
-  const migrations = [migration001, [migration002], migration003, migration004, migration005, migration006, migration007, migration008, migration009, migration010, migration011, migration012];
-  const releases = new Map<number, LegacyVersion>([[2, "v19.0"], [5, "v20.0"], [6, "v22.0"], [7, "v22.8"], [8, "v23.3"], [9, "v23.4"], [10, "v24.1"], [11, "v24.5"], [12, "v25.1"]]);
+  const migrations = [migration001, [migration002], migration003, migration004, migration005, migration006, migration007, migration008, migration009, migration010, migration011, migration012, migration013];
+  const releases = new Map<number, LegacyVersion>([[2, "v19.0"], [5, "v20.0"], [6, "v22.0"], [7, "v22.8"], [8, "v23.3"], [9, "v23.4"], [10, "v24.1"], [11, "v24.5"], [12, "v25.1"], [13, "v26.5"]]);
   for (const [index, statements] of migrations.slice(0, lastLegacyMigration[version]).entries()) {
     const number = index + 1;
     for (const sql of statements) await db.exec(sql);
@@ -122,7 +127,7 @@ describe(`legacy SQLite and encrypted archive upgrades to ${STORY_VERSION}`, () 
         [created.campaign_id, "cg_01", "legacy_cue_1"],
       );
       const snapshotExport = await new SqliteRepository(setupDriver).exportData(created.campaign_id);
-      expect(snapshotExport.content_hash).toBe("4814e97b7f68132ab29ff1e2a59da1a34855185bc6291295062d0019aa12297d");
+      expect(snapshotExport.content_hash).toBe("1961a3372acfb3cfdca05ae6d62e7ff60276c86208f2ef3a526771be547ea731");
       await setupDriver.close();
 
       const legacy = asLegacyArchive(snapshotExport, version);
@@ -179,7 +184,11 @@ describe(`legacy SQLite and encrypted archive upgrades to ${STORY_VERSION}`, () 
         ]);
         expect(await upgradedRepo.exportData(created.campaign_id)).toEqual(snapshotExport);
         expect(await upgradedDriver.query("PRAGMA foreign_key_check")).toEqual([]);
-        expect(await upgradedDriver.query("SELECT MAX(version) AS version FROM xl_migrations")).toEqual([{ version: 13 }]);
+        expect(await upgradedDriver.query("SELECT MAX(version) AS version FROM xl_migrations")).toEqual([{ version: 14 }]);
+        expect(await upgradedDriver.query("SELECT json_extract(payload,'$.result.snapshot.story_version') AS version FROM xl_operations WHERE id=?",
+          [skipCmd.operation_id])).toEqual([{ version: STORY_VERSION }]);
+        await expect(upgradedDriver.run("UPDATE xl_campaigns SET payload=json_set(payload,'$.story_version',?) WHERE id=?",
+          [version, created.campaign_id])).rejects.toThrow(/CHECK constraint failed/u);
         const [fk] = await upgradedDriver.query<{ foreign_keys: number }>("PRAGMA foreign_keys");
         expect(fk?.foreign_keys).toBe(1);
 
@@ -257,6 +266,8 @@ describe(`legacy SQLite and encrypted archive upgrades to ${STORY_VERSION}`, () 
         expect(importedState.story_version).toBe(STORY_VERSION);
         expect(importedState.title).toBe("旧档导入测试");
         expect(importedState.intro_pending).toBe(false);
+        expect(await driver.query("PRAGMA foreign_key_check")).toEqual([]);
+        expect((await runtime.exportSaveArchive(report.campaign_id, { passphrase })).story_version).toBe(STORY_VERSION);
         const replayed = await runtime.submitCommand(report.campaign_id, { ...skipCmd, campaign_id: report.campaign_id });
         expect(replayed).toMatchObject({ ok: true, snapshot: { campaign_id: report.campaign_id, story_version: STORY_VERSION } });
       }
@@ -268,6 +279,75 @@ describe(`legacy SQLite and encrypted archive upgrades to ${STORY_VERSION}`, () 
       const rejected = await runtime.importSaveArchive(forgedLegacyBundle, { passphrase });
       expect(rejected).toMatchObject({ ok: false, error: { code: "INVALID_ARCHIVE" } });
       expect(await runtime.listCampaigns()).toHaveLength(2);
+    } finally {
+      await sandbox.dispose();
+    }
+  });
+
+  it("resumes the v26.5 reconciliation outside Beijing after encrypted import and restart without assuming sleep", async () => {
+    const sandbox = await createSqliteSandbox();
+    try {
+      const sqlite = sandbox.open();
+      const ports = { http: offlineHttp, secrets: memorySecrets(), storySource };
+      const seed = internalFixtures.S02.initial_state;
+      const place = "永定门外的茶棚";
+      const question = "往后，你也愿意同我在这里住下来么？";
+      const privateNote = "两人已出京，在茶棚谈及往后的日子。";
+      const firstAction = "我把那封旧信摊在桌上，听她说。";
+      const game = await createFixtureRuntime({ ...ports, sqlite, narrator: {
+        async propose() {
+          return {
+            blocks: [{ kind: "dialogue", speaker: "pianpian", text: question }], events: [], sources: [],
+            ruling: { notes: [privateNote] }, response_point: { type: "npc_question_pending", question },
+          };
+        },
+      } }, {
+        ...seed, location: "outside_beijing", scene: { ...seed.scene, location_label: place }, cg06_doorway: false,
+        ending: { ...endingFor(seed), health: "risk_resolved", left_estate: true, departed_via: "gate", together: true,
+          safe_reunion: true, duoduo: "illness", duoduo_news_known: true, outcome: "HE",
+          phase: "reconciliation", reconciliation: "in_progress" },
+      });
+      const created = await game.createCampaign({});
+      const before = await submit(game, created, { command_type: "player_action", payload: { text: firstAction } });
+      expect(await waitTurn(game, created.campaign_id, before.turn_id!, t => ["committed", "failed"].includes(t.phase)))
+        .toMatchObject({ phase: "committed", error: null });
+      const raw = asLegacyArchive(await new SqliteRepository(sqlite).exportData(created.campaign_id), "v26.5");
+      expect(JSON.stringify(raw)).not.toContain('"closed_day"');
+      const passphrase = "legacy-reconciliation-test";
+      const imported = await game.importSaveArchive(await sealLegacyArchive(raw, passphrase, "v26.5"), { passphrase });
+      if (!imported.ok) throw new Error(imported.error.code);
+      await sqlite.close();
+
+      const reopened = sandbox.open();
+      const contexts: StoryContext[] = [];
+      const resumed = await createFixtureRuntime({ ...ports, sqlite: reopened, narrator: {
+        async propose(context) {
+          contexts.push(context);
+          return {
+            blocks: [{ kind: "dialogue", speaker: "pianpian", text: "那明早，咱们一道去理屋后的柴。" }],
+            events: [], sources: [], ruling: { ending: { phase: "afterword" } }, response_point: { type: "continue_allowed" },
+          };
+        },
+      } }, openingState());
+      const pending = await resumed.getPlayerState(imported.campaign_id);
+      expect(pending).toMatchObject({
+        story_version: STORY_VERSION, scene_meta: { location_label: place }, ending: { outcome: "HE", phase: "reconciliation" },
+        response_point: { type: "npc_question_pending", question },
+      });
+      const reply = await submit(resumed, pending, { command_type: "player_action", payload: { text: "我也想留下来。" } });
+      expect(await waitTurn(resumed, imported.campaign_id, reply.turn_id!, t => ["committed", "failed"].includes(t.phase)))
+        .toMatchObject({ phase: "committed", error: null });
+      expect(contexts).toHaveLength(1);
+      const { state, history } = contexts[0]!;
+      expect(state.location).toBe("outside_beijing");
+      expect(state.host?.notes).toContain(privateNote);
+      expect(state.host?.closed_day).toBeUndefined();
+      expect([storyStageFor(state), closedDayFor(state)]).toEqual([16, 9]);
+      expect(history.map(block => block.text)).toEqual([firstAction, question]);
+      const after = await resumed.getPlayerState(imported.campaign_id);
+      expect(after).toMatchObject({ scene_meta: { location_label: place }, ending: { outcome: "HE", phase: "afterword" } });
+      expect(JSON.stringify([pending, after])).not.toContain(privateNote);
+      expect(await reopened.query("PRAGMA foreign_key_check")).toEqual([]);
     } finally {
       await sandbox.dispose();
     }

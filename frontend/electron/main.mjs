@@ -33,7 +33,10 @@ import {
 } from '../server/diagnosticsCollector.mjs';
 import { fetchAvailableModels } from '../server/modelListFetcher.mjs';
 import {
-  ALLOWED_OVERRIDE_FILES,
+  importedStoryConfig,
+  folderStoryConfig,
+  validateStoryOverride,
+  watchStoryFolder,
   createOverlayStoryLoader,
   exportEditableStoryCopy,
   inspectStoryOverrideStatus,
@@ -535,13 +538,14 @@ function syncStoryFolderWatcher() {
     return;
   }
   try {
-    storyFolderWatcher = fs.watch(cfg.folderPath, (_eventType, filename) => {
-      if (filename && !/\.md$/i.test(String(filename))) return;
+    storyFolderWatcher = watchStoryFolder(cfg.folderPath, filename => {
       if (storyWatchDebounce) clearTimeout(storyWatchDebounce);
       storyWatchDebounce = setTimeout(async () => {
         try {
-          await ensureRuntime(true);
-          const status = await inspectStoryOverrideStatus(storyRoot, getStoryOverrideConfig());
+          const status = await inspectStoryOverrideStatus(storyRoot, cfg);
+          if (cfg !== getStoryOverrideConfig()) return;
+          if (status.health.ok) await ensureRuntime(true);
+          if (cfg !== getStoryOverrideConfig()) return;
           if (mainWindow && !mainWindow.isDestroyed()) {
             mainWindow.webContents.send('xueluo:story-override:changed', {
               reason: 'file_saved',
@@ -553,6 +557,9 @@ function syncStoryFolderWatcher() {
           console.warn('[xueluo-desktop] auto hot-reload failed:', err?.message || err);
         }
       }, 350);
+    });
+    storyFolderWatcher.on('error', err => {
+      console.warn('[xueluo-desktop] folder watch interrupted:', err.message);
     });
   } catch (err) {
     console.warn('[xueluo-desktop] folder watch unavailable:', err?.message || err);
@@ -1091,6 +1098,17 @@ ipcMain.handle('xueluo:fs:open-data-folder', async () => {
 });
 
 // Writer Workbench: non-destructive story override & hot-reload IPC handlers
+async function activateStoryOverride(next, persist = true) {
+  const status = await validateStoryOverride(storyRoot, next);
+  // The runtime reads getStoryOverrideConfig lazily. An interrupted rebuild
+  // or save must leave the current draft and its folder watch intact.
+  await ensureRuntime(true);
+  if (persist) await saveStoryOverrideConfig(storyOverridePath, next);
+  storyOverrideConfig = next;
+  syncStoryFolderWatcher();
+  return status;
+}
+
 ipcMain.handle('xueluo:story-override:status', async () => {
   return inspectStoryOverrideStatus(storyRoot, getStoryOverrideConfig());
 });
@@ -1105,24 +1123,14 @@ ipcMain.handle('xueluo:story-override:pick-folder', async () => {
     return { canceled: true };
   }
   const folderPath = result.filePaths[0];
-  storyOverrideConfig = {
-    enabled: true,
-    mode: 'folder',
-    folderPath,
-    files: {},
-    updatedAt: new Date().toISOString()
-  };
-  await saveStoryOverrideConfig(storyOverridePath, storyOverrideConfig);
-  await ensureRuntime(true);
-  syncStoryFolderWatcher();
-  const status = await inspectStoryOverrideStatus(storyRoot, storyOverrideConfig);
+  const status = await activateStoryOverride(folderStoryConfig(folderPath));
   return { canceled: false, status };
 });
 
 ipcMain.handle('xueluo:story-override:export-starter', async () => {
   if (!mainWindow) return { canceled: true };
   const result = await dialog.showOpenDialog(mainWindow, {
-    title: '选择一个空文件夹，自动导出可编辑的官方文稿副本并挂载',
+    title: '选择一个空文件夹，导出当前整套可编辑文稿并挂载',
     properties: ['openDirectory', 'createDirectory']
   });
   if (result.canceled || !result.filePaths?.[0]) {
@@ -1130,18 +1138,8 @@ ipcMain.handle('xueluo:story-override:export-starter', async () => {
   }
   const folderPath = result.filePaths[0];
   const exported = await exportEditableStoryCopy(storyRoot, folderPath, getStoryOverrideConfig());
-  storyOverrideConfig = {
-    enabled: true,
-    mode: 'folder',
-    folderPath,
-    files: {},
-    updatedAt: new Date().toISOString()
-  };
-  await saveStoryOverrideConfig(storyOverridePath, storyOverrideConfig);
-  await ensureRuntime(true);
-  syncStoryFolderWatcher();
+  const status = await activateStoryOverride(folderStoryConfig(folderPath));
   await shell.openPath(folderPath);
-  const status = await inspectStoryOverrideStatus(storyRoot, storyOverrideConfig);
   return { canceled: false, exported, status };
 });
 
@@ -1226,60 +1224,21 @@ ipcMain.handle('xueluo:story-override:set-folder', async (_event, folderPath) =>
   if (typeof folderPath !== 'string' || !folderPath.trim() || !fs.existsSync(folderPath.trim())) {
     throw new Error('所选目录不存在或无法访问');
   }
-  storyOverrideConfig = {
-    enabled: true,
-    mode: 'folder',
-    folderPath: folderPath.trim(),
-    files: {},
-    updatedAt: new Date().toISOString()
-  };
-  await saveStoryOverrideConfig(storyOverridePath, storyOverrideConfig);
-  await ensureRuntime(true);
-  syncStoryFolderWatcher();
-  return inspectStoryOverrideStatus(storyRoot, storyOverrideConfig);
+  return activateStoryOverride(folderStoryConfig(folderPath.trim()));
 });
 
 ipcMain.handle('xueluo:story-override:set-files', async (_event, filesMap) => {
-  const cur = getStoryOverrideConfig();
-  const nextFiles = cur.mode === 'files' && cur.files ? { ...cur.files } : {};
-  if (filesMap && typeof filesMap === 'object') {
-    for (const [name, content] of Object.entries(filesMap)) {
-      if (ALLOWED_OVERRIDE_FILES.has(name) && typeof content === 'string') {
-        nextFiles[name] = content;
-      }
-    }
-  }
-  storyOverrideConfig = {
-    enabled: Object.keys(nextFiles).length > 0,
-    mode: Object.keys(nextFiles).length > 0 ? 'files' : 'builtin',
-    folderPath: null,
-    files: nextFiles,
-    updatedAt: new Date().toISOString()
-  };
-  await saveStoryOverrideConfig(storyOverridePath, storyOverrideConfig);
-  await ensureRuntime(true);
-  return inspectStoryOverrideStatus(storyRoot, storyOverrideConfig);
+  return activateStoryOverride(importedStoryConfig(getStoryOverrideConfig(), filesMap));
 });
 
 ipcMain.handle('xueluo:story-override:reload', async () => {
-  storyOverrideConfig = loadStoryOverrideConfig(storyOverridePath);
-  await ensureRuntime(true);
-  syncStoryFolderWatcher();
-  return inspectStoryOverrideStatus(storyRoot, storyOverrideConfig);
+  return activateStoryOverride(loadStoryOverrideConfig(storyOverridePath, { strict: true }), false);
 });
 
 ipcMain.handle('xueluo:story-override:clear', async () => {
-  storyOverrideConfig = {
-    enabled: false,
-    mode: 'builtin',
-    folderPath: null,
-    files: {},
-    updatedAt: new Date().toISOString()
-  };
-  await saveStoryOverrideConfig(storyOverridePath, storyOverrideConfig);
-  await ensureRuntime(true);
-  syncStoryFolderWatcher();
-  return inspectStoryOverrideStatus(storyRoot, storyOverrideConfig);
+  return activateStoryOverride({
+    enabled: false, mode: 'builtin', folderPath: null, files: {}, updatedAt: new Date().toISOString()
+  });
 });
 
 const singleLock = app.requestSingleInstanceLock();

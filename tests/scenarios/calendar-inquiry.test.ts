@@ -1,8 +1,10 @@
 import { describe, expect, it } from "vitest";
 
 import type { CalendarMilestone, NarrativeProposal, StoryMoment, WorldEvent, WorldState } from "@xueluo/contracts/internal";
+import { STORY_VERSION } from "@xueluo/contracts";
 import { createGameRuntime } from "@xueluo/engine";
 import { advanceStoryClock, calendarFor, calendarHas, compareStoryMoments, getStoryMoment, storyMoment } from "../../packages/engine/src/domain/calendar.js";
+import { approveNarrative } from "../../packages/engine/src/domain/narrative.js";
 import { openingState, reduceEvent, reduceEvents } from "../../packages/engine/src/domain/reducer.js";
 import { createFixtureRuntime } from "../../packages/engine/src/runtime/testing.js";
 import { memorySecrets, offlineHttp, storySource, submit, waitTurn } from "../support/game.js";
@@ -171,6 +173,7 @@ describe("R25 legacy investigation records and new host rulings", () => {
     { line: "墙重新修过。她将香囊隔着新开的窗递给你。", holder: "pianpian", visible: false, delivered: true },
     { line: "她在门边当面把香囊交到你手里。", holder: "pianpian", visible: true, delivered: true },
     { line: "老林头来到墙外，把香囊交到你手里。", holder: "laolintou", visible: false, delivered: true },
+    { line: "春杏没有找到你，香囊暂存老林头处。", holder: "laolintou", visible: false, delivered: false },
     { line: "老林头说改日再把香囊交给你。", holder: "laolintou", visible: false, delivered: false },
     { line: "墙那边轻声说，她把香囊交到你手里的梦又做了一遍。", holder: "pianpian", visible: false, delivered: false },
   ] as const)("takes the latest host inventory ruling over the old courtyard layout ($line)", async ({ line, holder, visible, delivered }) => {
@@ -205,9 +208,13 @@ describe("R25 legacy investigation records and new host rulings", () => {
       expect(saved.host?.notes).toEqual([note]);
       expect(saved.inventory).toEqual(delivered ? ["香囊"] : []);
       expect(saved.visibility).toBe(visible ? "face_to_face" : "behind_wall");
-      // Pre-upgrade records describe the past, not a second live authority.
+      // Legacy wall conditions do not override a new handoff.
       expect(calendarFor(saved).wall.site).toBe("blocked_courtyard");
-      expect(calendarFor(saved).sachet.held_by).toBe(holder);
+      expect(calendarFor(saved).sachet).toEqual(delivered
+        ? { held_by: "player", intent: "deliver_to_player", last_handoff: getStoryMoment(saved) }
+        : calendarFor(seed).sachet);
+      const restored = await runtime.importSaveArchive(await runtime.exportSaveArchive(initial.campaign_id));
+      expect(restored.ok).toBe(true);
       const seen = await runtime.getPlayerState(initial.campaign_id);
       expect(JSON.stringify(seen)).not.toContain(note);
       expect(seen.latest_blocks.at(-1)?.text).toBe(line);
@@ -261,4 +268,28 @@ describe("R25 legacy investigation records and new host rulings", () => {
     expect(calendarHas(pastOriginalDeath, "doduo_illness_death")).toBe(false);
     expect(() => reduceEvent(pastOriginalDeath, event("doduo_illness_death"))).toThrow();
   });
+});
+
+it("commits only one keepsake and preserves the first handoff time and historical replay", () => {
+  const base = { ...at(openingState(), 2, 18, 9), intro_pending: false, gate_queue: false };
+  const receive = (state: WorldState, items_received: string[]) => {
+    const { events } = approveNarrative({
+      story_version: STORY_VERSION, state, campaign_id: "sachet", branch_id: "main", turn_id: "t", history: [],
+      generation_attempt_id: "a", state_version: 0, session_revision: 0,
+      command: { command_type: "player_action", payload: { text: "我接过香囊。" }, operation_id: "p",
+        campaign_id: "sachet", branch_id: "main", expected_state_version: 0, expected_session_revision: 0 },
+    }, { blocks: [{ kind: "narration", text: "你收好旧物。" }], ruling: { minutes: 12, items_received },
+      events: [], sources: [], response_point: { type: "free_action" } });
+    return reduceEvents(state, events);
+  };
+  expect(() => receive(base, ["香囊（暂存老林头处）"])).toThrow("Pending sachet");
+  const given = receive(base, ["香囊", "翩翩的香囊（老林头交还）", "香囊里的花瓣"]);
+  expect(given.inventory).toEqual(["香囊", "香囊里的花瓣"]);
+  expect(given.calendar!.sachet.last_handoff).toEqual(getStoryMoment(given));
+  const later = receive(given, ["香囊一只"]);
+  expect(later.inventory).toEqual(given.inventory);
+  expect(later.calendar!.sachet).toEqual(given.calendar!.sachet);
+  const legacy = reduceEvent(base, { type: "host_recorded", change: { items_received: ["香囊"] } });
+  expect(legacy.inventory).toEqual(["香囊"]);
+  expect(legacy.calendar!.sachet).toEqual(base.calendar!.sachet);
 });

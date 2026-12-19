@@ -1,0 +1,151 @@
+[
+  {
+    "id": "overview",
+    "title": "一局怎样走到结尾",
+    "intro": "玩家决定方知宥做什么。主持依据剧本和各人所知提出后果，程序校验、记账并把下一次选择交回玩家。",
+    "groups": [
+      {
+        "title": "从哪儿开始看",
+        "nodes": [
+          {
+            "id": "overview-open",
+            "title": "开局、续读或迁档",
+            "role": "玩家",
+            "text": "新局可先读导语，或直接到永定门。已有进度可继续活动路线，亦可导入完整备份成立新局。设备保存进度和读文位置。需要主持写下一轮时，由本机调用已配置的模型。",
+            "refs": [
+              "packages/engine/src/runtime/index.ts:43-116",
+              "packages/engine/src/runtime/commands.ts:105-139",
+              "frontend/src/session/useGameSession.ts:603-637",
+              "packages/engine/src/runtime/index.ts:121-136",
+              "packages/engine/src/runtime/index.ts:168-182",
+              "packages/engine/src/runtime/index.ts:253-259"
+            ]
+          },
+          {
+            "id": "overview-intent",
+            "title": "读完后由谁接话",
+            "role": "玩家",
+            "text": "人物等答时自己回应，允许续写时可让主持再写一拍。场外提问不代替答复。普通判定选好本事后可撤回，本事保留。命运骰只选掷法，已有锁骰就沿用。翻阅旧卷或画卷不会推进剧情。",
+            "refs": [
+              "packages/engine/src/runtime/projection.ts:88-128",
+              "packages/engine/src/domain/narrative.ts:319-333",
+              "packages/engine/src/runtime/fate.ts:15-23",
+              "packages/engine/src/runtime/commands.ts:119-169"
+            ]
+          },
+          {
+            "id": "overview-world",
+            "title": "三条线一起向前",
+            "role": "协作",
+            "text": "同一刻分别看知宥做了什么、翩翩及其他人知道什么、城里正在发生什么。人不在戏园也可能后来收到口信，人未听到消息就不能据此作决定。行动改变前提，后续要重新判断。",
+            "refs": [
+              "哀鸿·雪落无声_v26.5/00_开团与主持手册.md:540-572",
+              "packages/engine/src/narrative/event-review.ts:105-179",
+              "packages/engine/src/domain/host.ts:51-66"
+            ]
+          },
+          {
+            "id": "overview-loop",
+            "title": "每轮交回一个可接的位置",
+            "role": "程序",
+            "text": "只有尚无锁骰的玩家行动能新提普通判定，锁定后按结果续写。首份获批结果落档后，正戏若需命运骰，另建一轮待办。失败保留恢复点，已采纳后的重写先供比较。",
+            "refs": [
+              "packages/engine/src/runtime/jobs.ts:320-346",
+              "packages/engine/src/runtime/jobs.ts:380-459",
+              "packages/engine/src/domain/narrative.ts:216-222",
+              "packages/engine/src/runtime/fate.ts:24-47",
+              "packages/engine/src/runtime/projection.ts:100-128"
+            ]
+          }
+        ]
+      },
+      {
+        "title": "看剧本时分清三种条件",
+        "nodes": [
+          {
+            "id": "overview-openplot",
+            "title": "可错过的场景",
+            "role": "主持",
+            "text": "从二月初十排队写起。查验、候诊、相遇、入府、看戏和夜宴各有前提。时间过去，现场可能错过，但早先的约、身体代价和待传的消息能跨场景留下。图中的分支只代表有条件的机会。",
+            "refs": [
+              "哀鸿·雪落无声_v26.5/00_开团与主持手册.md:545-572",
+              "packages/engine/src/narrative/event-tracking.ts:195-257"
+            ]
+          },
+          {
+            "id": "overview-cross",
+            "title": "十五夜之后看哪些事实",
+            "role": "协作",
+            "text": "先看席间是否生变、原行动有没有真正完成、当事人各在何处。原线可能出现病案，联手线要等两份确讯，独自行动有另外的反应。哪条路都要核实能不能离开、有没有实际照护。",
+            "refs": [
+              "哀鸿·雪落无声_v26.5/00_开团与主持手册.md:1621-1669",
+              "哀鸿·雪落无声_v26.5/00_开团与主持手册.md:1862-1890",
+              "哀鸿·雪落无声_v26.5/00_开团与主持手册.md:2248-2252"
+            ]
+          },
+          {
+            "id": "overview-close",
+            "title": "结团、和解与后日谈",
+            "role": "主持",
+            "text": "死亡先判。仍能改变局面先交回合，其他结局按既成事实顺序核对。结团宣布后，未说开的事可以等到安全独处再谈。PE 留给玩家两次回答，HE 到后日谈完才附重开邀请。",
+            "refs": [
+              "哀鸿·雪落无声_v26.5/00_开团与主持手册.md:2346-2364",
+              "哀鸿·雪落无声_v26.5/00_开团与主持手册.md:2384-2404",
+              "packages/engine/src/runtime/jobs.ts:329-368",
+              "哀鸿·雪落无声_v26.5/00_开团与主持手册.md:2440-2446",
+              "packages/engine/src/narrative/writer.ts:125-131"
+            ]
+          }
+        ]
+      },
+      {
+        "title": "本图怎么区分责任",
+        "nodes": [
+          {
+            "id": "overview-author",
+            "title": "剧本条件由谁判断",
+            "role": "主持",
+            "text": "原稿写明人物意愿、事件前提和结局顺序。主持需结合这局已发生的事决定如何演。反思编号帮助理解人物，没有自动累加的好感分。主持可以提出事实变化，不能跳过本局的审批与提交。",
+            "refs": [
+              "哀鸿·雪落无声_v26.5/00_开团与主持手册.md:2285-2341",
+              "packages/engine/src/domain/narrative.ts:298-334"
+            ]
+          },
+          {
+            "id": "overview-engine",
+            "title": "程序实际把关的地方",
+            "role": "程序",
+            "text": "核验命令、版本、执行资格、有效历史和公开边界，执行锁骰、事务、日历运算与部分规则冲突检查。通过结构和文字检查仍不能证明每一句叙述都符合人物本意。",
+            "refs": [
+              "packages/engine/src/runtime/commands.ts:46-96",
+              "packages/engine/src/domain/narrative.ts:265-296",
+              "tests/动态上下文验收_v26.5.md:48-62"
+            ]
+          },
+          {
+            "id": "overview-edge",
+            "title": "界面和规则的差异",
+            "role": "协作",
+            "text": "重点对照首次选本事前的取消、快进入口、历史修文、画卷条件、身份未明时的差分和老存档命运骰。可用命令、界面按钮、手册要求和程序硬性检查各有范围，相关节点逐一注明。",
+            "refs": [
+              "packages/engine/src/runtime/projection.ts:100-127",
+              "packages/engine/src/domain/scene-illustrations.ts:36-55",
+              "packages/engine/src/domain/ending.ts:21-30"
+            ]
+          },
+          {
+            "id": "overview-dev",
+            "title": "诊断与兼容用途",
+            "role": "兼容",
+            "text": "编剧检查点和请求追踪用于排查主持行为。离线复核从目标轮之前的采纳历史恢复请求材料，不能看到该题之后的结局。旧事件回放、公开演示夹具与正式实时主持各有入口。",
+            "refs": [
+              "packages/engine/src/runtime/review-history.ts:21-49",
+              "packages/engine/src/narrative/index.ts:28-40",
+              "packages/engine/src/domain/host.ts:75-98"
+            ]
+          }
+        ]
+      }
+    ]
+  }
+]

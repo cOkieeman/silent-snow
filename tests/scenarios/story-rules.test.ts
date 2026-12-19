@@ -117,6 +117,24 @@ describe("S01 Yongding Gate entry and deterministic rolls", () => {
     expect(prose).toContain("你要不要凑近一点偷听？");
   });
 
+  it("reads the actual gate passage when entering, rejecting private text before commit", async () => {
+    const sandbox = await createSqliteSandbox();
+    sandboxes.push(sandbox);
+    let replacement = "详本/15.md";
+    const runtime = await createFixtureRuntime({ sqlite: sandbox.open(), http: offlineHttp, secrets: memorySecrets(),
+      narrator: fixed(), storySource: { readText: async path => {
+        const text = await storySource.readText(path);
+        return path === "详本/10.md" ? text.replace("永定门外落着小雪", replacement) : text;
+      } } }, openingState());
+    const start = await runtime.createCampaign({});
+    const enter = () => submit(runtime, start, { command_type: "confirm_intro", payload: {} });
+    await expect(enter()).rejects.toThrow();
+    expect(await runtime.getPlayerState(start.campaign_id)).toEqual(start);
+    replacement = "永定门外飘着细雪";
+    const { snapshot } = await enter();
+    expect(snapshot.latest_blocks.map(b => b.text).join("")).toContain(replacement);
+  });
+
   it.each([true, false])("records the gate rider once across a save, held aside = %s", async held => {
     const contexts: StoryContext[] = [];
     const arrival: NarrativeProposal = {
@@ -483,6 +501,7 @@ describe("S02–S03 narrative and presentation", () => {
   });
 
   it.each([
+    "常驻/1_主持与判定.md", "详本/10.md", "简本/15.md", "后日谈/PE.md", "索引/装载.json", "stage/closed", "16/14", "closed_day",
     "00_开团与主持手册.md", "01_人物.md", "03_编剧补充规则.md", "04_原文世界书.json",
     "王府图/主持用/", "王府图\\主持用\\", "豫王府平面图_主持全图.png", "豫王府平面图_按需显图.html",
     "source_refs", "event_choices", "fast_forward_limit_minutes", "departure_evidence",

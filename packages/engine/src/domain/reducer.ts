@@ -27,7 +27,7 @@ function clearStage(state: WorldState): WorldState {
 
 export function reduceEvent(state: WorldState, event: WorldEvent): WorldState {
   switch (event.type) {
-    case "host_recorded": return recordHostChange(state, event.change);
+    case "host_recorded": return recordHostChange(state, event.change, event.sachet_received);
     case "fate_resolved": {
       const next = reduceEnding(state, event);
       if (!next.host) return next.visibility !== "face_to_face" || !next.identity_known ? clearStage(next) : next;

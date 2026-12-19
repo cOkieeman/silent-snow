@@ -4,6 +4,8 @@ import { WorldStateSchema, type NarrativeProposal } from "@xueluo/contracts/inte
 import type { HttpRequest, StorySourceLoader } from "@xueluo/contracts/ports";
 import { createDevelopmentGameRuntime, createGameRuntime, type DevelopmentCheckpointId, type WriterSandboxSpec } from "@xueluo/engine";
 import { calendarFor, storyMoment } from "../../packages/engine/src/domain/calendar.js";
+import { sleepClosureError } from "../../packages/engine/src/domain/sleep-closure.js";
+import { customCheckpoint } from "../../packages/engine/src/runtime/development-checkpoints.js";
 import { endingFor } from "../../packages/engine/src/domain/ending.js";
 import { charactersPath, createStoryIndex, manualPath, originalPath, sourceInventory, supplementRulesPath, worldbookPath } from "../../packages/engine/src/retrieval/index.js";
 import { SqliteRepository } from "../../packages/engine/src/storage/index.js";
@@ -85,7 +87,7 @@ it.each(checkpoints)("creates and plays %s offline", async (id, month, day, minu
   const turn = await submit(runtime, snapshot, { command_type: "player_action", payload: { text: "我听听周围的动静。" } });
   expect((await waitTurn(runtime, snapshot.campaign_id, turn.turn_id!, t => t.phase === "committed" || t.phase === "failed")).phase).toBe("committed");
   const trace = await runtime.getLastTurnTrace(snapshot.campaign_id);
-  expect(trace).toMatchObject({ turn_id: turn.turn_id, status: "completed", context_mode: "full_document" });
+  expect(trace).toMatchObject({ turn_id: turn.turn_id, status: "completed", context_mode: "segmented" });
   if (id === "W03_POX_TEMPLE_DAY12_TALK") {
     expect(JSON.parse(trace!.raw_user!).主持记录.历次记载).toMatchObject({
       milestones: { observation_inspected: storyMoment(2, 12, 7) }, inspection_result: "fever_only",
@@ -94,7 +96,19 @@ it.each(checkpoints)("creates and plays %s offline", async (id, month, day, minu
   for (const [kind, path] of [["manual", manualPath], ["characters", charactersPath]] as const) {
     const segment = trace?.segments?.find(item => item.kind === kind);
     expect(segment?.truncated).toBe(false);
-    expect(segment?.text === await storySource.readText(path)).toBe(true);
+    const source = await storySource.readText(path);
+    if (kind === "characters") expect(segment?.text === source).toBe(true);
+    else {
+      const manifest = (await createStoryIndex(storySource).loadManifest())!;
+      const paths = manifest.resident.filter(p => p !== charactersPath && p !== supplementRulesPath);
+      const core = (await Promise.all(paths.map(p => storySource.readText(p)))).join("");
+      expect(segment!.text === core).toBe(true);
+      const [key, ...active] = trace!.active_packs!;
+      expect(active).toEqual([...manifest.stages[key!]!, ...(id === "W11_RECONCILIATION" ? ["后日谈/来日.md"] : [])]);
+      const scripts = trace!.segments!.find(s => s.id === "active")!;
+      for (const file of active) expect(scripts.text.includes(await storySource.readText(file))).toBe(true);
+    }
+    expect(trace!.raw_system!.includes(segment!.text)).toBe(true);
   }
   expect(http.request).toHaveBeenCalledTimes(2);
 });
@@ -517,7 +531,7 @@ it("commits a free wall crossing and an explicit milestone without route prerequ
   });
 });
 
-it("sends only the stable books in the Anthropic cache block and rereads amended character text", async () => {
+it("caches the stable books separately from the active phase and rereads amended character text", async () => {
   const cacheMarker = "独立查验补充规则";
   let supplement = cacheMarker + "·初版";
   let characters = await storySource.readText(charactersPath);
@@ -552,15 +566,21 @@ it("sends only the stable books in the Anthropic cache block and rereads amended
   expect(JSON.parse(next.raw_user!).编剧补充规则).toBe(supplement);
   expect(next.usage).toEqual({ input_tokens: 70_190, cached_input_tokens: 70_000, output_tokens: 45 });
   const writer = JSON.parse(request.mock.calls[2]![0].body!);
-  expect(writer.system).toHaveLength(1);
-  expect(writer.system[0].cache_control).toEqual({ type: "ephemeral" });
-  expect(writer.system[0].text === next.raw_system && !writer.system[0].text.includes(cacheMarker)).toBe(true);
+  expect(writer.system).toHaveLength(2);
+  for (const part of writer.system) expect(part.cache_control).toEqual({ type: "ephemeral" });
+  const core = next.segments!.filter(s => s.kind === "characters" || s.id === manualPath);
+  expect(core).toHaveLength(2);
+  for (const part of core) expect(writer.system[0].text.includes(part.text)).toBe(true);
+  expect(core[0]!.characters + core[1]!.characters).toBe(next.static_core_characters);
+  expect(writer.system.map((p: { text: string }) => p.text).join("\n\n") === next.raw_system).toBe(true);
+  expect(next.raw_system!.includes(cacheMarker)).toBe(false);
   const extractor = JSON.parse(request.mock.calls[3]![0].body!);
   expect(typeof extractor.system).toBe("string");
   expect(request.mock.calls[3]![0].body!.length).toBeLessThan(20_000);
 
   characters += "\n热改角色线。";
   const updated = await play("我望了望树头。");
+  expect(updated.context_mode).toBe("segmented");
   expect(updated.raw_system === first.raw_system).toBe(false);
   expect(updated.segments?.find(segment => segment.kind === "characters")?.text === characters).toBe(true);
 });
@@ -717,4 +737,42 @@ it("injects three keyword-matched worldbook excerpts under the same Writer cache
     .toEqual(["世界书 · 挑花与赠香囊", "02#112920"]);
   expect(combined.raw_user).toContain(entries[0]!.content);
   expect(combined.raw_system === first.raw_system).toBe(true);
+});
+
+it("shows no stale diagnostics on a fresh fork and restores the appropriate trace when switching", async () => {
+  const { runtime } = await boot([quiet, quiet, quiet]);
+  const start = await runtime.createCheckpointCampaign("S03");
+  const cid = start.campaign_id;
+  async function play() {
+    const next = await submit(runtime, await runtime.getPlayerState(cid), {
+      command_type: "player_action", payload: { text: "我听檐下的声音。" },
+    });
+    await waitTurn(runtime, cid, next.turn_id!, turn => turn.phase === "committed");
+    return next.turn_id!;
+  }
+  const first = await play(), second = await play();
+  const fork = await submit(runtime, await runtime.getPlayerState(cid), {
+    command_type: "backtrack_to_turn", payload: { turn_id: first },
+  });
+  expect((await runtime.getLastTurnTrace(cid))?.turn_id ?? null).toBeNull();
+  const third = await play();
+  expect((await runtime.getLastTurnTrace(cid))?.turn_id).toBe(third);
+  await submit(runtime, await runtime.getPlayerState(cid), {
+    command_type: "activate_branch", payload: { branch_id: start.branch_id },
+  });
+  const restored = await runtime.getLastTurnTrace(cid);
+  expect(restored?.turn_id).toBe(second);
+  expect(restored?.branch_id).toBe(start.branch_id);
+  expect(restored?.branch_id).not.toBe(fork.snapshot.branch_id);
+});
+
+it("treats the workbench's restored memories as a completed first dream before the next night", () => {
+  for (const complete of [true, false]) {
+    const { state } = customCheckpoint({ ...spec, month: 2, day: 12, time_of_day: "16:30",
+      milestones: { player_first_sleep: complete } });
+    const ctx = { state, command: {command_type: "player_action", payload: {text: "睡到明早。"}} } as Parameters<typeof sleepClosureError>[0];
+    const error = sleepClosureError(ctx, { ...quiet, blocks: [{kind: "narration", text: "你吃过晚饭，睡着了。你醒来时已是翌日清晨。"}],
+      ruling: {minutes: 870, closed_day: 12} });
+    expect(error).toBe(complete ? undefined : "First dream blocks closed_day");
+  }
 });

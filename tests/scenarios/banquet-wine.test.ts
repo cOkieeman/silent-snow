@@ -6,10 +6,12 @@ import { calendarFor, describeStoryMoment, storyMoment } from "../../packages/en
 import { approveNarrative } from "../../packages/engine/src/domain/narrative.js";
 import { lockRoll, makeDecision } from "../../packages/engine/src/domain/rules.js";
 import { openingState, reduceEvent, reduceEvents } from "../../packages/engine/src/domain/reducer.js";
+import { buildStoryContext } from "../../packages/engine/src/narrative/index.js";
 import { createFixtureRuntime } from "../../packages/engine/src/runtime/testing.js";
 import { SqliteRepository } from "../../packages/engine/src/storage/index.js";
-import { createStoryIndex } from "../../packages/engine/src/retrieval/index.js";
+import { createStoryIndex, manualPath } from "../../packages/engine/src/retrieval/index.js";
 import type { BranchRow } from "../../packages/engine/src/runtime/records.js";
+import { dynamicTrial } from "../support/dynamic-replay.js";
 import { memorySecrets, offlineHttp, storySource, submit, waitTurn } from "../support/game.js";
 import { createSqliteSandbox } from "../support/sqlite-sandbox.js";
 
@@ -127,9 +129,37 @@ it("replays legacy completed dance history and suppresses the superseded summons
   expect(calendarFor(blocked).milestones.pianpian_summons_sent).toEqual(base.calendar.clock);
 });
 
+it("keeps all four dance memories private after the detailed banquet book leaves the prompt", async () => {
+  const { ctx } = await dynamicTrial("dance");
+  const clock = storyMoment(2, 16, 8);
+  ctx.state.calendar = { ...calendarFor(ctx.state), clock };
+  ctx.state.scene = { ...ctx.state.scene, ...describeStoryMoment(clock) };
+  ctx.state.host = { maps: [], notes: [], closed_day: 15 };
+  ctx.history_moments![0]!.records = [];
+  const built = await buildStoryContext(createStoryIndex(storySource), ctx);
+  expect(built.trace.active_packs).toEqual(expect.arrayContaining(["16/15", "简本/15.md"]));
+  expect(built.trace.omitted_packs).toContain("详本/15.md");
+  expect(built.writer.system).not.toContain("好春杏，这一回你背过身去敲");
+  const rows: { 内容: string; 范围?: string }[] = JSON.parse(built.writer.user).近期经过;
+  for (const [opening, fact] of [
+    ["崇祯十六年的春天", "她端茶时偷看姐姐跳舞。"],
+    ["有一晚，客人散得早", "她在房里试着下腰。"],
+    ["她最喜欢的却是另一处舞步", "她在月下过桥时跳了一步。"],
+    ["北京前几日落了雪", "春杏在雪地替她打拍子。"],
+  ] as const) {
+    expect(rows.find(row => row.内容.startsWith(opening))?.范围).toContain("仅玩家");
+    expect(() => built.review!(draft("你望着湖面。", { facts: [fact] })))
+      .toThrow(expect.objectContaining({ internalReason: "context boundary: player-only intercut" }));
+  }
+  expect(() => built.review!(draft("你记得她的鞋恰好在最后一声檀板响时落了地。"))).not.toThrow();
+});
+
 it("has a concise afterword for workbench overrides without published epilogue prose", async () => {
   for (const text of ["# 旧版主持手册", '<a id="banquet-pe-epilogue"></a>\n### 历史尾声\n主持备忘']) {
-    const index = createStoryIndex({ readText: async () => text });
+    const index = createStoryIndex({ readText: async path => {
+      if (path !== manualPath) throw new Error("missing");
+      return text;
+    } });
     expect((await index.banquetAfterword()).join("")).toMatch(/桂林守住.*永历六年.*永历八年夏末，扬州光复。$/u);
   }
 });
@@ -209,7 +239,7 @@ it("round-trips the wine route, grants the next-day audience and gate answer, an
   state = await runtime.getPlayerState(state.campaign_id);
   expect(state.ending?.phase).toBe("finished");
   const paragraphs = state.latest_blocks.map(b => b.text);
-  const quoted = (await storySource.readText("00_开团与主持手册.md")).split('<a id="banquet-pe-epilogue"></a>')[1]!.split("# 第八章")[0]!
+  const quoted = (await storySource.readText("后日谈/PE.md")).split('<a id="banquet-pe-epilogue"></a>')[1]!
     .split(/\r?\n/u).filter(line => line.startsWith("> ")).map(line => line.slice(2));
   expect(paragraphs).toEqual(quoted);
   expect(paragraphs).toHaveLength(21);

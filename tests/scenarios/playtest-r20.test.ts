@@ -36,6 +36,13 @@ async function open(seed: WorldState) {
     const { messages } = JSON.parse(httpRequest.body!) as { messages: { role: string; content: string }[] };
     prompts.push({ system: messages.find(message => message.role === "system")!.content,
       user: messages.find(message => message.role === "user")!.content });
+    // The legacy two-stage script has no recap writer. Exercise the
+    // deterministic track without consuming a scripted story response.
+    if (prompts.at(-1)!.system.startsWith("【分日整理】")) {
+      return { status: 200, headers: {}, text: JSON.stringify({ choices: [
+        { finish_reason: "stop", message: { content: "{}" } },
+      ] }) };
+    }
     const output = replies.shift();
     if (output === undefined) throw new Error("Unexpected model request in R20 test");
     return { status: 200, headers: {}, text: JSON.stringify({ choices: [{ finish_reason: "stop",

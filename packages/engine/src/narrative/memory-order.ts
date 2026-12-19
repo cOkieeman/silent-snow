@@ -4,6 +4,18 @@ import { compareStoryMoments, getStoryMoment } from "../domain/story-clock.js";
 type Moment = NonNullable<StoryContext["history_moments"]>[number];
 type RecordChange = NonNullable<Moment["records"]>[number];
 
+// Older checkpoints may lack ordinals, start at zero or leave gaps where
+// no clock was saved. Preserve gaps and never assign two turns the same id.
+export function turnPositions(moments: readonly Moment[] = []) {
+  const positions = new Map<string, number>();
+  let turn = 0;
+  for (const moment of moments) {
+    turn = Math.max(turn + 1, moment.turn_index ?? 0);
+    positions.set(moment.candidate_id, turn);
+  }
+  return positions;
+}
+
 // The selected parent chain defines order even for two turns at the same
 // minute. OOC, unchosen candidates and future clocks provide no evidence.
 export function adoptedMoments(ctx: StoryContext) {

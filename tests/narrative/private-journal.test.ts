@@ -59,8 +59,11 @@ it("restores only whole, still-open older records using spare space and never re
 });
 
 it("caps restored old matters independently of the remaining model budget", () => {
-  const old = Array.from({ length: 20 }, (_, i) => "【待办·事" + i + "】" + "字".repeat(180));
+  const old = Array.from({ length: 30 }, (_, i) => "【待办·事" + i + "】" + "字".repeat(180));
   const result = privateJournal(old, [], [], 8000);
   expect(result.待办事项?.at(-1)).toBe(old.at(-1));
-  expect(JSON.stringify(result).length).toBeLessThanOrEqual(1200);
+  expect(JSON.stringify(result).length).toBeGreaterThan(3800);
+  expect(JSON.stringify(result).length).toBeLessThanOrEqual(4000);
+  expect(JSON.stringify(privateJournal(old, [], [], 1200)).length).toBeLessThanOrEqual(1200);
+  expect(privateJournal(old, [], [], 0).待办事项).toBeUndefined();
 });

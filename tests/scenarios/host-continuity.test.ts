@@ -13,7 +13,7 @@ afterEach(async () => { await db.dispose(); });
 
 // Synthetic scene. The host decides what changes. The helper deliberately tries
 // to contradict that record, even when the host reports no changes at all.
-async function session(progressReminders?: boolean) {
+async function session(progressReminders?: boolean, separate = true) {
   const secrets = memorySecrets();
   let sqlite = db.open();
   const requests: string[] = [];
@@ -29,7 +29,7 @@ async function session(progressReminders?: boolean) {
   const start = () => createDevelopmentGameRuntime({ sqlite, http, secrets, storySource, progressReminders });
   let game = await start();
   await game.saveModelConfig({ provider: "openai_compatible", model: "test", base_url: "https://example.test",
-    api_key: "synthetic-test-only" });
+    api_key: "synthetic-test-only", ...(separate ? { extractor_model: "reader" } : {}) });
   let snapshot = await game.createCustomCheckpointCampaign({
     month: 2, day: 12, time_of_day: "午后", location: "city_street", location_label: "桥头茶铺",
     visibility: "face_to_face", identity_known: true, relationships: "none",
@@ -45,7 +45,7 @@ async function session(progressReminders?: boolean) {
     expect(await game.getPlayerState(cid)).toEqual(snapshot);
     expect(await state()).toEqual(before);
   }
-  async function turn(text: string, blocks: NarrativeProposal["blocks"], ruling?: HostRuling) {
+  async function turn(text: string, blocks: NarrativeProposal["blocks"], ruling?: HostRuling, evidence?: string[]) {
     const index = requests.length;
     replies.push({ blocks, ruling });
     if (ruling) replies.push({ suggested_actions: [], ruling: { items_received: ["假凭据"], notes: ["擅自另约"] } });
@@ -53,7 +53,11 @@ async function session(progressReminders?: boolean) {
     const result = await waitTurn(game, cid, sent.turn_id!, t => t.phase === "failed" || t.phase === "committed");
     expect(result.phase).toBe("committed");
     expect(requests.length - index).toBe(ruling ? 2 : 1);
-    if (ruling) expect(JSON.parse(requests[index + 1]!)).toEqual({ blocks });
+    if (ruling) {
+      const actual = JSON.parse(requests[index + 1]!);
+      expect(actual).toEqual({ blocks, ...(evidence && { 旧文: evidence,
+        本轮时地: [expect.stringMatching(/^本轮起止时刻（按刻显示）.{1,28}至.{1,28}，实际经过0分钟$/u), "轮末公开地点为桥头茶铺"] }) });
+    }
     snapshot = await game.getPlayerState(cid);
     return JSON.parse(requests[index]!);
   }
@@ -193,3 +197,11 @@ it("recalls only the adopted shared event past the raw SQLite history window aft
   expect(unrelated.主持记录摘记).toBeUndefined();
   expect(JSON.stringify(unrelated)).not.toContain(heard);
 }, 20_000);
+
+it("sends only adopted public prose to the same writer for review, without the ledger or OOC", async () => {
+  const run = await session(true, false);
+  const start = "旁白·你手中捧着一匹青布，正和林翩翩在桥头茶铺说话。";
+  await run.turn("我低头看一眼。", narration("茶已斟好。"), { notes: ["私下里有人过来催账。"] }, [start]);
+  await run.turn("现在在哪里？", [{ kind: "ooc_answer", text: "你在桥头。" }]);
+  await run.turn("我再等一会儿。", narration("远处传来一两声犬吠。"), {}, [start, "旁白·茶已斟好。"]);
+});

@@ -9,15 +9,17 @@ import type { SqliteRepository, StoryTransaction } from "../storage/index.js";
 import { approveNarrative, InvalidProposal, projectBlocks } from "../domain/narrative.js";
 import { guardProposal } from "../domain/guard-proposal.js";
 import { approveCues } from "../domain/presentation.js";
-import { displayBlocks } from "../domain/expression.js";
+import { displayBlocks, displayResponsePoint } from "../domain/expression.js";
 import { reduceEvent, reduceEvents } from "../domain/reducer.js";
 import { makeDecision, resolveFateRoll } from "../domain/rules.js";
 import { ModelError } from "../providers/index.js";
 import { summarizeZodIssues } from "../narrative/diagnostics.js";
-import { storyHistoryCharacters } from "../narrative/writer.js";
-import { distantFacts, matchingFacts, recordedProgress } from "../narrative/progress.js";
-import { recallCue } from "../narrative/semantic-recall.js";
+import { earlierContact, recordedProgress } from "../narrative/progress.js";
 import { orderedMemory } from "../narrative/memory-order.js";
+import { isStoryBlock } from "../narrative/recent-history.js";
+import { storyHistoryCharacters } from "../narrative/writer.js";
+import { reportedKnowledge, reviewNarrativeBoundaries } from "../narrative/perspective.js";
+import { manualPath, ruleSources } from "../retrieval/index.js";
 import { ensureFateChoice } from "./fate.js";
 import { decisionView, failure, GameRuntimeError, loadBranch, loadCandidate, loadDecision, loadTurn, readingResponse } from "./projection.js";
 import { canonicalJson, newId } from "./records.js";
@@ -93,10 +95,10 @@ export class JobRunner {
   private readonly live: LiveJobs;
 
   constructor(private readonly repo: SqliteRepository, private readonly narrator: Narrator, driver: SqliteDriver,
-    private readonly story: Pick<StoryIndex, "banquetAfterword" | "heInvitation">, private readonly tracePrompts = false,
+    private readonly story: Pick<StoryIndex, "banquetAfterword" | "heInvitation" | "fullBookWithRefs" | "loadManifest">, private readonly tracePrompts = false,
     private readonly progressReminders = true,
     private readonly flags: Pick<StoryContext, "record_times" | "witness_sources" | "stable_item_refs"> = {},
-    private readonly semanticEnabled = false) {
+    private readonly injected = false) {
     this.live = liveJobsByDriver.get(driver) ?? { claims: new Map(), listeners: new Set() };
     liveJobsByDriver.set(driver, this.live);
   }
@@ -226,48 +228,62 @@ export class JobRunner {
       };
       const decision = await loadDecision(tx, campaignId, turn);
       const ooc = turn.command.command_type === "ooc_question";
-      const history: StoryContext["history"] = [];
+      const history: StoryContext["history"] = ooc
+        ? await tx.recentPublicStory(campaignId, turn.parent_history, candidate => displayBlocks(branch, candidate)) : [];
       const moments: NonNullable<StoryContext["history_moments"]> = [];
       const previousId = turn.parent_history.at(-1);
-      const previous = previousId ? await loadCandidate(tx, campaignId, previousId) : null;
-      let remaining = storyHistoryCharacters;
-      let i = turn.parent_history.length - 1;
-      for (; i >= 0 && remaining > 0; i--) {
-        const candidate = i === turn.parent_history.length - 1 ? previous! : await loadCandidate(tx, campaignId, turn.parent_history[i]!);
-        const blocks = displayBlocks(branch, candidate);
-        const saved = candidate.result_state;
-        if (saved?.calendar &&
-            blocks.some(b => b.kind !== "ooc_question" && b.kind !== "ooc_answer")) {
-          moments.push({ candidate_id: candidate.candidate_id, clock: saved.calendar.clock, visibility: saved.visibility,
-            ...recordedProgress(candidate.events, !ooc && this.progressReminders) });
-        }
-        remaining -= blocks.reduce((total, block) => total + block.text.length, 0);
-        history.unshift(...blocks);
+      const previous = previousId && branch.expression_revisions?.length
+        ? await loadCandidate(tx, campaignId, previousId) : null;
+      // The database is the evidence store. Retrieve adopted prose and changes,
+      // not the accumulated world snapshot at each turn. Only the selected
+      // suffix and matching evidence will enter the actual model request.
+      const story = ooc ? [] : await tx.adoptedStory(campaignId, turn.parent_history);
+      let turnIndex = 0;
+      let visibility = branch.base_state.visibility;
+      for (const candidate of story) {
+        history.push(...displayBlocks(branch, candidate));
+        const start = visibility;
+        visibility = candidate.visibility;
+        if (!candidate.blocks.some(isStoryBlock)) continue;
+        turnIndex++;
+        if (!candidate.clock) continue;
+        const point = displayResponsePoint(branch, candidate, candidate.point);
+        moments.push({ candidate_id: candidate.candidate_id, turn_index: turnIndex, clock: candidate.clock, visibility: candidate.visibility,
+          location_label: candidate.location_label,
+          ...earlierContact(candidate.events, start, visibility),
+          ...(point.type === "npc_question_pending" && { question: point.question }),
+          ...recordedProgress(candidate.events, this.progressReminders) });
       }
       const state = turn.parent_state;
       const shared = new Set([...state.facts, ...(state.shared_knowledge ?? [])]);
       const unattributed = [...new Set(Object.values(state.knowledge).flat())].filter(fact => !shared.has(fact));
-      const previouslyDisclosed = await tx.disclosedLegacyKnowledge(campaignId, turn.parent_history, unattributed);
-      moments.reverse();
-      const prefix = i >= 0 && (!ooc || state.facts.length > 1) ? turn.parent_history.slice(0, i + 1) : [];
-      const collect = this.progressReminders && turn.command.command_type === "player_action" &&
-        state.identity_known && state.visibility === "face_to_face";
-      const old = await tx.earlierMemoryEvents(campaignId, prefix, collect);
-      // Sort across the cut as well: A and B may have fallen out of the
-      // raw window while the last confirmation of A is still recent.
-      const ordered = prefix.length || ooc ? orderedMemory(state, [
-        ...(recordedProgress(old.events, false).records ?? []), ...moments.flatMap(m => m.records ?? []),
-      ]) : state;
-      // An out-of-character question gets the same chronology, but only
-      // for the player's facts. Never pass private source records to it.
+      const previouslyDisclosed = ooc ? [] : await tx.disclosedLegacyKnowledge(campaignId, story.map(c => c.candidate_id), unattributed);
+      const ordered = orderedMemory(state, ooc
+        ? [{ facts: await tx.playerFactOrder(campaignId, turn.parent_history, state.facts) }]
+        : moments.flatMap(m => m.records ?? []));
+      // Old checkpoints may keep a witnessed fact but no attributable
+      // exchange in the transcript. Reuse the already loaded prefix, never
+      // another branch or a second SQL pass. Real quotations take priority.
+      const earlier: NonNullable<StoryContext["earlier_witnesses"]> = [];
+      if (this.progressReminders && turn.command.command_type === "player_action" &&
+          state.identity_known && state.visibility === "face_to_face") {
+        let remaining = storyHistoryCharacters;
+        const beyond = new Set<string>();
+        for (let i = story.length - 1; i >= 0; i--) {
+          const candidate = story[i]!;
+          if (remaining > 0) {
+            for (const block of candidate.blocks) if (isStoryBlock(block)) remaining -= block.text.length;
+          } else if (!candidate.blocks.some(b => b.kind === "dialogue" &&
+              b.speaker?.identity_confirmed && b.speaker.speaker_id === "pianpian")) {
+            beyond.add(candidate.candidate_id);
+          }
+        }
+        for (const m of moments) {
+          if (!beyond.has(m.candidate_id)) continue;
+          for (const row of m.progress ?? []) for (const fact of row.witnessed) earlier.push({ fact, clock: m.clock });
+        }
+      }
       const requestState = ooc ? { ...state, facts: ordered.facts } : ordered;
-      // Collect evidence only. Encoding happens later outside the write transaction.
-      const semantic = collect && this.semanticEnabled && !decision && !turn.fate && recallCue(turn.command);
-      const matches = !collect || !prefix.length ? [] : semantic
-        ? distantFacts(requestState, previouslyDisclosed).candidates
-        : matchingFacts(turn, requestState, previouslyDisclosed);
-      const wanted = new Set(matches);
-      const earlier = [...old.witnessed.values()].filter(row => wanted.has(row.fact)).slice(semantic ? -1000 : -2);
       job.attempt_id = generation_attempt_id;
       job.token = newId("claim_");
       job.status = "running";
@@ -285,8 +301,8 @@ export class JobRunner {
         story_version: campaign.story_version, campaign_id: campaignId, branch_id: branch.branch_id, turn_id: turnId,
         generation_attempt_id, state_version: branch.state_version, session_revision: campaign.session_revision,
         command: turn.command, state, history, ...this.flags,
+        ...(earlier.length && { earlier_witnesses: earlier.slice(-1000) }),
         ...(!ooc && moments.length ? { history_moments: moments } : {}),
-        ...(earlier.length ? { earlier_witnesses: earlier } : {}),
         ...(previouslyDisclosed.length ? { previously_disclosed: previouslyDisclosed.slice(-1000) } : {}),
         ...(decision?.raw_roll != null ? { decision: decisionView(decision),
           ...(decision.proposal.banquet_check ? { banquet_check: decision.proposal.banquet_check } : {}) } : {}),
@@ -384,6 +400,12 @@ export class JobRunner {
                 accepted.resultState, accepted.planned.events);
             }
           }
+        }
+        if (this.injected && command.command_type !== "ooc_question") {
+          const proposal = accepted.planned.proposal;
+          const book = reportedKnowledge(proposal).length
+            ? (await this.story.fullBookWithRefs(await this.story.loadManifest() ? ruleSources.dance.path : manualPath)).text : "";
+          reviewNarrativeBoundaries(claim.context, proposal, book);
         }
       } catch (error) {
         await this.failJob(claim, error, "Narration", amendTrace);

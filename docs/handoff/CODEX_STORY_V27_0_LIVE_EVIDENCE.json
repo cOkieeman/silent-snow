@@ -1,0 +1,616 @@
+{
+  "date": "2026-12-19",
+  "story": "v27.0",
+  "model": "glm-5.3",
+  "resident": [
+    "00_开团与主持手册.md",
+    "常驻/1_主持与判定.md",
+    "常驻/2_世界与人物.md",
+    "常驻/3_城内外.md",
+    "常驻/4_春杏捎话.md",
+    "常驻/5_王府.md",
+    "常驻/6_离京与结局.md",
+    "常驻/7_存档与插图.md",
+    "01_人物.md",
+    "03_编剧补充规则.md"
+  ],
+  "system_people": "01_人物.md",
+  "system_core": [
+    "00_开团与主持手册.md",
+    "常驻/1_主持与判定.md",
+    "常驻/2_世界与人物.md",
+    "常驻/3_城内外.md",
+    "常驻/4_春杏捎话.md",
+    "常驻/5_王府.md",
+    "常驻/6_离京与结局.md",
+    "常驻/7_存档与插图.md"
+  ],
+  "user_supplement": "03_编剧补充规则.md",
+  "lists": {
+    "10/9": [
+      "详本/10.md",
+      "详本/11.md",
+      "详本/12.md",
+      "详本/13.md",
+      "详本/14.md",
+      "详本/赴宴前.md",
+      "简本/夜宴预告.md",
+      "简本/偏院预告.md"
+    ],
+    "15/14": [
+      "简本/10.md",
+      "简本/11.md",
+      "简本/12.md",
+      "简本/13.md",
+      "简本/14.md",
+      "详本/赴宴前.md",
+      "详本/15.md",
+      "详本/离席以后.md",
+      "简本/偏院预告.md"
+    ],
+    "16/14": [
+      "简本/10.md",
+      "简本/11.md",
+      "简本/12.md",
+      "简本/13.md",
+      "简本/14.md",
+      "详本/赴宴前.md",
+      "详本/15.md",
+      "详本/离席以后.md",
+      "详本/16.md"
+    ],
+    "16/15": [
+      "简本/10.md",
+      "简本/11.md",
+      "简本/12.md",
+      "简本/13.md",
+      "简本/14.md",
+      "简本/15.md",
+      "详本/离席以后.md",
+      "详本/16.md"
+    ],
+    "14/12": [
+      "简本/10.md",
+      "简本/11.md",
+      "简本/12.md",
+      "详本/13.md",
+      "详本/14.md",
+      "详本/赴宴前.md",
+      "简本/夜宴预告.md",
+      "简本/偏院预告.md"
+    ]
+  },
+  "runs": [
+    {
+      "run": 1,
+      "source_log_sha256": "eb71bab5b69500c2d5f0a2defc1290baac07d9b0c222a72fe05192e9717648cb",
+      "turns": [
+        {
+          "step": "gate",
+          "accepted_sample": true,
+          "requests": [
+            {
+              "role": "writer",
+              "system": 128757,
+              "user": 5614,
+              "chars": 134371,
+              "status": 200,
+              "ms": 4359,
+              "input": 94182,
+              "output": 227,
+              "cached": 0,
+              "digest": "59ffd050ad1c335a67a535e57d7abd036c6875753b48bf2180f3885eb3798e2c",
+              "porridge": 0,
+              "valid": true,
+              "recent": 1,
+              "sent": "10/9"
+            },
+            {
+              "role": "auxiliary",
+              "system": 174,
+              "user": 220,
+              "chars": 394,
+              "status": 200,
+              "ms": 1394,
+              "input": 225,
+              "output": 41,
+              "cached": 0
+            }
+          ],
+          "phase": "committed",
+          "clock": {
+            "date": {
+              "year": 1649,
+              "month": 2,
+              "day": 10
+            },
+            "minute_of_day": 1082
+          },
+          "clean": true,
+          "after": "10/9",
+          "repairs": [],
+          "first_writer_accepted": true,
+          "reopened": true,
+          "replay": true,
+          "fk": 0
+        },
+        {
+          "step": "porridge",
+          "accepted_sample": true,
+          "requests": [
+            {
+              "role": "writer",
+              "system": 128757,
+              "user": 6119,
+              "chars": 134876,
+              "status": 200,
+              "ms": 6838,
+              "input": 94527,
+              "output": 404,
+              "cached": 90368,
+              "digest": "59ffd050ad1c335a67a535e57d7abd036c6875753b48bf2180f3885eb3798e2c",
+              "porridge": 1,
+              "valid": true,
+              "recent": 1,
+              "sent": "10/9"
+            },
+            {
+              "role": "auxiliary",
+              "system": 174,
+              "user": 302,
+              "chars": 476,
+              "status": 200,
+              "ms": 1657,
+              "input": 287,
+              "output": 52,
+              "cached": 0
+            }
+          ],
+          "phase": "committed",
+          "clock": {
+            "date": {
+              "year": 1649,
+              "month": 2,
+              "day": 10
+            },
+            "minute_of_day": 1090
+          },
+          "clean": true,
+          "after": "10/9",
+          "repairs": [],
+          "first_writer_accepted": true,
+          "reopened": true,
+          "replay": true,
+          "fk": 0
+        },
+        {
+          "step": "midnight",
+          "accepted_sample": false,
+          "requests": [
+            {
+              "role": "writer",
+              "system": 129694,
+              "user": 5142,
+              "chars": 134836,
+              "status": 200,
+              "ms": 5084,
+              "input": 94390,
+              "output": 273,
+              "cached": 73728,
+              "digest": "59ffd050ad1c335a67a535e57d7abd036c6875753b48bf2180f3885eb3798e2c",
+              "porridge": 0,
+              "valid": true,
+              "recent": 2,
+              "sent": "15/14"
+            },
+            {
+              "role": "auxiliary",
+              "system": 174,
+              "user": 109,
+              "chars": 283,
+              "status": 200,
+              "ms": 1519,
+              "input": 186,
+              "output": 62,
+              "cached": 0
+            }
+          ],
+          "phase": "committed",
+          "clock": {
+            "date": {
+              "year": 1649,
+              "month": 2,
+              "day": 16
+            },
+            "minute_of_day": 15
+          },
+          "closed": 14,
+          "clean": true,
+          "after": "16/14",
+          "repairs": [],
+          "first_writer_accepted": true,
+          "reopened": true,
+          "replay": true,
+          "fk": 0
+        },
+        {
+          "step": "sleep",
+          "accepted_sample": false,
+          "requests": [
+            {
+              "role": "writer",
+              "system": 141581,
+              "user": 5495,
+              "chars": 147076,
+              "status": 200,
+              "ms": 17253,
+              "input": 103244,
+              "output": 1262,
+              "cached": 90368,
+              "digest": "59ffd050ad1c335a67a535e57d7abd036c6875753b48bf2180f3885eb3798e2c",
+              "porridge": 0,
+              "valid": true,
+              "recent": 4,
+              "sent": "16/14"
+            },
+            {
+              "role": "writer",
+              "system": 141581,
+              "user": 5611,
+              "chars": 147192,
+              "status": 200,
+              "ms": 8323,
+              "input": 103320,
+              "output": 488,
+              "cached": 100608,
+              "digest": "59ffd050ad1c335a67a535e57d7abd036c6875753b48bf2180f3885eb3798e2c",
+              "porridge": 0,
+              "valid": true,
+              "recent": 4,
+              "sent": "16/14"
+            },
+            {
+              "role": "writer",
+              "system": 141581,
+              "user": 5611,
+              "chars": 147192,
+              "status": 200,
+              "ms": 7617,
+              "input": 103320,
+              "output": 441,
+              "cached": 103168,
+              "digest": "59ffd050ad1c335a67a535e57d7abd036c6875753b48bf2180f3885eb3798e2c",
+              "porridge": 0,
+              "valid": true,
+              "recent": 4,
+              "sent": "16/14"
+            }
+          ],
+          "phase": "failed",
+          "code": "INVALID_PROPOSAL",
+          "clock": {
+            "date": {
+              "year": 1649,
+              "month": 2,
+              "day": 16
+            },
+            "minute_of_day": 15
+          },
+          "closed": 14,
+          "clean": true,
+          "after": "16/14",
+          "repairs": [
+            [
+              "writing",
+              "No overnight sleep for closed_day"
+            ],
+            [
+              "writing",
+              "No overnight sleep for closed_day"
+            ],
+            [
+              "writing",
+              "No overnight sleep for closed_day"
+            ]
+          ],
+          "first_writer_accepted": false
+        }
+      ],
+      "preview": {
+        "system": 128757,
+        "user": 5179,
+        "porridge": 0
+      }
+    },
+    {
+      "run": 2,
+      "source_log_sha256": "c8c62455cb4d6d233ff65ba300b89f03c2a181f9223d4fac33d41a7eb34481f8",
+      "turns": [
+        {
+          "step": "midnight",
+          "accepted_sample": true,
+          "requests": [
+            {
+              "role": "writer",
+              "system": 129694,
+              "user": 5286,
+              "chars": 134980,
+              "status": 200,
+              "ms": 7161,
+              "input": 94483,
+              "output": 450,
+              "cached": 91392,
+              "digest": "59ffd050ad1c335a67a535e57d7abd036c6875753b48bf2180f3885eb3798e2c",
+              "porridge": 0,
+              "valid": true,
+              "recent": 2,
+              "sent": "15/14"
+            },
+            {
+              "role": "auxiliary",
+              "system": 174,
+              "user": 203,
+              "chars": 377,
+              "status": 200,
+              "ms": 1575,
+              "input": 252,
+              "output": 54,
+              "cached": 0
+            }
+          ],
+          "phase": "committed",
+          "clock": {
+            "date": {
+              "year": 1649,
+              "month": 2,
+              "day": 16
+            },
+            "minute_of_day": 15
+          },
+          "closed": 14,
+          "clean": true,
+          "after": "16/14",
+          "repairs": [],
+          "first_writer_accepted": true,
+          "reopened": true,
+          "replay": true,
+          "fk": 0
+        },
+        {
+          "step": "sleep",
+          "accepted_sample": true,
+          "requests": [
+            {
+              "role": "writer",
+              "system": 141581,
+              "user": 5808,
+              "chars": 147389,
+              "status": 200,
+              "ms": 7431,
+              "input": 103473,
+              "output": 468,
+              "cached": 99584,
+              "digest": "59ffd050ad1c335a67a535e57d7abd036c6875753b48bf2180f3885eb3798e2c",
+              "porridge": 0,
+              "valid": true,
+              "recent": 5,
+              "sent": "16/14"
+            },
+            {
+              "role": "auxiliary",
+              "system": 174,
+              "user": 354,
+              "chars": 528,
+              "status": 200,
+              "ms": 1470,
+              "input": 323,
+              "output": 49,
+              "cached": 0
+            }
+          ],
+          "phase": "committed",
+          "clock": {
+            "date": {
+              "year": 1649,
+              "month": 2,
+              "day": 16
+            },
+            "minute_of_day": 360
+          },
+          "closed": 15,
+          "clean": true,
+          "after": "16/15",
+          "repairs": [],
+          "first_writer_accepted": true,
+          "reopened": true,
+          "replay": true,
+          "fk": 0
+        },
+        {
+          "step": "morning",
+          "accepted_sample": true,
+          "requests": [
+            {
+              "role": "writer",
+              "system": 126498,
+              "user": 5906,
+              "chars": 132404,
+              "status": 200,
+              "ms": 5304,
+              "input": 92463,
+              "output": 317,
+              "cached": 77056,
+              "digest": "59ffd050ad1c335a67a535e57d7abd036c6875753b48bf2180f3885eb3798e2c",
+              "porridge": 0,
+              "valid": true,
+              "recent": 10,
+              "sent": "16/15"
+            },
+            {
+              "role": "auxiliary",
+              "system": 174,
+              "user": 282,
+              "chars": 456,
+              "status": 200,
+              "ms": 1425,
+              "input": 293,
+              "output": 43,
+              "cached": 0
+            }
+          ],
+          "phase": "committed",
+          "clock": {
+            "date": {
+              "year": 1649,
+              "month": 2,
+              "day": 16
+            },
+            "minute_of_day": 370
+          },
+          "closed": 15,
+          "clean": true,
+          "after": "16/15",
+          "repairs": [],
+          "first_writer_accepted": true,
+          "reopened": true,
+          "replay": true,
+          "fk": 0
+        },
+        {
+          "step": "legacy",
+          "accepted_sample": true,
+          "requests": [
+            {
+              "role": "auxiliary",
+              "system": 699,
+              "user": 2072,
+              "chars": 2771,
+              "status": 200,
+              "ms": 5671,
+              "input": 1434,
+              "output": 350,
+              "cached": 0
+            },
+            {
+              "role": "writer",
+              "system": 120164,
+              "user": 17732,
+              "chars": 137896,
+              "status": 200,
+              "ms": 7710,
+              "input": 96864,
+              "output": 558,
+              "cached": 75776,
+              "digest": "59ffd050ad1c335a67a535e57d7abd036c6875753b48bf2180f3885eb3798e2c",
+              "porridge": 0,
+              "valid": true,
+              "recent": 93,
+              "sent": "14/12"
+            },
+            {
+              "role": "auxiliary",
+              "system": 174,
+              "user": 371,
+              "chars": 545,
+              "status": 200,
+              "ms": 1508,
+              "input": 292,
+              "output": 47,
+              "cached": 0
+            }
+          ],
+          "phase": "committed",
+          "clock": {
+            "date": {
+              "year": 1649,
+              "month": 2,
+              "day": 14
+            },
+            "minute_of_day": 1148
+          },
+          "closed": 12,
+          "clean": true,
+          "after": "14/12",
+          "repairs": [],
+          "first_writer_accepted": true,
+          "reopened": true,
+          "replay": true,
+          "fk": 0
+        }
+      ],
+      "fork": {
+        "restored": "15/14",
+        "intact": true
+      },
+      "legacy_before": {
+        "version": "v27.0",
+        "history": 24,
+        "unchanged": true,
+        "milestone": {
+          "date": {
+            "year": 1649,
+            "month": 2,
+            "day": 12
+          },
+          "minute_of_day": 990
+        }
+      }
+    }
+  ],
+  "sample": {
+    "turns": 6,
+    "committed": 6,
+    "writer": {
+      "requests": 6,
+      "chars": 821916,
+      "input": 575992,
+      "output": 2424,
+      "cached": 434176,
+      "ms": 38803
+    },
+    "auxiliary": {
+      "requests": 7,
+      "chars": 5547,
+      "input": 3106,
+      "output": 636,
+      "cached": 0,
+      "ms": 14700
+    },
+    "total": {
+      "requests": 13,
+      "chars": 827463,
+      "input": 579098,
+      "output": 3060,
+      "cached": 434176,
+      "ms": 53503
+    }
+  },
+  "all": {
+    "turns": 8,
+    "committed": 7,
+    "writer": {
+      "requests": 10,
+      "chars": 1398212,
+      "input": 980266,
+      "output": 4888,
+      "cached": 802048,
+      "ms": 77080
+    },
+    "auxiliary": {
+      "requests": 8,
+      "chars": 5830,
+      "input": 3292,
+      "output": 698,
+      "cached": 0,
+      "ms": 16219
+    },
+    "total": {
+      "requests": 18,
+      "chars": 1404042,
+      "input": 983558,
+      "output": 5586,
+      "cached": 802048,
+      "ms": 93299
+    }
+  }
+}

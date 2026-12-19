@@ -1,5 +1,7 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { OFFICIAL_BOOKS } from '../../shared/storyBooks.mjs';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  fetchStoryOverrideStatus,
   listEditableChapters,
   readEditableSection,
   readSupplementRuleText,
@@ -23,16 +25,42 @@ interface SharedEditorCallbacks {
   compact?: boolean;
 }
 
-/**
- * 1. 🟣🔵 常驻内容编辑器（主持手册 00 / 人物设定 01，选章即改、保存即生效）
- */
+interface BookEditorProps extends SharedEditorCallbacks {
+  initialBook?: string;
+  editableBooks?: readonly string[];
+  activeBooks?: readonly string[];
+  onBookChange?: (book: string) => void;
+}
+
 export function PermanentDocEditor({
   initialBook = '01_人物.md',
+  editableBooks,
+  activeBooks = [],
+  onBookChange,
   onSaved,
   onError,
   compact = false
-}: SharedEditorCallbacks & { initialBook?: '00_开团与主持手册.md' | '01_人物.md' }) {
-  const [book, setBook] = useState<'00_开团与主持手册.md' | '01_人物.md'>(initialBook);
+}: BookEditorProps) {
+  const [book, setBook] = useState(initialBook);
+  const [available, setAvailable] = useState<readonly string[]>(OFFICIAL_BOOKS);
+  const books = editableBooks ?? available;
+  const active = books.filter((path) => activeBooks.includes(path));
+  const others = books.filter((path) => !activeBooks.includes(path));
+  const reportError = useRef(onError);
+  const request = useRef(0);
+  useEffect(() => { reportError.current = onError; }, [onError]);
+
+  useEffect(() => {
+    if (editableBooks) return;
+    let current = true;
+    void fetchStoryOverrideStatus().then((status) => {
+      if (current && status.editableBooks) setAvailable(status.editableBooks);
+    }).catch(() => {
+      if (current) reportError.current?.('未能刷新剧本目录');
+    });
+    return () => { current = false; };
+  }, [editableBooks]);
+
   const [chapters, setChapters] = useState<EditableChapterItem[]>([]);
   const [selectedTarget, setSelectedTarget] = useState('');
   const [headingLine, setHeadingLine] = useState('');
@@ -41,41 +69,43 @@ export function PermanentDocEditor({
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
 
-  const loadChapter = useCallback(
-    async (fileName: '00_开团与主持手册.md' | '01_人物.md', target: string) => {
-      if (!target) return;
-      setLoading(true);
-      try {
-        const data = await readEditableSection(fileName, target);
-        setSelectedTarget(target);
-        setHeadingLine(data.headingLine);
-        setDraft(data.body);
-        setSavedDraft(data.body);
-      } catch (err) {
-        onError?.(err instanceof Error ? err.message : '读取章节失败');
-      } finally {
-        setLoading(false);
-      }
-    },
-    [onError]
-  );
+  const loadChapter = useCallback(async (fileName: string, target: string) => {
+    if (!target) return;
+    const id = ++request.current;
+    setLoading(true);
+    try {
+      const data = await readEditableSection(fileName, target);
+      if (id !== request.current) return;
+      setSelectedTarget(target);
+      setHeadingLine(data.headingLine);
+      setDraft(data.body);
+      setSavedDraft(data.body);
+    } catch (err) {
+      if (id === request.current) reportError.current?.(err instanceof Error ? err.message : '读取章节失败');
+    } finally {
+      if (id === request.current) setLoading(false);
+    }
+  }, []);
 
   useEffect(() => {
-    let active = true;
+    const id = ++request.current;
     setLoading(true);
+    setChapters([]);
+    setSelectedTarget('');
+    setHeadingLine('');
+    setDraft('');
+    setSavedDraft('');
     void listEditableChapters(book).then((list) => {
-      if (!active) return;
+      if (id !== request.current) return;
       setChapters(list);
-      const first = list[0];
-      if (first) {
-        void loadChapter(book, first.target);
-      } else {
-        setLoading(false);
-      }
+      if (list[0]) void loadChapter(book, list[0].target);
+      else setLoading(false);
+    }).catch((err) => {
+      if (id !== request.current) return;
+      setLoading(false);
+      reportError.current?.(err instanceof Error ? err.message : '读取目录失败');
     });
-    return () => {
-      active = false;
-    };
+    return () => { ++request.current; };
   }, [book, loadChapter]);
 
   const dirty = draft !== savedDraft;
@@ -106,35 +136,35 @@ export function PermanentDocEditor({
 
   return (
     <div className={`w-inline-editor ${compact ? 'is-compact' : ''}`}>
-      <div className="w-inline-top-row">
-        <div className="w-seg-switch" role="tablist" aria-label="选择常驻文档">
-          <button
-            type="button"
-            className={`w-seg-btn ${book === '00_开团与主持手册.md' ? 'is-active' : ''}`}
-            onClick={() => setBook('00_开团与主持手册.md')}
-          >
-            <i className="prompt-vp-swatch is-purple" />
-            <span>主持手册 (00)</span>
-          </button>
-          <button
-            type="button"
-            className={`w-seg-btn ${book === '01_人物.md' ? 'is-active' : ''}`}
-            onClick={() => setBook('01_人物.md')}
-          >
-            <i className="prompt-vp-swatch is-blue" />
-            <span>人物设定 (01)</span>
-          </button>
-        </div>
-        <span className="w-inline-hint">每轮必读 · 保存即生效</span>
-      </div>
+      <select
+        className="w-inline-select"
+        aria-label="选择剧本文稿或分册"
+        value={book}
+        disabled={saving || dirty}
+        onChange={(e) => {
+          setBook(e.target.value);
+          onBookChange?.(e.target.value);
+        }}
+      >
+        {!books.includes(book) && <option disabled value={book}>{book}（未装载）</option>}
+        {active.length > 0 && (
+          <optgroup label="本轮装载">
+            {active.map((path) => <option key={path}>{path}</option>)}
+          </optgroup>
+        )}
+        <optgroup label={active.length ? '其他文稿' : '剧本文稿'}>
+          {others.map((path) => <option key={path}>{path}</option>)}
+        </optgroup>
+      </select>
 
       <select
         className="w-inline-select"
         value={selectedTarget}
-        disabled={loading || chapters.length === 0}
+        disabled={loading || saving || dirty || chapters.length === 0}
         onChange={(e) => void loadChapter(book, e.target.value)}
         aria-label="选择要编辑的章节"
       >
+        {!selectedTarget && <option value="">{loading ? '正在读取章节…' : '请选择章节'}</option>}
         {chapters.map((c) => (
           <option key={`${c.file}_${c.target}`} value={c.target}>
             {c.depth >= 3 ? '　· ' : ''}
@@ -156,15 +186,17 @@ export function PermanentDocEditor({
         className="w-inline-textarea mac-scroll"
         rows={compact ? 12 : 14}
         value={draft}
-        disabled={loading}
+        disabled={loading || saving || !selectedTarget}
         onChange={(e) => setDraft(e.target.value)}
         placeholder={loading ? '正在读取章节内容…' : '直接修改本节正文，保存后下一轮或点重Roll即生效…'}
       />
 
       <div className="w-inline-foot">
         <span className="w-inline-dirty">
-          {dirty ? '有未保存改动' : '已与当前剧本同步'}
+          {dirty ? '有未保存改动' : loading ? '正在读取…' : selectedTarget ? '已与当前剧本同步' : '暂无可编辑章节'}
         </span>
+        {dirty && <button type="button" className="prompt-vp-act-btn" disabled={saving}
+          onClick={() => setDraft(savedDraft)}>撤销修改</button>}
         <button
           type="button"
           className="prompt-vp-act-btn is-primary"

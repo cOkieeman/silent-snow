@@ -10,7 +10,8 @@ export function matter(note: string) {
 
 // Only the writer's copy is condensed. The complete ordered journal remains
 // in the branch. Repeated names take their last position, including A→B→A.
-export function privateJournal(all: readonly string[], raw: readonly string[], labeled: readonly string[], spare: number) {
+export function privateJournal(all: readonly string[], raw: readonly string[], labeled: readonly string[], spare: number,
+  onOmitted?: () => void) {
   const latest = new Map<string, number>();
   all.forEach((note, i) => {
     const entry = matter(note);
@@ -38,14 +39,14 @@ export function privateJournal(all: readonly string[], raw: readonly string[], l
   }
   // An explicitly pending matter can outlive the 9,000-character private
   // window. Take only whole entries within the reserved space.
-  if (start > 0 && spare > 0 && latest.size) {
-    let remaining = Math.min(spare, 1200);
-    for (let i = start - 1; i >= 0 && remaining > 0; i--) {
+  if (start > 0 && latest.size) {
+    let remaining = Math.min(spare, 4000);
+    for (let i = start - 1; i >= 0; i--) {
       const note = all[i]!;
       const entry = matter(note);
       if (!entry?.pending || latest.get(entry.name) !== i) continue;
       const cost = JSON.stringify(note).length + 1 + (pending.length ? 0 : JSON.stringify({ 待办事项: [] }).length);
-      if (cost > remaining) break;
+      if (cost > remaining) { onOmitted?.(); continue; }
       pending.unshift(note);
       remaining -= cost;
     }

@@ -13,6 +13,7 @@ import { migration010 } from "../../migrations/010-story-v24-1";
 import { migration011 } from "../../migrations/011-story-v24-5";
 import { migration012 } from "../../migrations/012-story-v25-1";
 import { migration013 } from "../../migrations/013-story-v26-5";
+import { migration014 } from "../../migrations/014-story-v27-0";
 import { legacyStoryReleases, sourceInventory, storyVersion } from "../retrieval/manifest";
 import { parseArchive, type ArchiveData } from "./archive";
 import { identifier, object, remapCampaign, type RecordValue } from "./records";
@@ -22,7 +23,7 @@ import { updateOperationDisplays } from "./legacy-display.js";
 export { StoryTransaction } from "./transaction";
 export type { ArchiveData, StorageTable };
 
-const latestMigration = 13;
+const latestMigration = 14;
 const pendingMigrations = new WeakMap<SqliteDriver, Promise<void>>();
 // Both directions use deferred foreign keys. Inserting candidates last makes SQLite
 // re-read every turn's growing parent_history twice for every candidate.
@@ -148,8 +149,15 @@ export class SqliteRepository {
         if (versions.length < 13) {
           await verifyLegacyRelease(db, "v25.1");
           for (const sql of migration013) await db.exec(sql);
-          await db.run("INSERT INTO xl_story_releases(story_version,content_hash) VALUES (?,?)", [storyVersion, contentHash]);
+          await db.run("INSERT INTO xl_story_releases(story_version,content_hash) VALUES (?,?)",
+            ["v26.5", legacyStoryReleases["v26.5"]]);
           await db.run("INSERT INTO xl_migrations(version) VALUES (13)");
+        }
+        if (versions.length < 14) {
+          await verifyLegacyRelease(db, "v26.5");
+          for (const sql of migration014) await db.exec(sql);
+          await db.run("INSERT INTO xl_story_releases(story_version,content_hash) VALUES (?,?)", [storyVersion, contentHash]);
+          await db.run("INSERT INTO xl_migrations(version) VALUES (14)");
           if ((await db.query("PRAGMA foreign_key_check")).length) throw new Error("Foreign key check failed after migration");
         }
         if (await new StoryTransaction(db).contentHash() !== contentHash) throw new Error("Story content version mismatch");

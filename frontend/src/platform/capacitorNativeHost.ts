@@ -1,4 +1,5 @@
 import { Capacitor, CapacitorHttp, registerPlugin } from '@capacitor/core';
+import { isLegacyManual } from '../../shared/storyBooks.mjs';
 import { createRecallClient } from '../../recall/client.mjs';
 
 /**
@@ -465,7 +466,7 @@ export function setMobileStoryOverrideFiles(files: Record<string, string>): void
       localStorage.setItem(MOBILE_STORY_OVERRIDE_KEY, JSON.stringify(files));
     }
   } catch {
-    // ignore storage quota errors
+    throw new Error('文稿未能保存，请检查设备可用空间或存储权限');
   }
   resetMobileEngineRuntime();
 }
@@ -478,7 +479,19 @@ export const getAndroidStoryOverrideFiles = getMobileStoryOverrideFiles;
 export const setAndroidStoryOverrideFiles = setMobileStoryOverrideFiles;
 export const resetAndroidEngineRuntime = resetMobileEngineRuntime;
 
-export function createMobileStorySourceLoader(baseDir = './xueluo-story/'): MobileStorySourceLoader {
+export function createMobileStorySourceLoader(
+  baseDir = './xueluo-story/',
+  stagedFiles?: Record<string, string>
+): MobileStorySourceLoader {
+  const override = (path: string) => {
+    const files = stagedFiles ?? getMobileStoryOverrideFiles();
+    // A full legacy manual must not inherit the bundled modular manifest.
+    if (path === '索引/装载.json' && isLegacyManual(files['00_开团与主持手册.md'] ?? '')) {
+      throw new Error('旧版整本不使用分册清单');
+    }
+    return files[path];
+  };
+
   const resolveAssetUrl = (relPath: string): string => {
     const clean = relPath.replace(/\\/g, '/').replace(/^\/+/, '');
     const encoded = clean
@@ -491,10 +504,8 @@ export function createMobileStorySourceLoader(baseDir = './xueluo-story/'): Mobi
   return {
     async readText(relPath: string): Promise<string> {
       const clean = relPath.replace(/\\/g, '/').replace(/^\/+/, '');
-      const overrides = getMobileStoryOverrideFiles();
-      if (typeof overrides[clean] === 'string') {
-        return overrides[clean];
-      }
+      const content = override(clean);
+      if (typeof content === 'string') return content;
       const res = await fetch(resolveAssetUrl(clean));
       if (!res.ok) {
         throw new Error(`Story asset unreadable (${res.status}): ${relPath}`);
@@ -503,10 +514,8 @@ export function createMobileStorySourceLoader(baseDir = './xueluo-story/'): Mobi
     },
     async readBytes(relPath: string): Promise<Uint8Array> {
       const clean = relPath.replace(/\\/g, '/').replace(/^\/+/, '');
-      const overrides = getMobileStoryOverrideFiles();
-      if (typeof overrides[clean] === 'string') {
-        return new TextEncoder().encode(overrides[clean]);
-      }
+      const content = override(clean);
+      if (typeof content === 'string') return new TextEncoder().encode(content);
       const res = await fetch(resolveAssetUrl(clean));
       if (!res.ok) {
         throw new Error(`Story asset unreadable (${res.status}): ${relPath}`);

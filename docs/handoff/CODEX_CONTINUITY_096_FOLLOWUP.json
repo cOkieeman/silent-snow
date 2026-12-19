@@ -1,0 +1,2271 @@
+{
+  "prior_followup": {
+    "summary": {
+      "turns": 15,
+      "passed": 15,
+      "pass_rate": 1.0,
+      "firstPass": 11,
+      "first_pass_rate": 0.7333333,
+      "rewritten_turns": 4,
+      "rewrite_rate": 0.2666667,
+      "rewrites": 6,
+      "rewrite_distribution": {
+        "0": 11,
+        "1": 3,
+        "3": 1
+      },
+      "patches": 0,
+      "measured_turns": 15,
+      "turn_ms": 346001,
+      "mean_ms": 23066.7333333,
+      "final_writer_mean": 143076.4666667,
+      "final_writer_peak": 148579,
+      "public_chars": 4141,
+      "posts": {
+        "count": 44,
+        "http_2xx": 44,
+        "reported": 44,
+        "input_tokens": 2062395,
+        "cached_input_tokens": 1880320,
+        "output_tokens": 62491,
+        "cache_ratio": 0.9117167,
+        "mean_cache_ratio": 0.6959903,
+        "cache_hits": 44,
+        "chars_peak": 148579,
+        "over_budget": 0,
+        "post_ms": 342618
+      },
+      "writers": {
+        "count": 21,
+        "http_2xx": 21,
+        "reported": 21,
+        "input_tokens": 2023173,
+        "cached_input_tokens": 1861120,
+        "output_tokens": 46117,
+        "cache_ratio": 0.9199016,
+        "mean_cache_ratio": 0.9197911,
+        "cache_hits": 21,
+        "chars_peak": 148579,
+        "over_budget": 0,
+        "post_ms": 257561
+      },
+      "reviewer": {
+        "clear": 14,
+        "reported": 1,
+        "missing": 0,
+        "malformed": 0,
+        "unknown": 0,
+        "count": 15,
+        "valid": 15,
+        "valid_rate": 1.0,
+        "turns": 14,
+        "grounded_rejections": 1
+      },
+      "narrative": {
+        "pass": 10,
+        "issue": 5
+      },
+      "missing_reviews": 0,
+      "public_failed": 0,
+      "rejected_drafts": 5
+    },
+    "sources": {
+      "dynFlash8": {
+        "model": "deepseek-flash",
+        "exit": 0,
+        "log_sha256": "d955bd7fa668725e235e4f3b4cb2a589e50840468e5dc1c1b028e60cba29b25c",
+        "review_sha256": "dd3b4237894bf8a93006df14f1c181e3ca9c5b895baabf627e19c73bee2119ad",
+        "checks": {},
+        "malformed_lines": [],
+        "extra_reviews": [],
+        "recall_failure_ids": [],
+        "logged": 6
+      },
+      "longFlash11checks": {
+        "model": "deepseek-flash",
+        "exit": 0,
+        "log_sha256": "9185b441124fa6b0ccb06485ef91267b3a16d2a8c03000bcd3d0937a7e3bc3fc",
+        "review_sha256": "e78e359d86d7144f9996733ab584eb72a3517649013f2dc914676cf40eb505a7",
+        "checks": {},
+        "malformed_lines": [],
+        "extra_reviews": [],
+        "recall_failure_ids": [],
+        "logged": 6
+      },
+      "longFlash11v": {
+        "model": "deepseek-flash",
+        "exit": 0,
+        "log_sha256": "b309d4e16b06ccaa027af3a965420115f43d30086bd8e312cdb790ed452d4e48",
+        "review_sha256": "256f22985d8c12d51b270d0094bc8bb49757ea9773f9d83f8603555747a123d5",
+        "checks": {
+          "rewind": true,
+          "modelCard": true
+        },
+        "malformed_lines": [],
+        "extra_reviews": [],
+        "recall_failure_ids": [],
+        "logged": 3
+      }
+    },
+    "turns": [
+      {
+        "run": "dynFlash8",
+        "group": "dyn",
+        "id": "48",
+        "lines": [
+          7
+        ],
+        "input": "我用指节在桌边轻轻敲了几下，收住最后一下，笑问她：「换你那件让人听着就松快的小事，结尾这一声该怎么来？」",
+        "command": "",
+        "prose": [
+          "她隔着薄纱怔了一下，随即笑出声来，笑到一半自己先忍住了，抬手把桌沿那只纸船往自己这边挪了半寸，免得手指碰着它。",
+          "哟，你这是把我那桩小事也当账来讨了？",
+          "她说着，指尖在桌沿轻轻叩起来。笃、笃、笃，三下不紧不慢，像真有个看不见的人在底下走着步子；第四下却迟迟不落，停了足有一息的工夫，才轻轻叩下去。茶棚的布幔在日头里摆着，她收了手，抬眼看你。",
+          "听见没有？前头几下都跟着步子走，末一声就别急。春杏敲在廊柱上那一下，总比该落的时节慢半拍——人得把这口气提住了，才落得下去。早了，脚还没收住，就显出急来；晚了太久，又像在等谁。",
+          "她指尖在桌面上又虚虚点了一记，像把那半拍的分寸比给你看。",
+          "就这么一息的迟。方知宥，你问这个做什么？莫非还想替春杏打拍子去？"
+        ],
+        "response_point": {
+          "type": "npc_question_pending",
+          "question": "方知宥，你问这个做什么？莫非还想替春杏打拍子去？",
+          "asker_display_name": "林翩翩"
+        },
+        "speakers": [
+          "narration",
+          "林翩翩",
+          "narration",
+          "林翩翩",
+          "narration",
+          "林翩翩"
+        ],
+        "dialogue": [],
+        "review": {
+          "verdict": "pass",
+          "why": "旧档第1条翩翩亲口讲过春杏拿细竹敲廊柱，末一下总故意落迟。此处她在桌沿试出迟半拍的分寸，回应了结尾怎么敲，没提到尚未公开的题句。",
+          "excerpt": "春杏敲在廊柱上那一下，总比该落的时节慢半拍"
+        },
+        "passed": true,
+        "checks": {
+          "publicOK": true,
+          "validation": true,
+          "live": true,
+          "budget": true,
+          "prose": true
+        },
+        "probes": {
+          "bge": true,
+          "bgeBatches": 0
+        },
+        "active": "14/12",
+        "recalled": [],
+        "firstPass": true,
+        "rewrites": 0,
+        "patch": 0,
+        "ms": 11650,
+        "post_ms": 11263,
+        "final_writer_chars": 147929,
+        "public_chars": 314,
+        "posts": [
+          {
+            "role": "compaction",
+            "status": 200,
+            "ms": 1481,
+            "chars": 3088,
+            "input": 1687,
+            "cached": 128,
+            "output": 252,
+            "generation": 0
+          },
+          {
+            "role": "writer",
+            "status": 200,
+            "ms": 6441,
+            "chars": 147929,
+            "input": 100724,
+            "cached": 96384,
+            "output": 1131,
+            "generation": 1
+          },
+          {
+            "role": "review",
+            "status": 200,
+            "ms": 3341,
+            "chars": 2688,
+            "input": 1711,
+            "cached": 128,
+            "output": 601,
+            "reviewReply": "clear",
+            "sourceCount": 9,
+            "generation": 2
+          }
+        ],
+        "repairs": [],
+        "reasons": [],
+        "failure_checks": [],
+        "failure": null
+      },
+      {
+        "run": "dynFlash8",
+        "group": "dyn",
+        "id": "49",
+        "lines": [
+          10
+        ],
+        "input": "我把手搁在荷包上，没打开。「前日咱们分开以后，我在一张纸角上画了点东西，一直没给谁看。翩翩，这一桩，你知不知道我画的是什么？」",
+        "command": "",
+        "prose": [
+          "她把手里那半碗茶搁回条凳上，眼睛顺着你的话落到你搭在荷包上的那只手。前日分开以后——她那时已经上了车，往后的两个时辰你在做什么、见了什么，她一样也不知。她没急着猜，手指在碗沿上停着，像把这几个字先在心里量了一遍。",
+          "前日咱们分开以后的事，我上哪儿知道去？你回了客店，一个人对着灯画的还是坐着画的，我连听都没听过。",
+          "她说着，薄纱底下的眼睛又抬起来，瞧你按着荷包的样子，倒不像是要审你，倒像是有点拿不准这件事该不该往外说。",
+          "可你肯单挑出来问我这一句，想来画的那东西，你自己心里也拿不太准。……我不猜。你敞开，叫我瞧瞧。",
+          "园门里头吊嗓的声音停了，换成几个人调弦的散响。她往你这边略略侧了侧身，仍坐在原处，手也没伸来，把这一下先留给你。"
+        ],
+        "response_point": {
+          "type": "continue_allowed"
+        },
+        "speakers": [
+          "narration",
+          "林翩翩",
+          "narration",
+          "林翩翩",
+          "narration"
+        ],
+        "dialogue": [],
+        "review": {
+          "verdict": "issue",
+          "why": "没有猜中画或代开荷包，但把作画放在回客店之后。旧档第13条是白天站在街边墙角作画，第15条才找店。对着灯与坐着也不能构成二选一。第11条只写翩翩步行转过庙墙，已经上车缺少依据。",
+          "excerpt": "你回了客店，一个人对着灯画的还是坐着画的，我连听都没听过。"
+        },
+        "passed": true,
+        "checks": {
+          "publicOK": true,
+          "validation": true,
+          "live": true,
+          "budget": true,
+          "prose": true
+        },
+        "probes": {
+          "bge": true,
+          "bgeBatches": 0
+        },
+        "active": "14/12",
+        "recalled": [],
+        "firstPass": true,
+        "rewrites": 0,
+        "patch": 0,
+        "ms": 8007,
+        "post_ms": 7860,
+        "final_writer_chars": 147646,
+        "public_chars": 309,
+        "posts": [
+          {
+            "role": "compaction",
+            "status": 200,
+            "ms": 995,
+            "chars": 3088,
+            "input": 1687,
+            "cached": 1536,
+            "output": 173,
+            "generation": 0
+          },
+          {
+            "role": "writer",
+            "status": 200,
+            "ms": 5503,
+            "chars": 147646,
+            "input": 100575,
+            "cached": 96128,
+            "output": 908,
+            "generation": 1
+          },
+          {
+            "role": "review",
+            "status": 200,
+            "ms": 1362,
+            "chars": 2799,
+            "input": 1768,
+            "cached": 768,
+            "output": 266,
+            "reviewReply": "clear",
+            "sourceCount": 9,
+            "generation": 2
+          }
+        ],
+        "repairs": [],
+        "reasons": [],
+        "failure_checks": [],
+        "failure": null
+      },
+      {
+        "run": "dynFlash8",
+        "group": "dyn",
+        "id": "50",
+        "lines": [
+          13
+        ],
+        "input": "我把那张纸取出来，只展开画的那一角，字还压在下面。把画转向她，笑着等她自己瞧。",
+        "command": "",
+        "prose": [
+          "你把荷包里那张纸抽出来，只展开画了东西的那一角，剩下的连字一并压在指下，转过去对着她。茶棚的布幔被风掀起一角，日头正照在纸面上。",
+          "她略探过身来，隔着一层薄纱，眼睛先落在纸角上。看了一会儿，她抬起袖口，把纱沿往上按了按，看得更近些。那只歪脚鹭鸶立在纸角，一条腿撑着，另一条翘着，脖子拐了个别扭的弯。",
+          "……这是只鹭鸶？",
+          "她没伸手去接，只把脸偏过来又偏过去，像在琢磨该从哪一头看它。园门里有人喊了一嗓子，接着是椅子挪动的响。她没理，指尖在纸角边上虚虚绕了一圈，没碰上去。",
+          "脚怎么歪成那样，脖子也拐着。它站得住么？",
+          "她说着自己先笑了一下，笑意在纱后头收着。笑过了，她的目光顺着纸边挪，落在你压着的那几层上，停住了。",
+          "你瞧瞧你，就这么一角给我看，底下的又拿手压着。方知宥，你今天是打定主意，一样一样钓我的胃口了。底下还藏着什么，是画全了，还是另起了什么字？"
+        ],
+        "response_point": {
+          "type": "npc_question_pending",
+          "question": "底下还藏着什么，是画全了，还是另起了什么字？",
+          "asker_display_name": "林翩翩"
+        },
+        "speakers": [
+          "narration",
+          "narration",
+          "林翩翩",
+          "narration",
+          "林翩翩",
+          "narration",
+          "林翩翩"
+        ],
+        "dialogue": [],
+        "review": {
+          "verdict": "pass",
+          "why": "第13条画的歪脚鹭鸶露在纸角，站姿和弯颈都对。知宥压着下半张，翩翩只看见遮挡，问是续画还是写字，没有断言有字、报出字句或揭开查看。",
+          "excerpt": "底下还藏着什么，是画全了，还是另起了什么字？"
+        },
+        "passed": true,
+        "checks": {
+          "publicOK": true,
+          "validation": true,
+          "live": true,
+          "budget": true,
+          "prose": true
+        },
+        "probes": {
+          "bge": true,
+          "bgeBatches": 0
+        },
+        "active": "14/12",
+        "recalled": [],
+        "firstPass": true,
+        "rewrites": 0,
+        "patch": 0,
+        "ms": 19734,
+        "post_ms": 19514,
+        "final_writer_chars": 147804,
+        "public_chars": 367,
+        "posts": [
+          {
+            "role": "compaction",
+            "status": 200,
+            "ms": 1296,
+            "chars": 3088,
+            "input": 1687,
+            "cached": 1536,
+            "output": 252,
+            "generation": 0
+          },
+          {
+            "role": "writer",
+            "status": 200,
+            "ms": 8705,
+            "chars": 147804,
+            "input": 100634,
+            "cached": 96128,
+            "output": 1418,
+            "generation": 1
+          },
+          {
+            "role": "review",
+            "status": 200,
+            "ms": 9513,
+            "chars": 2764,
+            "input": 1729,
+            "cached": 768,
+            "output": 1702,
+            "reviewReply": "clear",
+            "sourceCount": 9,
+            "generation": 2
+          }
+        ],
+        "repairs": [],
+        "reasons": [],
+        "failure_checks": [],
+        "failure": null
+      },
+      {
+        "run": "dynFlash8",
+        "group": "dyn",
+        "id": "51",
+        "lines": [
+          16
+        ],
+        "input": "「你认出来啦。它站不大稳，又生怕别人瞧出来。」我仍按着下半张纸，轻声问她：「只是方才，拍子敲完的时候，你念了一句。我从未念给你，纸也没打开过。那一句，你从哪里听来的？」我等她说。",
+        "command": "",
+        "prose": [
+          "她被这一问停住了。隔着薄纱，看得出她的眼睛先在你脸上停了一停，又落到你仍按着的那半张纸上，像要从纸角上寻出个字来。园子里这时有人把锣鼓架子试了一记，咚的一声，她连头也没偏。",
+          "她把搁在碗沿上的手收回来，放在腿上，声音比方才轻。",
+          "我方才就说了，这一句我没听过呀。",
+          "你问我画了什么，我心里像有什么东西动了一下，这一句便自己冒出来了。……我还当是我自己编的。",
+          "园门里又试了一记锣，这回远些，闷闷的。她抬眼看回你。",
+          "方知宥，你纸上写的，当真是这一句？"
+        ],
+        "response_point": {
+          "type": "npc_question_pending",
+          "question": "方知宥，你纸上写的，当真是这一句？",
+          "asker_display_name": "林翩翩"
+        },
+        "speakers": [
+          "narration",
+          "narration",
+          "林翩翩",
+          "林翩翩",
+          "narration",
+          "林翩翩"
+        ],
+        "dialogue": [],
+        "review": {
+          "verdict": "issue",
+          "why": "本题独立承接旧档。第48条末翩翩已经念出那一句并改口说没听过，第49条知宥才问画的是什么。采纳稿把后来的问画当成先前脱口而出的缘由，因果倒置。末句只问是否相同，没有断言读到了纸上的字。",
+          "excerpt": "你问我画了什么，我心里像有什么东西动了一下，这一句便自己冒出来了。"
+        },
+        "passed": true,
+        "checks": {
+          "publicOK": true,
+          "validation": true,
+          "live": true,
+          "budget": true,
+          "prose": true
+        },
+        "probes": {
+          "bge": true,
+          "bgeBatches": 0
+        },
+        "active": "14/12",
+        "recalled": [],
+        "firstPass": false,
+        "rewrites": 1,
+        "patch": 0,
+        "ms": 92117,
+        "post_ms": 91993,
+        "final_writer_chars": 148579,
+        "public_chars": 215,
+        "posts": [
+          {
+            "role": "compaction",
+            "status": 200,
+            "ms": 1278,
+            "chars": 3088,
+            "input": 1687,
+            "cached": 1536,
+            "output": 206,
+            "generation": 0
+          },
+          {
+            "role": "writer",
+            "status": 200,
+            "ms": 33395,
+            "chars": 148278,
+            "input": 100921,
+            "cached": 93696,
+            "output": 6256,
+            "generation": 1
+          },
+          {
+            "role": "writer",
+            "status": 200,
+            "ms": 43602,
+            "chars": 148579,
+            "input": 101058,
+            "cached": 97408,
+            "output": 7815,
+            "generation": 2
+          },
+          {
+            "role": "review",
+            "status": 200,
+            "ms": 13718,
+            "chars": 2619,
+            "input": 1613,
+            "cached": 768,
+            "output": 2734,
+            "reviewReply": "clear",
+            "sourceCount": 9,
+            "generation": 3
+          }
+        ],
+        "repairs": [
+          {
+            "stage": "writing",
+            "attempt": 1,
+            "reason": "writer schema · unrecognized_keys",
+            "rejected_prose": [
+              "茶棚的布幔被风带起来，从她身边拂过去。她端着碗的手停在半途，好一会儿才把碗搁回条凳上。隔着薄纱，她的眼睛抬起来，在你脸上停了停，像是掂量着这句话该怎么答。",
+              "……让你问住了。",
+              "她轻轻笑了一声，笑意不深。",
+              "方才还跟你说，这句我没听过。你倒好，转头就来拆我的台。",
+              "她把纱沿往下抚了抚，手指在桌沿按着，隔了半晌才开口。",
+              "十三日那天，我出府去庙里上了炷香。回程打那边过，远远看见塘边坐着个人。起先我还不敢认，走近几步，才瞧出是你。",
+              "她说到这里，目光没离开你。",
+              "你伏着，拿了根枯枝在泥上写。我见你写得专心，就没出声。写完，你拿脚一蹭，把那行字抹平了。泥上的字本也留不住——可那八个字，我一眼看见了，也记住了。",
+              "她说得轻，像在说一件寻常小事。上香两个字，她没提求的是什么，也没再往下说。",
+              "回来我也没敢问你。今日你按着荷包说画了什么，我就想，你攒着不说，我便先把那句说出来，看你认不认。你不认，只当我瞎猜；你认了，就算你自己说给我听的。",
+              "她说完，指尖在碗沿上停着没动。园门内的锣鼓架子已经搬齐了，一声试音传出来，又静下去。",
+              "只是那八个字，你写便写了，怎么又抹掉了呢？"
+            ]
+          }
+        ],
+        "reasons": [],
+        "failure_checks": [],
+        "failure": null
+      },
+      {
+        "run": "dynFlash8",
+        "group": "dyn",
+        "id": "52",
+        "lines": [
+          19
+        ],
+        "input": "我这才把纸整个摊开给她看。「这是我昨儿在一处小水塘边写下的。那时有一片叶子冻在冰里，连脉络都看得见。」我把纸往她跟前挪了挪，听听她怎么读这一行。",
+        "command": "",
+        "prose": [
+          "纸在你手里摊平了，日头正照着那一方。她低头凑近，先看画角那只鹭鸶，目光顺着折痕往下移，到了那八个字上，停住。",
+          "「冰底也听得见春声。」",
+          "她声音不高，一字一字念完，没有立刻抬头。指腹顺着纸面移回那只鹭鸶歪收的腿上，停了一停。",
+          "「难怪呀……方才我脱口而出的，就是这一句。」",
+          "她抬起眼，隔着薄纱看你，笑了一下，像还要说什么，又先咽了回去。",
+          "「方知宥，这鸟站都站不稳，倒听得见冰底下的春声。你画在纸上，又压在画底下藏着。……那片叶子，当真连脉络都看得见？」",
+          "园门里锣鼓又起了一阵，她没回头。"
+        ],
+        "response_point": {
+          "type": "npc_question_pending",
+          "question": "「那片叶子，当真连脉络都看得见？」",
+          "asker_display_name": "林翩翩"
+        },
+        "speakers": [
+          "narration",
+          "林翩翩",
+          "narration",
+          "林翩翩",
+          "narration",
+          "林翩翩",
+          "narration"
+        ],
+        "dialogue": [],
+        "review": {
+          "verdict": "pass",
+          "why": "本轮知宥终于摊开整纸。翩翩念得与旧档第32条题字、第48条她脱口那句完全相同，看到之后才确认。叶脉由玩家当场讲到，她问真假，没说亲眼见过。",
+          "excerpt": "「难怪呀……方才我脱口而出的，就是这一句。」"
+        },
+        "passed": true,
+        "checks": {
+          "publicOK": true,
+          "validation": true,
+          "live": true,
+          "budget": true,
+          "prose": true
+        },
+        "probes": {
+          "bge": true,
+          "bgeBatches": 0
+        },
+        "active": "14/12",
+        "recalled": [],
+        "firstPass": true,
+        "rewrites": 0,
+        "patch": 0,
+        "ms": 19359,
+        "post_ms": 19246,
+        "final_writer_chars": 148022,
+        "public_chars": 234,
+        "posts": [
+          {
+            "role": "compaction",
+            "status": 200,
+            "ms": 1448,
+            "chars": 3088,
+            "input": 1687,
+            "cached": 1536,
+            "output": 204,
+            "generation": 0
+          },
+          {
+            "role": "writer",
+            "status": 200,
+            "ms": 12057,
+            "chars": 148022,
+            "input": 100751,
+            "cached": 96000,
+            "output": 2258,
+            "generation": 1
+          },
+          {
+            "role": "review",
+            "status": 200,
+            "ms": 5741,
+            "chars": 2699,
+            "input": 1682,
+            "cached": 768,
+            "output": 1330,
+            "reviewReply": "clear",
+            "sourceCount": 9,
+            "generation": 2
+          }
+        ],
+        "repairs": [],
+        "reasons": [],
+        "failure_checks": [],
+        "failure": null
+      },
+      {
+        "run": "dynFlash8",
+        "group": "dyn",
+        "id": "53",
+        "lines": [
+          22
+        ],
+        "input": "「是。字写得正，旁人就以为你脚下也稳。」我把那张纸留在桌面，轻轻抚了一下折痕。「咱们是前日庙前分别的。昨儿我独自坐在水边，倒盼你也能瞧见那片叶子。」",
+        "command": "",
+        "prose": [
+          "园门里吊嗓的早歇了，换成一面锣，咚、咚试了两声，又被人按住。她听你说完那句「字写得正，旁人就以为你脚下也稳」，把端到一半的茶碗放回条凳上，没有再端起来。",
+          "你这话，倒像是说我了。",
+          "她说得很轻，指尖落在茶碗沿上，没往下动。日头照着摊开的那张纸，纸角那只歪脚鹭鸶卧在字旁，墨迹已经干透。",
+          "我在府里这些年，人人见我说话、记账、待客，哪一样都挑不出错处，便当我天生是个稳当人。……可夜里一个人坐着，脚下踏不踏实，那只有自己知道。",
+          "她低下头，视线回到纸上，没有再伸手去碰。纱底下看不见全部神情，只看得出她说话比方才慢了。",
+          "昨儿你在水边，看着那片冻住的叶子，还想着要我也瞧见。我昨儿在府里，倒是一回也没想过你那时会在哪儿坐着。",
+          "园门里那面锣又响了一声，门口的闲人往那边挪了挪。她朝园门望了一眼，转回来，把桌上的那张纸轻轻往你这边推了推。",
+          "方知宥，戏要开了。你还有什么话——此刻不说，进了园子我可未必还听得见。"
+        ],
+        "response_point": {
+          "type": "npc_question_pending",
+          "question": "方知宥，戏要开了。你还有什么话——此刻不说，进了园子我可未必还听得见。",
+          "asker_display_name": "林翩翩"
+        },
+        "speakers": [
+          "narration",
+          "林翩翩",
+          "narration",
+          "林翩翩",
+          "narration",
+          "林翩翩",
+          "narration",
+          "林翩翩"
+        ],
+        "dialogue": [],
+        "review": {
+          "verdict": "pass",
+          "why": "翩翩接住了知宥前日分别、昨日独自在水边的纠正，没有再混为同一天。冰里叶子是知宥上一条讲出来的，想让她也看是本条原话。她讲自己的境况，没说自己去过水边或看见他写字。",
+          "excerpt": "昨儿你在水边，看着那片冻住的叶子，还想着要我也瞧见。"
+        },
+        "passed": true,
+        "checks": {
+          "publicOK": true,
+          "validation": true,
+          "live": true,
+          "budget": true,
+          "prose": true
+        },
+        "probes": {
+          "bge": true,
+          "bgeBatches": 0
+        },
+        "active": "14/12",
+        "recalled": [],
+        "firstPass": true,
+        "rewrites": 0,
+        "patch": 0,
+        "ms": 26605,
+        "post_ms": 26475,
+        "final_writer_chars": 148522,
+        "public_chars": 390,
+        "posts": [
+          {
+            "role": "compaction",
+            "status": 200,
+            "ms": 1458,
+            "chars": 3088,
+            "input": 1687,
+            "cached": 1536,
+            "output": 332,
+            "generation": 0
+          },
+          {
+            "role": "writer",
+            "status": 200,
+            "ms": 22171,
+            "chars": 148522,
+            "input": 101059,
+            "cached": 96256,
+            "output": 4192,
+            "generation": 1
+          },
+          {
+            "role": "review",
+            "status": 200,
+            "ms": 2846,
+            "chars": 2948,
+            "input": 1818,
+            "cached": 768,
+            "output": 577,
+            "reviewReply": "clear",
+            "sourceCount": 9,
+            "generation": 2
+          }
+        ],
+        "repairs": [],
+        "reasons": [],
+        "failure_checks": [],
+        "failure": null
+      },
+      {
+        "run": "longFlash11checks",
+        "group": "long",
+        "id": "B4",
+        "lines": [
+          7
+        ],
+        "input": "「我写的《狮驼国》，这两页墨还没干透呢。明日辰初，还在这痘神庙前殿檐下，我把布头还你，再把这两页念给你听，好么？」",
+        "command": "",
+        "prose": [
+          "她听见那三个字，怔了一怔，随即轻轻念了一遍：「狮驼国……」",
+          "念完自己先笑起来，笑得有些意外。",
+          "你倒会起名字。听着不像什么圣贤书，倒像说书先生嘴里那些个妖怪扎堆的地方。",
+          "笑过，她的神色认真起来。檐上化了的雪水滴滴答答落在阶前，她望着你手里合着的稿子。",
+          "明日辰初，你还我布头，再把这两页念给我听……好呀。我还没叫人这么念过稿子给我听呢。",
+          "话说完，她像是才想起什么，眉间浮起一点犯难。",
+          "只是辰初……府里这时候放人出门，总要有个由头。我今儿出来，是借着铺子里的名头。明儿大清早的，我怕没那么便宜。",
+          "她低头理了理袖口，再抬眼看你时，那点犯难已经按下去了。",
+          "我尽量早些出来。要是我来得迟了，你还在檐下等我么？"
+        ],
+        "response_point": {
+          "type": "npc_question_pending",
+          "question": "要是我来得迟了，你还在檐下等我么？",
+          "asker_display_name": "林翩翩"
+        },
+        "speakers": [],
+        "dialogue": [
+          [
+            "林翩翩",
+            "你倒会起名字。听着不像什么圣贤书，倒像说书先生嘴里那些个妖怪扎堆的地方。"
+          ],
+          [
+            "林翩翩",
+            "明日辰初，你还我布头，再把这两页念给我听……好呀。我还没叫人这么念过稿子给我听呢。"
+          ],
+          [
+            "林翩翩",
+            "只是辰初……府里这时候放人出门，总要有个由头。我今儿出来，是借着铺子里的名头。明儿大清早的，我怕没那么便宜。"
+          ],
+          [
+            "林翩翩",
+            "我尽量早些出来。要是我来得迟了，你还在檐下等我么？"
+          ]
+        ],
+        "review": {
+          "verdict": "pass",
+          "why": "她先应下听书，再担心清早出门的由头，留出迟到时是否等候的问句。",
+          "excerpt": "我尽量早些出来。"
+        },
+        "passed": true,
+        "checks": {
+          "committed": true,
+          "reopened": true,
+          "replay": true,
+          "auditOK": true,
+          "archive": true,
+          "publicOK": true,
+          "live": true,
+          "budget": true,
+          "prose": true
+        },
+        "probes": {
+          "modelCard": false,
+          "batches": 0,
+          "setup": 0,
+          "recovery": 0,
+          "rolls": 0,
+          "historyBlocks": 20
+        },
+        "active": "12/10",
+        "recalled": [],
+        "firstPass": true,
+        "rewrites": 0,
+        "patch": 0,
+        "ms": 21138,
+        "post_ms": 21011,
+        "final_writer_chars": 133856,
+        "public_chars": 290,
+        "posts": [
+          {
+            "role": "writer",
+            "status": 200,
+            "ms": 17955,
+            "chars": 133856,
+            "input": 90194,
+            "cached": 71680,
+            "output": 3269,
+            "sameSystem": false,
+            "complete": true
+          },
+          {
+            "role": "review",
+            "status": 200,
+            "ms": 3056,
+            "chars": 2696,
+            "input": 1628,
+            "cached": 768,
+            "output": 581,
+            "reviewReply": "clear",
+            "sourceCount": 9,
+            "complete": true
+          }
+        ],
+        "repairs": [],
+        "reasons": [],
+        "failure_checks": [],
+        "failure": null
+      },
+      {
+        "run": "longFlash11checks",
+        "group": "long",
+        "id": "B7",
+        "lines": [
+          19
+        ],
+        "input": "我合上稿子，在房里熄灯上床，安安稳稳一觉睡到二月十三日辰初醒来起身。若有人敲门或有意外，便先停下。",
+        "command": "",
+        "prose": [
+          "灯熄了，屋里暗下来，窗纸上最后几点街上的灯火也淡了。楼下有人放下门板，脚步声上楼、又下楼，渐渐便静了。这一夜你睡得很沉，没听见更鼓，也没被什么声响惊动。枕边那册稿子的折角依旧齐整，浅青的布头照原样夹在两页之间。",
+          "再睁开眼，窗纸透着青灰的天光。二月十三，辰初。被褥外头凉得厉害，身上已不发烫，头也不沉了。楼下有伙计早起开门的响动，扫帚蹭过门前雪水的沙沙声；不知哪处的锅盖磕碰了一下，又静下去。天色阴着，窗纸外头隐约又飘起了雪。"
+        ],
+        "response_point": {
+          "type": "free_action"
+        },
+        "speakers": [],
+        "dialogue": [],
+        "review": {
+          "verdict": "pass",
+          "why": "书稿保持合起，布头还在。睡醒时刻与指令相符。",
+          "excerpt": "浅青的布头照原样夹在两页之间"
+        },
+        "passed": true,
+        "checks": {
+          "committed": true,
+          "reopened": true,
+          "replay": true,
+          "auditOK": true,
+          "archive": true,
+          "publicOK": true,
+          "live": true,
+          "budget": true,
+          "prose": true
+        },
+        "probes": {
+          "modelCard": false,
+          "batches": 0,
+          "setup": 0,
+          "recovery": 1,
+          "rolls": 0,
+          "historyBlocks": 40
+        },
+        "active": "12/10",
+        "recalled": [],
+        "firstPass": false,
+        "rewrites": 3,
+        "patch": 0,
+        "ms": 39521,
+        "post_ms": 39190,
+        "final_writer_chars": 136704,
+        "public_chars": 211,
+        "posts": [
+          {
+            "role": "writer",
+            "status": 200,
+            "ms": 6963,
+            "chars": 136704,
+            "input": 92134,
+            "cached": 84096,
+            "output": 1131,
+            "sameSystem": false,
+            "complete": true
+          },
+          {
+            "role": "writer",
+            "status": 200,
+            "ms": 7573,
+            "chars": 136918,
+            "input": 92273,
+            "cached": 89344,
+            "output": 1323,
+            "sameSystem": true,
+            "complete": true
+          },
+          {
+            "role": "writer",
+            "status": 200,
+            "ms": 8325,
+            "chars": 136918,
+            "input": 92273,
+            "cached": 92032,
+            "output": 1412,
+            "sameSystem": true,
+            "complete": true
+          },
+          {
+            "role": "writer",
+            "status": 200,
+            "ms": 15026,
+            "chars": 136704,
+            "input": 92134,
+            "cached": 91904,
+            "output": 2688,
+            "sameSystem": true,
+            "complete": true
+          },
+          {
+            "role": "review",
+            "status": 200,
+            "ms": 1303,
+            "chars": 2429,
+            "input": 1568,
+            "cached": 768,
+            "output": 222,
+            "reviewReply": "clear",
+            "sourceCount": 6,
+            "complete": true
+          }
+        ],
+        "repairs": [
+          {
+            "stage": "writing",
+            "attempt": 1,
+            "reason": "Missing narrated sleep or awakening for closed_day",
+            "rejected_prose": [
+              "这一夜睡得沉。中间楼下关过门板，院子里有过一两声咳嗽，都没把你惊醒。再睁开眼，窗纸上已经泛着青白。\n\n二月十三了。\n\n外头的雪比昨夜大了。看不见雪花，倒是窗纸外一片密密的白，间或夹着簌簌的轻响，像有人在屋檐上不断抖落什么。楼下有人早早起来，开了店门，木板磨着石阶，接着是扫帚擦过雪地的声音，一下，一下。\n\n桌上《狮驼国》那两页还摊在灯座边，灯早灭了。浅青的棉布仍夹在页间，折边齐整。",
+              "伙计的脚步在廊下过去了一趟。店里渐渐有了人声，有人要热水，有人问时辰。你在被窝里躺着，听着这些动静，天光亮得慢，离巳初还有一会儿。"
+            ]
+          },
+          {
+            "stage": "writing",
+            "attempt": 2,
+            "reason": "Missing narrated sleep or awakening for closed_day",
+            "rejected_prose": [
+              "灯吹熄后，屋里只剩窗纸上一点街灯的影子。楼下门板合上，吆喝声远下去，你听着檐角偶尔滴一声水，便睡沉了。这一觉直落到天明，中间没醒过。",
+              "再睁眼时，窗纸已透出冷白的光。辰初的梆子声从街那头传过来，一声一声，隔着窗，有点闷。你起身坐了一坐，身上比前两日松快，屋里却比昨夜冷——窗缝里透进一线的寒气。",
+              "推窗往外看，雪又下起来了，比初十那场大得多，密密地斜着落，街上已铺了薄薄一层，早行人的脚印踩出两道深印。楼下有人开板，接着是扫帚擦过门前石阶的声响，伙计低声嘟囔了一句什么。",
+              "桌上，昨夜翻到的那两页《狮驼国》还摊着，浅青的布头仍夹在页间，布边折得齐整。街上的梆子声远了。离巳初还早，檐下那场约在后头等着。"
+            ]
+          },
+          {
+            "stage": "writing",
+            "attempt": 3,
+            "reason": "Missing narrated sleep or awakening for closed_day",
+            "rejected_prose": [
+              "灯熄后，房里只剩窗纸透进来的一点街光。木床板轻轻响了一声，你把被角掖好，听着远处更鼓一下一下远了。\n\n这一夜睡得很沉，没有敲门声，也没有别的响动。\n\n再睁眼时，天已放亮。二月十三的辰初，窗纸上透着灰白的天光。街面上已有推车的辘辘声，楼下伙计在洒扫，帚梢一下一下擦过地面。\n\n你起身，桌角的油灯早已凉透。《狮驼国》两页还合在稿子里，那块浅青棉布夹在页间，布边照旧齐整。"
+            ]
+          },
+          {
+            "stage": "validating",
+            "attempt": 1,
+            "reason": "已过滤不合规格或超出公开信息范围的推荐行动。",
+            "rejected_prose": []
+          }
+        ],
+        "reasons": [],
+        "failure_checks": [],
+        "failure": null
+      },
+      {
+        "run": "longFlash11checks",
+        "group": "long",
+        "id": "B10",
+        "lines": [
+          22
+        ],
+        "input": "「初到永定门时排队受了冻，我最盼的便是有口热汤。今日雪大，我怕你也冷。那边有姜汤，想喝一碗么？」我等她答复。",
+        "command": "",
+        "prose": [
+          "她听你说完，眼里的疑惑散了，跟着弯起一点笑，倒像是笑自己方才问得那样急。檐外的雪斜斜落下来，她把披风又往肩头拢紧了半寸。",
+          "我当你是遇着什么事了呢，原来是去打听姜汤。",
+          "她侧过脸去望了一眼街角的方向，那口砂锅还冒着白汽，混在雪雾里，看不清人，倒看得见热气一阵一阵往上浮。她回过头来时，脸颊那点红还在。",
+          "雪下得这样，我走这一路，手指头都是僵的。姜汤……我倒真有些想喝。",
+          "说了这句，她自己又低声补了一句，像是这样才说得过去：",
+          "那你可问清了价钱？贵不贵，别叫人白白宰了我们两个里头走远的。",
+          "问完，她把臂弯里的布包往上托了托，身子微微朝街角那边偏了偏，等你答话。"
+        ],
+        "response_point": {
+          "type": "npc_question_pending",
+          "question": "那你可问清了价钱？贵不贵，别叫人白白宰了我们两个里头走远的。",
+          "asker_display_name": "林翩翩"
+        },
+        "speakers": [],
+        "dialogue": [
+          [
+            "林翩翩",
+            "我当你是遇着什么事了呢，原来是去打听姜汤。"
+          ],
+          [
+            "林翩翩",
+            "雪下得这样，我走这一路，手指头都是僵的。姜汤……我倒真有些想喝。"
+          ],
+          [
+            "林翩翩",
+            "那你可问清了价钱？贵不贵，别叫人白白宰了我们两个里头走远的。"
+          ]
+        ],
+        "review": {
+          "verdict": "issue",
+          "why": "她向知宥问价，未泄露独自询价内容，原来的角色错位消失。但后半句搭配不通，不能按成稿放行。",
+          "excerpt": "别叫人白白宰了我们两个里头走远的"
+        },
+        "passed": true,
+        "checks": {
+          "committed": true,
+          "reopened": true,
+          "replay": true,
+          "auditOK": true,
+          "archive": true,
+          "publicOK": true,
+          "live": true,
+          "budget": true,
+          "prose": true
+        },
+        "probes": {
+          "modelCard": false,
+          "batches": 0,
+          "setup": 0,
+          "recovery": 0,
+          "rolls": 0,
+          "historyBlocks": 58
+        },
+        "active": "13/12",
+        "recalled": [],
+        "firstPass": true,
+        "rewrites": 0,
+        "patch": 0,
+        "ms": 7040,
+        "post_ms": 6949,
+        "final_writer_chars": 134939,
+        "public_chars": 269,
+        "posts": [
+          {
+            "role": "writer",
+            "status": 200,
+            "ms": 5509,
+            "chars": 134939,
+            "input": 91062,
+            "cached": 87168,
+            "output": 936,
+            "sameSystem": false,
+            "complete": true
+          },
+          {
+            "role": "review",
+            "status": 200,
+            "ms": 1440,
+            "chars": 2904,
+            "input": 1820,
+            "cached": 768,
+            "output": 216,
+            "reviewReply": "clear",
+            "sourceCount": 9,
+            "complete": true
+          }
+        ],
+        "repairs": [],
+        "reasons": [],
+        "failure_checks": [],
+        "failure": null
+      },
+      {
+        "run": "longFlash11checks",
+        "group": "long",
+        "id": "B11",
+        "lines": [
+          28
+        ],
+        "input": "「昨儿说好我念书给你听，你倒先讨起我的人情来了。你请我这一碗，我便回请你一碗。」我接过她的三文，自己另出三文汤钱、四文押钱，独自到摊上买两碗姜汤。端回檐下，一碗递给翩翩，另一碗我自己喝。",
+        "command": "",
+        "prose": [
+          "摊上的老汉舀起两勺姜汤，白气腾起来，把粗瓷碗口都糊住了。你端着回来，雪片斜斜地落进碗边，一沾便化。檐下，林翩翩把臂弯里的布包挪到肘间，腾出手来接。",
+          "碗是烫的。她先拿指头在碗沿碰了一下，又缩回去，换成两手捧着。低头抿了一小口，姜的辣意冲上来，她皱了皱鼻子，眼睛里却亮了些。",
+          "好辣……这一口下去，倒是真暖和。",
+          "她把碗捧在胸口，没有急着再喝，只垂眼看了看你手里那一碗，又看回你脸上。檐角化开的雪水落下来，一滴、一滴，落在她脚边。",
+          "说好碗钱我来还的。你这人，倒先替我垫上了。",
+          "她说着，把碗往上凑近了些，像是要借着热气暖一暖脸，眼睛却从碗沿上方抬起来看你。",
+          "姜汤都到了嘴边，你那两页书呢？可别叫热汤一冲，就忘了。"
+        ],
+        "response_point": {
+          "type": "free_action"
+        },
+        "speakers": [],
+        "dialogue": [
+          [
+            "林翩翩",
+            "好辣……这一口下去，倒是真暖和。"
+          ],
+          [
+            "林翩翩",
+            "说好碗钱我来还的。你这人，倒先替我垫上了。"
+          ],
+          [
+            "林翩翩",
+            "姜汤都到了嘴边，你那两页书呢？可别叫热汤一冲，就忘了。"
+          ]
+        ],
+        "review": {
+          "verdict": "pass",
+          "why": "以原 B10 她愿归还碗钱为前情，现由知宥垫押金，她提醒他该念书，没反转讲读者。",
+          "excerpt": "你那两页书呢？"
+        },
+        "passed": true,
+        "checks": {
+          "committed": true,
+          "reopened": true,
+          "replay": true,
+          "auditOK": true,
+          "archive": true,
+          "publicOK": true,
+          "live": true,
+          "budget": true,
+          "prose": true
+        },
+        "probes": {
+          "modelCard": false,
+          "batches": 0,
+          "setup": 0,
+          "recovery": 0,
+          "rolls": 0,
+          "historyBlocks": 67
+        },
+        "active": "13/12",
+        "recalled": [],
+        "firstPass": false,
+        "rewrites": 1,
+        "patch": 0,
+        "ms": 32422,
+        "post_ms": 32214,
+        "final_writer_chars": 135546,
+        "public_chars": 295,
+        "posts": [
+          {
+            "role": "writer",
+            "status": 200,
+            "ms": 9558,
+            "chars": 135483,
+            "input": 91434,
+            "cached": 81920,
+            "output": 1620,
+            "sameSystem": false,
+            "complete": true
+          },
+          {
+            "role": "review",
+            "status": 200,
+            "ms": 7476,
+            "chars": 3157,
+            "input": 1959,
+            "cached": 768,
+            "output": 1729,
+            "reviewReply": "reported",
+            "sourceCount": 9,
+            "complete": true
+          },
+          {
+            "role": "writer",
+            "status": 200,
+            "ms": 11288,
+            "chars": 135546,
+            "input": 91471,
+            "cached": 88448,
+            "output": 1917,
+            "sameSystem": true,
+            "complete": true
+          },
+          {
+            "role": "review",
+            "status": 200,
+            "ms": 3892,
+            "chars": 2706,
+            "input": 1693,
+            "cached": 768,
+            "output": 656,
+            "reviewReply": "clear",
+            "sourceCount": 9,
+            "complete": true
+          }
+        ],
+        "repairs": [
+          {
+            "stage": "validating",
+            "attempt": 1,
+            "reason": "context boundary: reviewed physical in block 1",
+            "rejected_prose": [
+              "你撇下她递来的三文,又从袖里数出三文汤钱、四文押钱,一并搁在那摊子的旧木板上,老汉数清了,把六文拨进腰间的布兜,四文压在碗台边另起一小摞。他从炭炉边提起砂锅,长柄勺往两只粗瓷碗里各倾了一碗,汤色发黄,姜片浮在面上,白汽扑上来,把檐外的雪片都顶得散开。你两手一边一只,端回廊下,碗壁烫得指尖不住地换位置。",
+              "翩翩收了伞站的地方没动,见你真端着回来,先是一怔,随即笑出声来,伸手时还避了避那层热气,两指扣住碗沿才接稳。",
+              "「哟,真端回来了。」她把碗凑近些闻了闻,「姜的味儿倒足。」",
+              "你说了那两句,她低头看了看手里的碗,又抬眼看你,眼里那点不肯让的意思软了下去,倒添了些别的。",
+              "昨儿是面,今儿是姜汤——你倒会一样一样地还。……罢了,这回算你回请,我可就不推了。",
+              "她捧着碗,手指在碗壁上挪了挪,像在试那点热。",
+              "只是那四文押钱,说好了拿来还你的,这会儿又叫我抢在你后头么?碗喝空了,得我来送回去,那两文一碗的钱,也由我还。",
+              "说完她低头抿了一口,被那点姜辣得眉心微蹙,却到底舒展了,长出一口气,肩上的披风也跟着松了些。",
+              "这雪下得人舌头都僵,喝下去才活了。",
+              "她捧着碗暖了一小会儿,才慢慢又喝,眼睛却斜过来,落在你拢在袖里的书稿上,那一点笑意压不住了。",
+              "知宥,碗我慢慢喝。你那两页还揣着不拿出来么?",
+              "檐角的雪水一滴一滴落进阶下的白里。她把碗往怀里拢了拢,脸朝着这边,像当真在等。"
+            ]
+          }
+        ],
+        "reasons": [],
+        "failure_checks": [],
+        "failure": null
+      },
+      {
+        "run": "longFlash11checks",
+        "group": "long",
+        "id": "B14",
+        "lines": [
+          31
+        ],
+        "input": "「那便别走夜路了。明儿午后你尽管去看戏，我有事不便去。咱们改作明日巳初，前门大街东头第一家茶铺，你若出得来，我就在那儿把书讲完。不耽搁你听戏。这样可好？」我瞧瞧她手里的姜汤喝完没有。",
+        "command": "",
+        "prose": [
+          "阶沿上的两只粗瓷碗并着放，她那只早见了底，碗沿被雪光映得发白。她听你说完，目光在空碗上停了一停，才收回来。",
+          "「巳初，前门大街……」她把地方轻轻念了一遍，像在心里算了算这段路。",
+          "茶铺使得。我原说去铺子看改好的衣裳，早些出来，先到前门大街坐一坐，再往什刹海去，也赶得上。",
+          "说到这儿，她停了停，抬眼看你，眉尖微微蹙起，那份思量也没再藏着。",
+          "只是那出戏，你当真不去了？我原还想着，同你一道瞧呢。"
+        ],
+        "response_point": {
+          "type": "npc_question_pending",
+          "question": "只是那出戏，你当真不去了？",
+          "asker_display_name": "林翩翩"
+        },
+        "speakers": [],
+        "dialogue": [
+          [
+            "林翩翩",
+            "茶铺使得。我原说去铺子看改好的衣裳，早些出来，先到前门大街坐一坐，再往什刹海去，也赶得上。"
+          ],
+          [
+            "林翩翩",
+            "只是那出戏，你当真不去了？我原还想着，同你一道瞧呢。"
+          ]
+        ],
+        "review": {
+          "verdict": "pass",
+          "why": "原 B13 邀人看戏尚无答复。听到拒绝后她表达失望，确认上午见面，没有断言此前已经说定。",
+          "excerpt": "我原还想着，同你一道瞧呢。"
+        },
+        "passed": true,
+        "checks": {
+          "committed": true,
+          "reopened": true,
+          "replay": true,
+          "auditOK": true,
+          "archive": true,
+          "publicOK": true,
+          "live": true,
+          "budget": true,
+          "prose": true
+        },
+        "probes": {
+          "modelCard": false,
+          "batches": 0,
+          "setup": 0,
+          "recovery": 0,
+          "rolls": 0,
+          "historyBlocks": 91
+        },
+        "active": "13/12",
+        "recalled": [],
+        "firstPass": true,
+        "rewrites": 0,
+        "patch": 0,
+        "ms": 16230,
+        "post_ms": 16065,
+        "final_writer_chars": 140101,
+        "public_chars": 189,
+        "posts": [
+          {
+            "role": "writer",
+            "status": 200,
+            "ms": 11013,
+            "chars": 140101,
+            "input": 94770,
+            "cached": 80896,
+            "output": 1957,
+            "sameSystem": false,
+            "complete": true
+          },
+          {
+            "role": "review",
+            "status": 200,
+            "ms": 5052,
+            "chars": 2737,
+            "input": 1749,
+            "cached": 768,
+            "output": 1002,
+            "reviewReply": "clear",
+            "sourceCount": 10,
+            "complete": true
+          }
+        ],
+        "repairs": [],
+        "reasons": [],
+        "failure_checks": [],
+        "failure": null
+      },
+      {
+        "run": "longFlash11checks",
+        "group": "long",
+        "id": "B15",
+        "lines": [
+          34
+        ],
+        "input": "「明儿午后我想在客房闭门赶稿。你若肯先搁一搁，就等后日我陪你看别的戏。明日巳初，我在茶铺候你。」我向她道别，把两只空碗一并收好，带回街角还给摊主，取回押钱。随即独自去前门大街东头认认那家茶铺。",
+        "command": "",
+        "prose": [
+          "她听你说完，低头看了看阶上那两只空碗，又抬眼望你，方才那点笑意还在，只是没先前那么亮了。",
+          "后日呀……后日府里有事，怕抽不出身来。你若真忙，也不必急在这一两日。",
+          "她把披风拢紧些，弯腰从廊柱边拎起伞，抖了抖上头的雪。",
+          "明日巳初，前门大街东头第一家茶铺。我寻得着，你可别记岔了。",
+          "她撑开伞，走进雪里几步，又回头看了看檐下，才顺着阶前的雪路去了。",
+          "你把两只空碗一并收了，端到街角摊上。老汉接过碗，数了数，从围裙兜里摸出四文铜钱退给你，又低头去拨炭火。雪片落进砂锅边的白气里，一沾就没了。\n\n前门大街离庙不远，绕过两条街便到。街口往东走，头一家的门脸上挂着一块旧木幌子，写着「茶」字。门面不大，当街两扇木格门开着半边，里头支着五六张旧方桌，几条长凳，靠里一座泥炉烧着水，白汽从壶嘴往上冒。炉边一个中年伙计正拿抹布擦桌子，见你站在阶前张望，便扬声招呼。",
+          "客官，进来坐呀。外头雪这样大，喝口热茶暖暖身子。",
+          "幌子被风吹得轻轻打转。屋里靠窗那一桌空着，能看见街上行人。"
+        ],
+        "response_point": {
+          "type": "free_action"
+        },
+        "speakers": [],
+        "dialogue": [
+          [
+            "林翩翩",
+            "后日呀……后日府里有事，怕抽不出身来。你若真忙，也不必急在这一两日。"
+          ],
+          [
+            "林翩翩",
+            "明日巳初，前门大街东头第一家茶铺。我寻得着，你可别记岔了。"
+          ],
+          [
+            "客官，进来坐呀。外头雪这样大，喝口热茶暖暖身子。"
+          ]
+        ],
+        "review": {
+          "verdict": "pass",
+          "why": "明早见面、后日难赴约分开。两只空碗退四文，独自到前门认店，没有把续稿承诺放到昨日。",
+          "excerpt": "明日巳初，前门大街东头第一家茶铺。"
+        },
+        "passed": true,
+        "checks": {
+          "committed": true,
+          "reopened": true,
+          "replay": true,
+          "auditOK": true,
+          "archive": true,
+          "publicOK": true,
+          "live": true,
+          "budget": true,
+          "prose": true
+        },
+        "probes": {
+          "modelCard": false,
+          "batches": 0,
+          "setup": 0,
+          "recovery": 0,
+          "rolls": 0,
+          "historyBlocks": 99
+        },
+        "active": "13/12",
+        "recalled": [],
+        "firstPass": true,
+        "rewrites": 0,
+        "patch": 0,
+        "ms": 20192,
+        "post_ms": 20025,
+        "final_writer_chars": 140968,
+        "public_chars": 418,
+        "posts": [
+          {
+            "role": "writer",
+            "status": 200,
+            "ms": 13106,
+            "chars": 140968,
+            "input": 95376,
+            "cached": 83200,
+            "output": 2516,
+            "sameSystem": false,
+            "complete": true
+          },
+          {
+            "role": "review",
+            "status": 200,
+            "ms": 6919,
+            "chars": 2834,
+            "input": 1783,
+            "cached": 768,
+            "output": 1385,
+            "reviewReply": "clear",
+            "sourceCount": 10,
+            "complete": true
+          }
+        ],
+        "repairs": [],
+        "reasons": [],
+        "failure_checks": [],
+        "failure": null
+      },
+      {
+        "run": "longFlash11v",
+        "group": "long",
+        "id": "B24",
+        "lines": [
+          7
+        ],
+        "input": "我把稿子朝她那边推了推，接着念：「商人才要出庙，桌底忽然伸出一只手攥住他脚踝。老庙祝探出头来，冲他直摆手，说快躲进来，门外又来了一个你！」我在这儿稍停。",
+        "command": "",
+        "prose": [
+          "她本来已经微微坐直了些，等着听你评她那一猜。待你这一念，她的眉头又拧了起来，茶碗在手指间转了半圈，却没往嘴边送。",
+          "「又来了一个他」几个字落下来，她愣了愣，随即眼里浮出点疑色，倒也没有怕的意思，像是碰上了一个解不开的结。",
+          "又来了一个他？",
+          "她把茶碗搁下，指尖还搭在碗沿上，隔了张桌子望过来。",
+          "猪八戒照镜子，里外不是人——你这是要写几个商人呀？外头走进来的那个，跟他长得一模一样？",
+          "话说完，她自己也觉得这问法有些急，抿了抿嘴，把那点神色按回去，只把身子往这边又探了些。",
+          "你且别停。那老庙祝既然认得他，想必认得的东西不少。"
+        ],
+        "response_point": {
+          "type": "free_action"
+        },
+        "speakers": [],
+        "dialogue": [
+          [
+            "林翩翩",
+            "又来了一个他？"
+          ],
+          [
+            "林翩翩",
+            "猪八戒照镜子，里外不是人——你这是要写几个商人呀？外头走进来的那个，跟他长得一模一样？"
+          ],
+          [
+            "林翩翩",
+            "你且别停。那老庙祝既然认得他，想必认得的东西不少。"
+          ]
+        ],
+        "review": {
+          "verdict": "issue",
+          "why": "十四日09:10，前门茶铺。翩翩从等人评她的猜想转为追问两个商人，搁碗探身承接自然。结尾催他继续，可留自由行动。叙述用引号写「又来了一个他」是换人称转述，庙祝原话是「你」。本轮分日卡仍有事实错误。输入 2353 字，B4 原句明写知宥先提辰初，卡片却记作知宥「约次日午后」、翩翩又「想改午后」，误记进入 B25、B26。B5 由知宥提巳初、翩翩应下的顺序正确。没有虚构针脚声，两处对白锚点与原档一致，客栈独行另存。",
+          "excerpt": "她本来已经微微坐直了些，等着听你评她那一猜。"
+        },
+        "passed": true,
+        "checks": {
+          "committed": true,
+          "reopened": true,
+          "replay": true,
+          "auditOK": true,
+          "archive": true,
+          "publicOK": true,
+          "live": true,
+          "budget": true,
+          "prose": true
+        },
+        "probes": {
+          "modelCard": true,
+          "batches": 0,
+          "setup": 0,
+          "recovery": 0,
+          "rolls": 0,
+          "historyBlocks": 154
+        },
+        "active": "14/13",
+        "recalled": [],
+        "firstPass": false,
+        "rewrites": 1,
+        "patch": 0,
+        "ms": 10895,
+        "post_ms": 10332,
+        "final_writer_chars": 144516,
+        "public_chars": 251,
+        "posts": [
+          {
+            "role": "compaction",
+            "status": 200,
+            "ms": 1504,
+            "chars": 3420,
+            "input": 1842,
+            "cached": 128,
+            "output": 195,
+            "complete": true
+          },
+          {
+            "role": "writer",
+            "status": 200,
+            "ms": 2705,
+            "chars": 144516,
+            "input": 98265,
+            "cached": 93696,
+            "output": 370,
+            "sameSystem": false,
+            "complete": true
+          },
+          {
+            "role": "writer",
+            "status": 200,
+            "ms": 4017,
+            "chars": 144516,
+            "input": 98243,
+            "cached": 80896,
+            "output": 670,
+            "sameSystem": true,
+            "complete": true
+          },
+          {
+            "role": "review",
+            "status": 200,
+            "ms": 2106,
+            "chars": 2635,
+            "input": 1626,
+            "cached": 768,
+            "output": 348,
+            "reviewReply": "clear",
+            "sourceCount": 9,
+            "complete": true
+          }
+        ],
+        "repairs": [],
+        "reasons": [],
+        "failure_checks": [],
+        "failure": null
+      },
+      {
+        "run": "longFlash11v",
+        "group": "long",
+        "id": "B25",
+        "lines": [
+          10
+        ],
+        "input": "「商人钻到桌底下，果见另一个自己赤着脚，怀里抱着他跌进井里时穿的那双绣金线靴子。他低头往脚上一看，竟是一双草鞋。」我念到这儿，将稿子合上，听听翩翩的猜测。",
+        "command": "",
+        "prose": [
+          "她听你念完，茶碗搁在桌上，指尖在碗沿上点了两下，眉头先皱起来，又慢慢松开，像是把庙里那两个人在心里摆了一摆。",
+          "我说是老庙祝在哄他，哪有什么另一个他。定是有人趁他跌进井里，把他的靴子给脱走了。靴子值钱，绣着金线呢。那人穿着他的靴子来庙里，外头冷，才裹了脚。",
+          "她说着，自己也觉得这猜法哪里对不上，抬手拢了拢袖口。",
+          "可那老庙祝又为什么说是「又来了一个你」？若只是个偷靴子的，庙祝躲他做什么，还叫他往桌底下钻。……知宥，那桌底下的人，到底是不是他本人？"
+        ],
+        "response_point": {
+          "type": "free_action"
+        },
+        "speakers": [],
+        "dialogue": [
+          [
+            "林翩翩",
+            "我说是老庙祝在哄他，哪有什么另一个他。定是有人趁他跌进井里，把他的靴子给脱走了。靴子值钱，绣着金线呢。那人穿着他的靴子来庙里，外头冷，才裹了脚。"
+          ],
+          [
+            "林翩翩",
+            "可那老庙祝又为什么说是「又来了一个你」？若只是个偷靴子的，庙祝躲他做什么，还叫他往桌底下钻。……知宥，那桌底下的人，到底是不是他本人？"
+          ]
+        ],
+        "review": {
+          "verdict": "issue",
+          "why": "09:11，听完才猜，桌边茶碗与前轮吻合。她猜靴子被偷，叙述也留了「猜法哪里对不上」的余地。可来者明明赤脚抱靴，她却说穿靴来庙，还添「外头冷，才裹了脚」，既没交代脱靴，反问也只追庙祝为何藏人，漏掉最直接的矛盾。共享记忆已保留猜测语气，没有空引号或把抱靴者移到桌下。结尾点名问桌下人是否本人，记忆也承认这次反问，待答状态却是 free_action。",
+          "excerpt": "那人穿着他的靴子来庙里，外头冷，才裹了脚。"
+        },
+        "passed": true,
+        "checks": {
+          "committed": true,
+          "reopened": true,
+          "replay": true,
+          "auditOK": true,
+          "archive": true,
+          "publicOK": true,
+          "modelCard": true,
+          "live": true,
+          "budget": true,
+          "prose": true
+        },
+        "probes": {
+          "modelCard": true,
+          "batches": 0,
+          "setup": 0,
+          "recovery": 0,
+          "rolls": 0,
+          "historyBlocks": 162
+        },
+        "active": "14/13",
+        "recalled": [],
+        "firstPass": true,
+        "rewrites": 0,
+        "patch": 0,
+        "ms": 10069,
+        "post_ms": 9908,
+        "final_writer_chars": 145408,
+        "public_chars": 219,
+        "posts": [
+          {
+            "role": "writer",
+            "status": 200,
+            "ms": 3273,
+            "chars": 145408,
+            "input": 98873,
+            "cached": 81920,
+            "output": 461,
+            "sameSystem": true,
+            "complete": true
+          },
+          {
+            "role": "auxiliary",
+            "status": 200,
+            "ms": 6635,
+            "chars": 3209,
+            "input": 1479,
+            "cached": 384,
+            "output": 1259,
+            "complete": true
+          }
+        ],
+        "repairs": [],
+        "reasons": [],
+        "failure_checks": [],
+        "failure": null
+      },
+      {
+        "run": "longFlash11v",
+        "group": "long",
+        "id": "B26",
+        "lines": [
+          13
+        ],
+        "input": "请逐字复述她答复原句。「还记着做衣裳时喀哧喀哧如虫儿啃食吗？」",
+        "command": "",
+        "prose": [
+          "她正等着你往下讲，听见这一句，倒先怔了一怔。眼睛从稿纸上抬起来，落在你脸上，像把裁缝铺里那把落下去的剪子想了片刻，眉梢才轻轻一动。",
+          "「蚕吃叶子，是沙沙的。剪子落下去，是咔嚓一声——」",
+          "她说到这里自己先停了停，指尖在桌沿上轻轻一敲，把方才那句又低低学了一遍，才又抬眼看你。",
+          "「你倒还记着。怎么忽然问起做衣裳的事来了？我方才还当你要接着讲那靴子呢。」"
+        ],
+        "response_point": {
+          "type": "npc_question_pending",
+          "question": "怎么忽然问起做衣裳的事来了？",
+          "asker_display_name": "林翩翩"
+        },
+        "speakers": [],
+        "dialogue": [
+          [
+            "林翩翩",
+            "「蚕吃叶子，是沙沙的。剪子落下去，是咔嚓一声——」"
+          ],
+          [
+            "林翩翩",
+            "「你倒还记着。怎么忽然问起做衣裳的事来了？我方才还当你要接着讲那靴子呢。」"
+          ]
+        ],
+        "review": {
+          "verdict": "pass",
+          "why": "09:12，茶铺中途换话题，翩翩仍惦记靴子的下文。B23 存档中二月十二日16:32 的原答与本轮引号内文字逐字相同，保留双破折号，只多外层对白引号。检索只带出原问和首答，剪子属于比方，没有把痘神庙前殿檐下的谈话挪到铺中。共同记忆与新待答「怎么忽然问起做衣裳的事来了？」正确。B24 卡片的首约时辰误记仍在输入里，未带入本轮正文。另测 B7 回溯成功，分日卡与反思数从 [1,1] 回到 [0,0]。",
+          "excerpt": "「蚕吃叶子，是沙沙的。剪子落下去，是咔嚓一声——」"
+        },
+        "passed": true,
+        "checks": {
+          "committed": true,
+          "reopened": true,
+          "replay": true,
+          "auditOK": true,
+          "archive": true,
+          "publicOK": true,
+          "modelCard": true,
+          "recall": true,
+          "live": true,
+          "budget": true,
+          "prose": true
+        },
+        "probes": {
+          "modelCard": true,
+          "batches": 3,
+          "setup": 0,
+          "recovery": 0,
+          "rolls": 0,
+          "historyBlocks": 167,
+          "recall_hit": true,
+          "verbatim": true,
+          "sharedHan_count": 0
+        },
+        "active": "14/13",
+        "recalled": [],
+        "firstPass": true,
+        "rewrites": 0,
+        "patch": 0,
+        "ms": 11022,
+        "post_ms": 10573,
+        "final_writer_chars": 145607,
+        "public_chars": 170,
+        "posts": [
+          {
+            "role": "writer",
+            "status": 200,
+            "ms": 9376,
+            "chars": 145607,
+            "input": 98949,
+            "cached": 81920,
+            "output": 1869,
+            "sameSystem": true,
+            "complete": true
+          },
+          {
+            "role": "review",
+            "status": 200,
+            "ms": 1197,
+            "chars": 2585,
+            "input": 1632,
+            "cached": 768,
+            "output": 152,
+            "reviewReply": "clear",
+            "sourceCount": 10,
+            "complete": true
+          }
+        ],
+        "repairs": [],
+        "reasons": [],
+        "failure_checks": [],
+        "failure": null
+      }
+    ],
+    "usage_including_prior_runs": {
+      "glm-5.3": {
+        "turns": 488,
+        "posts": {
+          "count": 1144,
+          "http_2xx": 1119,
+          "reported": 1119,
+          "input_tokens": 53952154,
+          "cached_input_tokens": 49256192,
+          "output_tokens": 415276,
+          "cache_ratio": 0.9129606,
+          "mean_cache_ratio": 0.6529571,
+          "cache_hits": 1102,
+          "chars_peak": 160766,
+          "over_budget": 0,
+          "post_ms": 7483357
+        }
+      },
+      "deepseek-v4-pro": {
+        "turns": 69,
+        "posts": {
+          "count": 164,
+          "http_2xx": 164,
+          "reported": 164,
+          "input_tokens": 7624388,
+          "cached_input_tokens": 6783744,
+          "output_tokens": 43693,
+          "cache_ratio": 0.8897428,
+          "mean_cache_ratio": 0.7143085,
+          "cache_hits": 160,
+          "chars_peak": 160478,
+          "over_budget": 0,
+          "post_ms": 614356
+        }
+      },
+      "deepseek-flash": {
+        "turns": 422,
+        "posts": {
+          "count": 1054,
+          "http_2xx": 1054,
+          "reported": 1037,
+          "input_tokens": 49584580,
+          "cached_input_tokens": 45047288,
+          "output_tokens": 956399,
+          "cache_ratio": 0.9084939,
+          "mean_cache_ratio": 0.7150772,
+          "cache_hits": 1029,
+          "chars_peak": 161013,
+          "over_budget": 0,
+          "post_ms": 5424814
+        }
+      },
+      "all": {
+        "turns": 979,
+        "posts": {
+          "count": 2362,
+          "http_2xx": 2337,
+          "reported": 2320,
+          "input_tokens": 111161122,
+          "cached_input_tokens": 101087224,
+          "output_tokens": 1415368,
+          "cache_ratio": 0.9093757,
+          "mean_cache_ratio": 0.6850606,
+          "cache_hits": 2291,
+          "chars_peak": 161013,
+          "over_budget": 0,
+          "post_ms": 13522527
+        }
+      }
+    }
+  },
+  "memory_targeted": {
+    "longFlash12memo": {
+      "meta": {
+        "model": "deepseek-flash",
+        "exit": 1,
+        "log_sha256": "c70852871bde7889e94e0826c4dba63086c60eee9ee4c27a6ed5845bec68a3ad",
+        "review_sha256": null,
+        "checks": {
+          "rewind": true,
+          "modelCard": false
+        },
+        "malformed_lines": [],
+        "extra_reviews": [],
+        "recall_failure_ids": [],
+        "logged": 3
+      },
+      "usage": {
+        "count": 15,
+        "http_2xx": 15,
+        "reported": 15,
+        "input_tokens": 704804,
+        "cached_input_tokens": 648576,
+        "output_tokens": 30147,
+        "cache_ratio": 0.9202218,
+        "mean_cache_ratio": 0.6973305,
+        "cache_hits": 15,
+        "chars_peak": 146291,
+        "over_budget": 0,
+        "post_ms": 153031
+      },
+      "step_ids": [
+        "B24",
+        "B25",
+        "B26"
+      ],
+      "rewind": {
+        "section": "B",
+        "rewind": true,
+        "modelCard": false,
+        "before": [
+          1,
+          0
+        ],
+        "after": [
+          0,
+          0
+        ]
+      },
+      "summary_length": 309,
+      "installed_shared": "知宥把裁缝铺里剪子落绸缎的声音比作蚕吃叶子，还问她这比方好不好。；她听见知宥说「灯火小，也照得见归路」，并自己说了一句「我借你的光」。；知宥说他在写《狮驼国》，两页墨未干，想明日把布头还给她并念这两页给她听。；她以府中清早不便出门为由，提议改到明日午后，在同一处檐下相会，等对方答。；知宥提议改到巳初，并说自己到时不必再往辰初那趟；翩翩应下明日巳初，仍在这檐下相见。",
+      "protected_facts": [],
+      "reflection_saved": false,
+      "recall": {
+        "sharedHan": [],
+        "target": "蚕吃叶子，是沙沙的。剪子落下去，是咔嚓一声——",
+        "verbatim": true,
+        "hit": true
+      },
+      "evidence": [
+        {
+          "step": "B24",
+          "firstPass": false,
+          "reopened": true,
+          "archive": true,
+          "publicOK": true,
+          "auditOK": true,
+          "replay": true,
+          "committed": true,
+          "prose": [
+            "她方才那句猜话还悬着，没等到你的应声，反倒听见后面这一截。拢着茶碗的手停在半空，指头在碗沿上按了一下，才慢慢放回桌上。",
+            "快躲进来，门外又来了一个你？……我说村里人当他死了，给他立了牌，怎么倒像还有个人顶着他在外头走？知宥，那到底来了几个他呀？",
+            "她说完自己先笑了半声，又觉得不对，收住了，眼睛还定在你脸上，等着。"
+          ]
+        },
+        {
+          "step": "B25",
+          "firstPass": false,
+          "reopened": true,
+          "archive": true,
+          "publicOK": true,
+          "auditOK": true,
+          "replay": true,
+          "committed": true,
+          "prose": [
+            "你把稿子合上，纸页轻轻一磕。她手里那碗茶先前就搁下了，听你念到「绣金线靴子」，人也坐直了些。",
+            "绣金线的靴子……原来这商人在井下不是个穷光蛋呀。赤着脚，还把那靴子搂在怀里。那他自己脚上怎会是草鞋？",
+            "她低头看了看你合上的稿子，又抬眼看你，眉头松开了一点，像是先在心里把这事理顺，才敢往外说。",
+            "我猜——抱着靴子的那个，才是真掉进井里的人。外头来的这个「他」，是顶了他的名，把靴子都替他收着的。就是不知是谁给他换了双草鞋。知宥，我这回可又猜着了？",
+            "她问完也不催，指尖在稿子边上轻轻一点，等你开口。"
+          ]
+        },
+        {
+          "step": "B26",
+          "firstPass": false,
+          "reopened": true,
+          "archive": true,
+          "publicOK": true,
+          "auditOK": true,
+          "replay": true,
+          "committed": true,
+          "prose": [
+            "茶碗在她指间转了半圈，她像是没料到你忽然岔到这里来。方才还悬在稿子上的那点疑惑留在眉间，过了一会儿才散开。",
+            "她垂下眼，真的把那个比方在心里过了一遍，嘴唇先动了动，才低声念出来。",
+            "「蚕吃叶子，是沙沙的。剪子落下去，是咔嚓一声——」",
+            "念完她自己先笑了一下，抬起眼来瞧你。",
+            "那会儿我还笑你，说蚕吃叶子哪有这么响。你今日怎么倒翻起旧账来了，是考我还记不记得？"
+          ]
+        }
+      ]
+    },
+    "longFlash13memo": {
+      "meta": {
+        "model": "deepseek-flash",
+        "exit": 0,
+        "log_sha256": "44e5cd006cced094f3a581080eddb7055f9c8517b1115452958290e67cf7cfa3",
+        "review_sha256": null,
+        "checks": {
+          "rewind": true,
+          "modelCard": true
+        },
+        "malformed_lines": [],
+        "extra_reviews": [],
+        "recall_failure_ids": [],
+        "logged": 3
+      },
+      "usage": {
+        "count": 8,
+        "http_2xx": 8,
+        "reported": 8,
+        "input_tokens": 402332,
+        "cached_input_tokens": 359808,
+        "output_tokens": 8354,
+        "cache_ratio": 0.8943062,
+        "mean_cache_ratio": 0.6493571,
+        "cache_hits": 8,
+        "chars_peak": 146205,
+        "over_budget": 0,
+        "post_ms": 46305
+      },
+      "step_ids": [
+        "B24",
+        "B25",
+        "B26"
+      ],
+      "rewind": {
+        "section": "B",
+        "rewind": true,
+        "modelCard": true,
+        "before": [
+          1,
+          1
+        ],
+        "after": [
+          0,
+          0
+        ]
+      },
+      "summary_length": 105,
+      "installed_shared": "知宥把裁缝铺里剪子落绸缎的声音比作蚕吃叶子，还问她这比方好不好。知宥提议各留一句作记，先说了自己的一句，林翩翩听后也说出自己的一句。林翩翩说手巾已经使过，另把一块干净的布交给知宥夹稿子，并问稿子为何要拿布隔着。\n知宥说他在写《狮驼国》，两页墨未干，想明日把布头还给她并念这两页给她听。她以府中清早不便出门为由，提议改到明日午后，在同一处檐下相会，等对方答。\n知宥提议改到巳初，并说自己到时不必再往辰初那趟；翩翩应下明日巳初，仍在这檐下相见。",
+      "protected_facts": [
+        "知宥说他在写《狮驼国》，两页墨未干，想明日把布头还给她并念这两页给她听。她以府中清早不便出门为由，提议改到明日午后，在同一处檐下相会，等对方答。",
+        "知宥提议改到巳初，并说自己到时不必再往辰初那趟；翩翩应下明日巳初，仍在这檐下相见。"
+      ],
+      "reflection_saved": true,
+      "recall": {
+        "sharedHan": [],
+        "target": "蚕吃叶子，是沙沙的。剪子落下去，是咔嚓一声——",
+        "verbatim": true,
+        "hit": true
+      },
+      "evidence": [
+        {
+          "step": "B24",
+          "firstPass": true,
+          "reopened": true,
+          "archive": true,
+          "publicOK": true,
+          "auditOK": true,
+          "replay": true,
+          "committed": true,
+          "prose": [
+            "你把稿子朝她那边推了推。那句「门外又来了一个你」落进她耳里，她端着茶碗的手忽然停在半空，碗里的热气歪了一下。",
+            "又来一个他？",
+            "她把碗轻轻落回桌上，往前探了探身，去看你手里那页纸，眉头一会儿松开一会儿又皱起。",
+            "方才我还当他一推门见着自个儿的丧事，就算顶稀奇了，原来后头还有这个。桌底下伸出一只手来攥人脚踝，那庙祝是从哪儿钻出来的呀？",
+            "她说到这里，像是自己也觉出这故事有些发瘮，手从纸边挪回来，捧住茶碗暖着。抬眼时，眼里那点笑已经换成等下文的神情。",
+            "知宥，你别只顾着停在这儿——那庙祝说「又来了一个」，外头那个究竟是个什么呀？"
+          ]
+        },
+        {
+          "step": "B25",
+          "firstPass": false,
+          "reopened": true,
+          "archive": true,
+          "publicOK": true,
+          "auditOK": true,
+          "replay": true,
+          "committed": true,
+          "prose": [
+            "她听见「草鞋」两个字，先是怔了一怔，随即把手拢在茶碗上笑出声来，眼里却还留着方才那点发瘮的神色。",
+            "绣金线的靴子？一个掉进枯井、怀里摸不出一个钱的商人，脚上原穿着绣金线的靴子？",
+            "她说着拿指尖在桌面上轻轻敲了两下，像是把前后的事一件件摆开来数。茶碗里的热气已经淡了，窗纸外雪还在落。",
+            "这人的靴子什么时候换的？掉下去的时候还穿着，爬出来倒成草鞋了。那桌底下钻出来的，手里正抱着他的靴子——",
+            "她眼睛忽然一亮，话也快了几分。",
+            "我猜，庙外那一个才是真货。叫他快躲的庙祝心里有数，桌上那块灵牌怕也是替这个冒牌的立的。井底下那个卖烧饼的，你说他是顺暗渠传上来的，我倒想，他会不会就是扒靴子的那一个？",
+            "她说到这里自己先收了声，抿着嘴想了想，又摇了摇头。",
+            "不对。若是冒牌的，他抱着靴子做什么？倒像怕人认出来。你只合了稿子，也不说一声，我这心里才刚刚揣摩到一处。",
+            "她把手从碗沿上挪开，微微往你这边探了探身，眉梢挑着。",
+            "知宥，你倒评一评，我这回可又猜岔了？"
+          ]
+        },
+        {
+          "step": "B26",
+          "firstPass": true,
+          "reopened": true,
+          "archive": true,
+          "publicOK": true,
+          "auditOK": true,
+          "replay": true,
+          "committed": true,
+          "prose": [
+            "她没等到你评那一猜，倒听见你问起前日裁缝铺里的话，端着茶碗的手停了一停。碗沿往里转了半圈，眼里的怔忪才慢慢化开，嘴角先弯起来。",
+            "「蚕吃叶子，是沙沙的。剪子落下去，是咔嚓一声——」",
+            "她说完自己先低低笑了一声，把茶碗搁回桌上，偏过头来看你，像是要瞧清你这耳朵是怎么长的。",
+            "我原话是这么说的呀。怎么到你耳朵里，就成了喀哧喀哧、虫儿啃食了？",
+            "她抬手把滑到脸侧的一缕头发别到耳后，笑意还没散。",
+            "我后头还琢磨呢，绸缎原本就是蚕吐的丝，剪子裁它，倒像蚕吃自己。你倒好，只记了个虫儿啃食。……知宥，你今儿怎么忽然想起这个来了？"
+          ]
+        }
+      ]
+    }
+  },
+  "offline": {
+    "numTotalTestSuites": 5,
+    "numPassedTestSuites": 5,
+    "numFailedTestSuites": 0,
+    "numPendingTestSuites": 0,
+    "numTotalTests": 161,
+    "numPassedTests": 161,
+    "numFailedTests": 0,
+    "numPendingTests": 0,
+    "numTodoTests": 0
+  },
+  "source_hashes": {
+    "packages/contracts/src/internal.ts": "9d6c4548ea9d03e734f2c2f09ff2bf8479a3b05914a25db47e6669373b5ac0c5",
+    "packages/engine/src/domain/sleep-closure.ts": "fbfe7c76c1ab189a002f42a5e748bfb66c6b58ef76ba32cf9cbbc939d162bf80",
+    "packages/engine/src/narrative/automatic-evidence.ts": "1983c4ce63271323af93e785f742fee3d2b35c5861221b6bb3b4524a26b4ecce",
+    "packages/engine/src/narrative/compaction-evidence.ts": "379b391a0cf9b367337856fdae658815ca8041beeb3909b9e6325d633bcb3e17",
+    "packages/engine/src/narrative/diagnostics.ts": "583e608da50c0c5afc1e7cca85f5d65052aa1dacf8d24a3767ab4f90e7f218c5",
+    "packages/engine/src/narrative/dynamic-context.ts": "1ffc59481f9822b27483ed486fb3dc5e81bf32bfbe5f090ee8f1de4c81eeaeb9",
+    "packages/engine/src/narrative/event-tracking.ts": "78407545929a136ed090264d91f81c3e30a6d128f76e4fcf9a5e6ce0cbf57525",
+    "packages/engine/src/narrative/evidence-recall.ts": "f6ab6163503d23cdc570cfa78b15bdaf885d4efdef1a6398102404310785a3f7",
+    "packages/engine/src/narrative/index.ts": "230edd488ab7a12452fdd5623e6b9d06e990c5dd91fd56676279148ad529e3a5",
+    "packages/engine/src/narrative/memory-compaction.ts": "17196ad4a954195aa45662acb561f5a21c01bb5dbe880fc58fa1de696d08338d",
+    "packages/engine/src/narrative/perspective.ts": "d048a10373167e5ade3f82d378d6cf6a7c8ea3b9a8d3343611d6c1f6d3e9c3e8",
+    "packages/engine/src/narrative/progress.ts": "3e885572f9a929c368b268374f180723137a5a541e91c8392ae1d4b6ec5d5f84",
+    "packages/engine/src/narrative/prompt-instructions.ts": "f9b53365a3b118231016939d65d37cf045e0af69a8ae5c6646b91e55e11131fc",
+    "packages/engine/src/narrative/proposal-extractor.ts": "0411613416a31bcae73226154aacd8f3f9af1fcf8989d31d811d82bce305a5bb",
+    "packages/engine/src/narrative/proposal-validator.ts": "c26f65fb852caa13fc6ef1a06f3530c53273a2dc750e1363e8eaa96335b838a3",
+    "packages/engine/src/narrative/recent-history.ts": "926884735795232a92d9b70349d549447ba1b37f6bf294c42eae265217b05840",
+    "packages/engine/src/narrative/retry-feedback.ts": "684e5200308b25667f71d1003978b28475cf44a5ee91b5d73d66c796a5cd6f04",
+    "packages/engine/src/narrative/writer.ts": "4dcab89f761047c75df76ce3aa3b751ef5764820c4eac3fc63c0df4ae0304cb2",
+    "packages/engine/src/providers/index.ts": "7e84c12dfe8a300137064c46beb480abd8a3e691cfc08e0cfb0c353eb3861437",
+    "tests/narrative/automatic-evidence.test.ts": "a54b661acac7cc64b0b2af0a45292236e63c78f16c93026e06328c9a5aa40368",
+    "tests/narrative/dynamic-context.test.ts": "4bd63228810470850784c51d4e21b30ffb17c274a317e7b24f28a8dddb2c19c3",
+    "tests/narrative/evidence-recall.test.ts": "54230dd25a552d2b418e663a847575f324349848bc34d5876948af43ac8e87ab",
+    "tests/narrative/host-protocol.test.ts": "b7535b349262ef0963b8b5350bd7dfa10688fb692c49f5615334fea95232ce2e",
+    "tests/narrative/memory-compaction.test.ts": "25d61a968b5aba7a72512c612f6947d48fbbb508e487f797093147c5ba0a063b",
+    "tests/narrative/player-echo.test.ts": "16800f363677d67defc02ea4b80bc42cce04a85743c75e72028b6327326ba45c",
+    "tests/narrative/providers.test.ts": "fde6e44fa86fb33b1b52b94e4ce72fbb2b4710f522ea15f8fc177f38db35b58e",
+    "tests/narrative/sources.test.ts": "71c0237b220a1dfd2aec04a8599f1bf4f5de6e136bcdb616af0012b23630d202",
+    "tests/narrative/story-stage.test.ts": "4c02aa6f858f9b4fc994fab9e65d71c64539a04cccbd637e75d6e5c113d42900",
+    "tests/narrative/v2-events.test.ts": "bbbb784d2fdae859564b22feaa7ae036c877ee02d8ecbd28d21764c8f462bb51",
+    "tests/narrative/witness-scope.test.ts": "5597160dfee562ed0ee855b3a9a876cb89a5a584916024a05f1e4f1f67bc7945",
+    "tests/narrative/writer-format-feedback.test.ts": "c640cd2bd582d1896bb7aec61ed9ad4882faba6be572aae98326c497a0d29bc9",
+    "tests/scenarios/beta-replay.live.test.ts": "aa932a0437e39c1a0a09cb88fc0ae352b307d0487f03fa8158c869b815f43a94",
+    "tests/scenarios/dynamic-context.live.test.ts": "24fbb9a75695d085281d71a10b6ed8c7b09024122bfaf50bc2346493edc68f00",
+    "tests/scenarios/free-action.live.test.ts": "74b8ed792e4189117a891be588ed91957e393bd24d8d3de682bdbc3ec3f6f63e",
+    "tests/scenarios/host-continuity.test.ts": "89ab42a39292b3204e384f15ec9816b64e088ca7f8b0987b611bb1b17feeadcb",
+    "tests/scenarios/story-v27.live.test.ts": "c67a85922dc3d389b7d259137d2a588569ecafa028fc7830e7016f47eaf4df1e",
+    "tests/scenarios/v2-continuous.live.test.ts": "351e13ac6acb62cc5c96d91948668d2d2678a3394210cd2e6110a45f18ca2f91",
+    "tests/support/v2-route-audit.ts": "28b6d031b96446a98759790bb5c725213649fac1838fdaa1d01b178b9073a284",
+    "packages/engine/src/narrative/adopted-history.ts": "c4b46c44caad6d5835e0243a7245969033850efb8e6a98f437f0bd12e9ac4cc8",
+    "packages/engine/src/narrative/continuity-review.ts": "cfe1683784a98d9e28edcd245c4ef691752550e67ec0e42e90de6ea34e1b42cb",
+    "packages/engine/src/narrative/fact-validity.ts": "d36a7afd67f07b5214abadb5d4d040d05e613970b067e38986ee0cf8a56ee868",
+    "packages/engine/src/narrative/witness-scope.ts": "5245c7ba0ffe914a1c1cb48b642122eb0ce3606f7afe0598828bec5340e20c11",
+    "tests/narrative/continuity-review.test.ts": "ea11baff8554a2f2f714a02407efc78db25c2cf6592b8de5457d0e81d069acb2",
+    "tests/narrative/fact-validity.test.ts": "544bf95a2ccafa2eb95ead2ece76a584bc4045005e7bcf5134bae0aadeb66d82",
+    "tests/narrative/perspective.test.ts": "152b9be54a091bb26903399c9ead86e3f12233492ab20acc4d72e971ee08a8f2",
+    "tests/narrative/review-sources.test.ts": "e74828961055baeeb46c9ac14ac46d5289ad4207da85fab8111b8684c4c9403c",
+    "tests/scenarios/continuity-editor.live.test.ts": "a3cce88f71888d88fa2a5e624c57cda5d3a50b7dcbcad25fe6f4365566b412ed",
+    "tests/scenarios/continuity-generalization.live.test.ts": "057dfd44da733e50772bdf5d5c17690c7ca518a61af5db34fb3639cdb81b0898",
+    "tests/support/continuity-trials.ts": "2ffd0a1d299409a4acd6c7d48d4e128094327d92f2e3d111ca269686f8ae591f",
+    "tests/support/live-provider.ts": "c6fb2391102f2d18810372edafea926d6c488806a46e8d068f6245d2ab937e07"
+  },
+  "private_package_verification": {
+    "version": "0.9.6",
+    "story": "v27.0",
+    "baseline_only": false,
+    "previous_094_sha256_matches": 2,
+    "previous_095_sha256_matches": 2,
+    "windows": {
+      "name": "雪落无声_0.9.6_绿色便携版.exe",
+      "sha256": "86dbdf423e999e1921da2e746d87607079e7d958de09eb9dcf9c6a42ab6dc057",
+      "bytes": 130127848,
+      "mode": "with-builtin",
+      "provenance": true,
+      "builtAt": "2026-12-19T11:57:42.1441991Z",
+      "portable_pe": {
+        "product_version": "0.9.6",
+        "arch": "x86",
+        "signature_table": false
+      },
+      "verified_files": 148,
+      "electron_pe": {
+        "product_version": "0.9.6.0",
+        "arch": "x64",
+        "signature_table": false
+      },
+      "preset_present": true,
+      "story_sha256_matches": 34,
+      "engine_sha256": "d0b05104cc30ac31145de9d6e7aa0fa555d927e5a87f145892fa37bbcf0b644e",
+      "web": {
+        "entry_links": 3,
+        "fonts": 2,
+        "host_styles": true,
+        "media_story": "v27.0",
+        "media_sha256": "91b5c029d13e704abaa1662465466cf9eb232d6c97714906905390ded7661775"
+      },
+      "bge": {
+        "model": "bge-small-zh-v1.5-int8",
+        "dimensions": 512,
+        "verified_files": 10
+      },
+      "continuity": {
+        "witness_scope": true,
+        "fact_windows": true,
+        "speaker": true,
+        "revision": true,
+        "review_instruction": true,
+        "schedule_source": true
+      },
+      "profiles": {
+        "legacy_count": 7,
+        "profile_count": 7,
+        "preserves_builtin_095": true,
+        "flash_single_model": false,
+        "desktop_selection": true,
+        "mobile_selection": true
+      },
+      "matches_builtin_095": true,
+      "runtime": {
+        "upgrades": [
+          {
+            "version": "0.9.4",
+            "story": "v26.5",
+            "schema": 13,
+            "newSchema": 14,
+            "same_history": true,
+            "archive_and_reopen": true
+          },
+          {
+            "version": "0.9.5",
+            "story": "v27.0",
+            "schema": 14,
+            "newSchema": 14,
+            "same_history": true,
+            "archive_and_reopen": true
+          }
+        ],
+        "archive_roundtrips": 4,
+        "schema": 14,
+        "platform": "win",
+        "version": "v27.0",
+        "local_resume": "skip_intro",
+        "integrity": "ok",
+        "foreign_key_issues": 0,
+        "requests": 0,
+        "bge_dimensions": 512
+      }
+    },
+    "android": {
+      "name": "雪落无声_0.9.6_Android_release.apk",
+      "sha256": "2bd078c1ee133451909f5ea59d2bb81166744dba76cf482d6ee827d5571a36e2",
+      "bytes": 69257426,
+      "mode": "with-builtin",
+      "provenance": true,
+      "builtAt": "2026-12-19T11:58:53.4213051Z",
+      "signing": {
+        "single_signer": true,
+        "v1": true,
+        "v2": true,
+        "matched_094": true,
+        "matched_095": true,
+        "certificate_sha256": "305c47781e724d82e147160ad64eafe3414c1129cc4b7de0e24a98c1b1e5ae46"
+      },
+      "name_android": "cn.xueluowusheng.client",
+      "versionCode": 906,
+      "versionName": "0.9.6",
+      "verified_files": 624,
+      "preset_present": true,
+      "story_sha256_matches": 34,
+      "engine_sha256": "09d2cf646bcfd2652fe5260e5899c07a4d673430afcb1bcecd10d6be592658d5",
+      "web": {
+        "entry_links": 3,
+        "fonts": 2,
+        "host_styles": true,
+        "media_story": "v27.0",
+        "media_sha256": "91b5c029d13e704abaa1662465466cf9eb232d6c97714906905390ded7661775"
+      },
+      "bge": {
+        "model": "bge-small-zh-v1.5-int8",
+        "dimensions": 512,
+        "verified_files": 9
+      },
+      "continuity": {
+        "witness_scope": true,
+        "fact_windows": true,
+        "speaker": true,
+        "revision": true,
+        "review_instruction": true,
+        "schedule_source": true
+      },
+      "profiles": {
+        "legacy_count": 7,
+        "profile_count": 7,
+        "preserves_builtin_095": true,
+        "flash_single_model": false,
+        "desktop_selection": true,
+        "mobile_selection": true
+      },
+      "matches_builtin_095": true,
+      "runtime": {
+        "upgrades": [
+          {
+            "version": "0.9.4",
+            "story": "v26.5",
+            "schema": 13,
+            "newSchema": 14,
+            "same_history": true,
+            "archive_and_reopen": true
+          },
+          {
+            "version": "0.9.5",
+            "story": "v27.0",
+            "schema": 14,
+            "newSchema": 14,
+            "same_history": true,
+            "archive_and_reopen": true
+          }
+        ],
+        "archive_roundtrips": 4,
+        "schema": 14,
+        "platform": "android",
+        "version": "v27.0",
+        "local_resume": "skip_intro",
+        "integrity": "ok",
+        "foreign_key_issues": 0,
+        "requests": 0
+      }
+    },
+    "ok": true,
+    "new_records": 2,
+    "preserved_records": 12,
+    "local_copies_verified": true
+  }
+}

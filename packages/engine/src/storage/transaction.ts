@@ -1,5 +1,6 @@
-import { CgAssetIdSchema, StreamEventSchema, type StreamEvent } from "@xueluo/contracts/public";
-import { FateRecordSchema, StoryMomentSchema, WorldEventSchema, type FateRecord, type StoryContext } from "@xueluo/contracts/internal";
+import { CgAssetIdSchema, ResponsePointSchema, SceneMetaSchema, StoryBlockSchema, type StoryBlock, StreamEventSchema,
+  VisibilitySchema, type StreamEvent } from "@xueluo/contracts/public";
+import { FateRecordSchema, StoryMomentSchema, WorldEventSchema, type FateRecord } from "@xueluo/contracts/internal";
 import type { SqliteTx } from "@xueluo/contracts/ports";
 import { storageTables, type StorageTable } from "../../migrations/001-story-storage";
 import { storyVersion } from "../retrieval/manifest";
@@ -104,7 +105,12 @@ export class StoryTransaction {
 
   latestTracedAttempt<T>(campaignId: string): Promise<T | null> {
     return this.one<T>(
-      "SELECT payload FROM xl_attempts WHERE campaign_id=? AND json_type(payload, '$.prompt_trace')='object' ORDER BY rowid DESC LIMIT 1",
+      // Forked prose belongs to its source branch. Never attach its private
+      // request to a new branch, even when the fork shares the same head turn.
+      `SELECT a.payload FROM xl_attempts a
+       JOIN xl_campaigns c ON c.id=a.campaign_id
+       WHERE a.campaign_id=? AND json_extract(a.payload, '$.prompt_trace.branch_id')=c.active_branch_id
+       ORDER BY a.rowid DESC LIMIT 1`,
       [campaignId],
     );
   }
@@ -124,38 +130,86 @@ export class StoryTransaction {
     return rows.map(row => ({ id: row.id, value: JSON.parse(row.payload) as unknown }));
   }
 
-  // Only needed when the adopted parent chain exceeds the raw prose window.
-  // Read record-bearing events in adoption order, never prose or other forks.
-  async earlierMemoryEvents(cid: string, history: readonly string[], collectWitnesses: boolean) {
-    const witnessed = new Map<string, NonNullable<StoryContext["earlier_witnesses"]>[number]>();
-    if (!history.length) return { events: [], witnessed };
-    const rows = await this.db.query<{ event: string; clock: string | null }>(
-      `SELECT e.value AS event,
-              CASE WHEN ? THEN json_extract(c.payload,'$.result_state.calendar.clock') END AS clock
+  // Read the ordered parent chain in one pass, without materializing each
+  // historical world snapshot. Keep the candidate and turn binding on every
+  // block. A sibling can also have ever_adopted=true, so this join is vital.
+  async adoptedStory(cid: string, history: readonly string[]) {
+    if (!history.length) return [];
+    const rows = await this.db.query<{ id: string; turn_id: string; blocks: string; events: string;
+      clock: string | null; location_label: string | null; visibility: string; point: string }>(
+      `SELECT c.id, c.turn_id, json_extract(c.payload,'$.blocks') AS blocks,
+              json_extract(c.payload,'$.events') AS events,
+              json_extract(c.payload,'$.result_state.calendar.clock') AS clock,
+              json_extract(c.payload,'$.result_state.scene.location_label') AS location_label,
+              json_extract(c.payload,'$.result_state.visibility') AS visibility,
+              json_extract(c.payload,'$.result_state.response_point') AS point
        FROM json_each(?) adopted
        JOIN xl_candidates c ON c.campaign_id=? AND c.id=adopted.value
-       JOIN json_each(c.payload,'$.events') e
-       WHERE (json_extract(e.value,'$.type') IN ('npc_learned','player_observed')
-          OR (json_extract(e.value,'$.type')='host_recorded' AND
-              (json_array_length(e.value,'$.change.memories')>0 OR json_array_length(e.value,'$.change.facts')>0)))
-         AND EXISTS (SELECT 1 FROM json_each(c.payload,'$.blocks') b
-                     WHERE json_extract(b.value,'$.kind') NOT IN ('ooc_question','ooc_answer'))
-       ORDER BY adopted.key, e.key`, [Number(collectWitnesses), JSON.stringify(history), cid]);
-    // Reuse the adopted-event scan instead of looking up the same prefix
-    // again. A private or third-party entry never establishes shared proof.
-    const events = rows.map(row => {
-      const event = WorldEventSchema.parse(JSON.parse(row.event));
-      if (row.clock && event.type === "host_recorded" && event.change.memories?.length) {
-        const clock = StoryMomentSchema.safeParse(JSON.parse(row.clock));
-        if (clock.success) for (const { npc, fact, shared } of event.change.memories) {
-          if (npc !== "pianpian" || !shared) continue;
-          witnessed.delete(fact);
-          witnessed.set(fact, { fact, clock: clock.data });
+       WHERE json_extract(c.payload,'$.ever_adopted')=1 AND json_extract(c.payload,'$.kind')='result'
+       ORDER BY adopted.key`, [JSON.stringify(history), cid]);
+    if (rows.length !== history.length) throw new Error("Incomplete adopted parent chain");
+    return rows.flatMap((row, i) => {
+      const blocks = StoryBlockSchema.array().parse(JSON.parse(row.blocks));
+      if (row.id !== history[i] || blocks.some(b => b.candidate_id !== row.id || b.turn_id !== row.turn_id)) {
+        throw new Error("Inconsistent adopted story block");
+      }
+      if (blocks.some(b => b.kind === "ooc_question" || b.kind === "ooc_answer")) return [];
+      return [{ candidate_id: row.id, blocks, events: WorldEventSchema.array().parse(JSON.parse(row.events)),
+        clock: row.clock ? StoryMomentSchema.parse(JSON.parse(row.clock)) : null,
+        location_label: row.location_label == null ? undefined : SceneMetaSchema.shape.location_label.parse(row.location_label),
+        visibility: VisibilitySchema.parse(row.visibility), point: ResponsePointSchema.parse(JSON.parse(row.point)) }];
+    });
+  }
+
+  // OOC can read recent *displayed* prose. Page from the end of the selected
+  // branch so a string of OOC questions cannot hide the last story exchange.
+  async recentPublicStory(cid: string, history: readonly string[], display: (candidate: {
+    candidate_id: string; blocks: StoryBlock[];
+  }) => StoryBlock[], budget = 4500) {
+    const result = [];
+    for (let end = history.length; end > 0 && budget > 0; end -= 8) {
+      const ids = history.slice(Math.max(0, end - 8), end).reverse();
+      const rows = await this.db.query<{ id: string; turn_id: string; blocks: string }>(
+        `SELECT c.id, c.turn_id, json_extract(c.payload,'$.blocks') AS blocks
+         FROM json_each(?) a JOIN xl_candidates c ON c.campaign_id=? AND c.id=a.value
+         WHERE json_extract(c.payload,'$.ever_adopted')=1 AND json_extract(c.payload,'$.kind')='result'
+         ORDER BY a.key`, [JSON.stringify(ids), cid]);
+      if (rows.length !== ids.length) throw new Error("Incomplete adopted parent chain");
+      for (const [i, row] of rows.entries()) {
+        const blocks = StoryBlockSchema.array().parse(JSON.parse(row.blocks));
+        if (row.id !== ids[i] || blocks.some(b => b.candidate_id !== row.id || b.turn_id !== row.turn_id)) {
+          throw new Error("Inconsistent adopted story block");
+        }
+        if (blocks.some(b => b.kind === "ooc_question" || b.kind === "ooc_answer")) continue;
+        const shown = display({ candidate_id: row.id, blocks });
+        for (let j = shown.length - 1; j >= 0; j--) {
+          const block = shown[j]!;
+          if (["intro_fixed", "system_notice", "decision_proposal"].includes(block.kind)) continue;
+          budget -= block.text.length;
+          if (budget < 0) return result;
+          result.unshift(block);
         }
       }
-      return event;
-    });
-    return { events, witnessed };
+    }
+    return result;
+  }
+
+  // The saved set retains first-insertion order. Recover only the last
+  // occurrence of each known player fact (A → B → A), never whole events.
+  async playerFactOrder(cid: string, history: readonly string[], facts: readonly string[]) {
+    if (!history.length || facts.length < 2) return [];
+    const rows = await this.db.query<{ fact: string }>(
+      `SELECT item.value AS fact FROM json_each(?) a
+       JOIN xl_candidates c ON c.campaign_id=? AND c.id=a.value
+       JOIN json_each(c.payload,'$.events') e
+       JOIN json_each(CASE json_extract(e.value,'$.type')
+         WHEN 'player_observed' THEN json_array(json_extract(e.value,'$.fact'))
+         WHEN 'host_recorded' THEN json_extract(e.value,'$.change.facts') END) item
+       WHERE json_extract(c.payload,'$.ever_adopted')=1 AND json_extract(c.payload,'$.kind')='result'
+         AND item.value IN (SELECT value FROM json_each(?))
+       GROUP BY item.value ORDER BY MAX(printf('%012d/%06d/%06d',a.key,e.key,item.key))`,
+      [JSON.stringify(history), cid, JSON.stringify(facts)]);
+    return rows.map(row => row.fact);
   }
 
   async disclosedLegacyKnowledge(cid: string, history: readonly string[], facts: readonly string[]): Promise<string[]> {

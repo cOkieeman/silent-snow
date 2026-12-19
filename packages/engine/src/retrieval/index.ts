@@ -1,11 +1,11 @@
 import { z } from "zod";
 import type { StorySourceLoader } from "@xueluo/contracts/ports";
-import { charactersPath, manualPath, originalPath, sourceInventory } from "./manifest.js";
+import { manualPath, originalPath, ruleSources, sourceInventory } from "./manifest.js";
+import { isBookPath, loadManifestPath, parseLoadManifest, supplementRulesPath, worldbookPath } from "./load-manifest.js";
 export * from "./manifest.js";
+export { loadManifestPath, supplementRulesPath, worldbookPath, type LoadManifest } from "./load-manifest.js";
 
-type Book = typeof manualPath | typeof charactersPath;
-export const supplementRulesPath = "03_编剧补充规则.md";
-export const worldbookPath = "04_原文世界书.json";
+const withoutBom = (text: string) => text.replace(/^\uFEFF/u, "");
 
 const worldbookEntry = z.object({
   id: z.string().trim().min(1), title: z.string().trim().min(1), enabled: z.boolean(),
@@ -16,7 +16,7 @@ const worldbookFile = z.object({ version: z.literal(1), entries: z.array(z.unkno
 export type WorldbookEntry = z.infer<typeof worldbookEntry>;
 
 export interface SourceSection {
-  path: Book;
+  path: string;
   title: string;
   depth: number;
   line: number;
@@ -25,7 +25,7 @@ export interface SourceSection {
   end: number;
 }
 
-function indexChapters(path: Book, text: string) {
+function indexChapters(path: string, text: string) {
   const sections: SourceSection[] = [];
   const open: SourceSection[] = [];
   let line = 0;
@@ -82,16 +82,30 @@ export function createStoryIndex(loader: StorySourceLoader) {
     let cached: { text: string; value: T } | undefined;
     return async () => {
       let text: string;
-      try { text = await loader.readText(path); }
+      try { text = withoutBom(await loader.readText(path)); }
       catch { throw new Error("STORY_SOURCE_UNAVAILABLE"); }
       if (!cached || cached.text !== text) cached = { text, value: parse(text) };
       return cached.value;
     };
   }
-  const books = {
-    [manualPath]: readByContent(manualPath, text => indexChapters(manualPath, text)),
-    [charactersPath]: readByContent(charactersPath, text => indexChapters(charactersPath, text)),
-  };
+  const books = new Map<string, () => Promise<ReturnType<typeof indexChapters>>>();
+  function readBook(path: string) {
+    if (!isBookPath(path)) throw new Error("INVALID_STORY_PATH");
+    let read = books.get(path);
+    if (!read) {
+      read = readByContent(path, text => indexChapters(path, text));
+      books.set(path, read);
+    }
+    return read();
+  }
+  const readManifest = readByContent(loadManifestPath, parseLoadManifest);
+  async function loadManifest() {
+    try { return structuredClone(await readManifest()); }
+    catch (error) {
+      if (error instanceof Error && error.message === "STORY_SOURCE_UNAVAILABLE") return null;
+      throw error;
+    }
+  }
   const readWorldbook = readByContent(worldbookPath, (text): WorldbookEntry[] => {
     try {
       const parsed = worldbookFile.parse(JSON.parse(text));
@@ -101,10 +115,10 @@ export function createStoryIndex(loader: StorySourceLoader) {
       });
     } catch { return []; }
   });
-  const original = lazy(async () => indexOriginal(await loader.readText(originalPath)));
+  const original = lazy(async () => indexOriginal(withoutBom(await loader.readText(originalPath))));
 
-  async function section(path: Book, headingOrAnchor: string) {
-    const book = await books[path]();
+  async function section(path: string, headingOrAnchor: string) {
+    const book = await readBook(path);
     const found = book.sections.find(item => item.title === headingOrAnchor || item.anchor === headingOrAnchor);
     if (!found) throw new Error("STORY_SECTION_NOT_FOUND");
     return { ...found, text: book.text.slice(found.start, found.end).trimEnd() };
@@ -119,16 +133,22 @@ export function createStoryIndex(loader: StorySourceLoader) {
     });
   }
 
-  async function quotedPassage(anchor: string): Promise<string[]> {
-    const chapter = await section(manualPath, anchor).catch(error => {
+  async function quotedPassage(source: { path: string; anchor: string }): Promise<string[]> {
+    const modular = await loadManifest();
+    const chapter = await section(modular ? source.path : manualPath, source.anchor).catch(error => {
       // Workbench overrides can predate the passage. Do not swallow a failed read.
-      if (error instanceof Error && error.message === "STORY_SECTION_NOT_FOUND") return null;
+      if (!modular && error instanceof Error && error.message === "STORY_SECTION_NOT_FOUND") return null;
       throw error;
     });
     const quoted = chapter?.text.split(/\r?\n/u)
       .map(line => line.startsWith(">") ? line.replace(/^> ?/u, "").replace(/\*\*/gu, "") : "")
       .join("\n").trim();
+    if (modular && !quoted) throw new Error("INVALID_STORY_SOURCE");
     return quoted ? quoted.split(/\n\s*\n/u) : [];
+  }
+
+  async function gateNarration() {
+    return (await quotedPassage(ruleSources.gateQueue)).join("\n\n") || gateOpening;
   }
 
   async function fixedIntro() {
@@ -140,10 +160,10 @@ export function createStoryIndex(loader: StorySourceLoader) {
   }
 
   return {
-    section, originalEntry, fixedIntro,
-    heInvitation: () => quotedPassage("he-again"),
+    section, originalEntry, fixedIntro, gateNarration, loadManifest,
+    heInvitation: () => quotedPassage(ruleSources.heInvitation),
     async banquetAfterword(partOnePrinted = false): Promise<string[]> {
-      const paragraphs = await quotedPassage("banquet-pe-epilogue");
+      const paragraphs = await quotedPassage(ruleSources.banquetWineEpilogue);
       if (!paragraphs.length) return ["次年冬至，桂林守住了。永历六年，李定国率军大举反攻。永历八年夏末，扬州光复。"];
       if (!partOnePrinted) return paragraphs;
       // §7.4 gives this one alternate paragraph outside the public quote.
@@ -151,15 +171,15 @@ export function createStoryIndex(loader: StorySourceLoader) {
       return paragraphs.map(line => line === "当初在北京未能刊印的那部《狮驼国》，终于有一家书坊愿意替你刻了。为了这桩事，你们便在桂林住了下来。"
         ? "桂林有家书坊，正等着你写完《狮驼国》的下半部。为了这桩事，你们便在桂林住了下来。" : line);
     },
-    async fullBook(path: Book) { return (await books[path]()).text; },
-    async fullBookWithRefs(path: Book) {
-      const { text, chapterRefs } = await books[path]();
-      return { text, chapterRefs: [...chapterRefs] };
+    async fullBook(path: string) { return (await readBook(path)).text; },
+    async fullBookWithRefs(path: string) {
+      const { text, chapterRefs, sections } = await readBook(path);
+      return { text, chapterRefs: [...chapterRefs], chapterLines: sections.map(s => s.line) };
     },
     async supplementRules(): Promise<string | null> {
       // Read through the host each time so hot-loaded rules take effect on the next turn.
       try {
-        const text = await loader.readText(supplementRulesPath);
+        const text = withoutBom(await loader.readText(supplementRulesPath));
         return text.trim() ? text : null;
       } catch {
         return null;
@@ -172,8 +192,12 @@ export function createStoryIndex(loader: StorySourceLoader) {
         return [];
       }
     },
-    async opening() { return { intro: await fixedIntro(), narration: gateOpening }; },
-    async chapters(path: Book) { return (await books[path]()).sections.map(item => ({ ...item })); },
+    async opening() {
+      const intro = await fixedIntro();
+      const narration = await gateNarration();
+      return { intro, narration };
+    },
+    async chapters(path: string) { return (await readBook(path)).sections.map(item => ({ ...item })); },
     async verifySourceFiles() {
       if (!loader.readBytes) throw new Error("STORY_BYTES_UNAVAILABLE");
       const results: { path: string; matches: boolean }[] = [];

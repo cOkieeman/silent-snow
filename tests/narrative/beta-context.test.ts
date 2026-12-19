@@ -234,7 +234,7 @@ it("never repeats private or transfer notes as joint evidence, even if the same 
   } }]);
   expect(witness.progress).toBeUndefined();
   expect(witness.records).toEqual([{ memories: [{ npc: "guard", shared: true, fact: boat },
-    { npc: "pianpian", fact: boat }], notes: [boat] }]);
+    { npc: "pianpian", fact: boat }], notes: [boat], items_received: [boat], items_given: [boat] }]);
   delete ctx.history_moments![0]!.progress;
   expect((await prompted(ctx)).主持记录摘记).toBeUndefined();
   ctx.history_moments![0]!.progress = [{ witnessed: [boat] }];
@@ -337,10 +337,24 @@ it("keeps only the newest complete fact when there is room for one and preserves
   const recent = "石桥纸燕并未交给她。";
   const ctx = distant([boat, recent]);
   const on = await buildStoryContext(index, ctx);
-  const baseline = on.writerPrompt(["甲"]);
-  const free = 180_000 - baseline.writer.system.length - baseline.writer.user.length;
-  expect(JSON.parse(baseline.writer.user).主持记录摘记?.经过).toHaveLength(2);
-  const result = on.writerPrompt(["甲".repeat(free + 2)]);
-  expect(result.trace.history_omitted).toEqual(baseline.trace.history_omitted);
-  expect(JSON.parse(result.writer.user).主持记录摘记?.经过).toEqual([expect.stringContaining(recent)]);
+  const off = await buildStoryContext(index, ctx, new Set(), false);
+  const spare = (writer: typeof on.writer) => 180_000 - writer.system.length - writer.user.length;
+  // Move just past a history boundary so the two reminders have room regardless
+  // of the manuscript length. Keep that same history for all three limits.
+  const seed = "甲";
+  const padding = seed.length + spare(off.writerPrompt([seed]).writer) + 1;
+  const baseline = on.writerPrompt(["甲".repeat(padding)]);
+  const check = (length: number, expected: string[]) => {
+    const result = on.writerPrompt(["甲".repeat(length)]);
+    expect(result.trace.history_omitted).toBe(baseline.trace.history_omitted);
+    const lines = JSON.parse(result.writer.user).主持记录摘记?.经过;
+    expect(lines).toEqual(expected.length ? expected.map(fact => expect.stringContaining(fact)) : undefined);
+    return spare(result.writer);
+  };
+  const both = padding + spare(baseline.writer);
+  expect(check(both, [boat, recent])).toBe(0);
+  const oneRemaining = check(both + 1, [recent]);
+  const one = both + 1 + oneRemaining;
+  expect(check(one, [recent])).toBe(0);
+  expect(check(one + 1, [])).toBeGreaterThanOrEqual(0);
 });

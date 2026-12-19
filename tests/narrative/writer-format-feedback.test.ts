@@ -77,6 +77,39 @@ describe("format-only repair", () => {
 });
 
 describe("writer retry feedback", () => {
+  it("lists only writer-facing ruling keys and explains where a flag and an answer belong", () => {
+    const bad = { blocks, ruling: { minutes: 2, "DO-NOT-LOG": "private-value" } };
+    const result = rejection(JSON.stringify(bad));
+    expect(result.reason).toBe("writer schema: $.ruling=unrecognized_keys");
+    for (const key of ["minutes", "gate_wine", "gate_queue", "story_flags", "response_point", "decision"]) {
+      expect(result.correction).toContain(key);
+    }
+    expect(result.correction).toContain("response_point.type");
+    expect(result.correction).toContain("story_flags 数组");
+    expect(JSON.stringify(result)).not.toMatch(/DO-NOT-LOG|private-value|episode_recap|suggested_actions|reflection_notes/u);
+  });
+
+  it.each([
+    { kind: "dialogue", speaker: "guard", text: "private-value", "DO-NOT-LOG": 1 },
+    { kind: "narration", text: "private-value", speaker: "guard" },
+    { kind: "DO-NOT-LOG", text: "private-value" },
+  ])("shows both strict block shapes for invalid fields or kinds %#", block => {
+    const result = rejection(JSON.stringify({ blocks: [...blocks, block], ruling: { minutes: 2 } }));
+    expect(result.reason).toContain("$.blocks[1]");
+    expect(result.correction).toContain('{"kind":"narration","text":');
+    expect(result.correction).toContain('{"kind":"dialogue","text":');
+    expect(result.correction).toContain("speaker");
+    expect(JSON.stringify(result)).not.toMatch(/DO-NOT-LOG|private-value|gate_wine/u);
+  });
+
+  it("never proposes story blocks or host fields when repairing an OOC extra field", () => {
+    const result = rejection(JSON.stringify({ blocks: [{ kind: "ooc_answer", text: "答复", extra: 1 }] }), {
+      ...ctx, command: { ...ctx.command, command_type: "ooc_question", payload: { text: "是哪一日？" } },
+    });
+    expect(result.correction).toContain("ooc_answer");
+    expect(result.correction).not.toMatch(/"dialogue"|"narration"|ruling|裁定/u);
+  });
+
   it("explains misplaced response fields and blank memories without copying unknown keys", () => {
     const result = rejection(JSON.stringify({ blocks, ruling: {
       response_point: { type: "free_action", "DO-NOT-LOG": false },
@@ -162,4 +195,14 @@ describe("writer retry feedback", () => {
       expect(JSON.stringify(result)).not.toMatch(/我跟你走|DO-NOT-LOG/u);
     }
   });
+});
+
+it.each([
+  ["dispatches", { id: "msg", kind: "gate", stage: "delivered" }, "id、kind、stage、place、summary"],
+  ["appointments", { id: "meet", stage: "met", note: "两人见面" }, "id、stage、note、at"],
+] as const)("names the safe fields of %s without echoing arbitrary keys", (field, shape, keys) => {
+  const hint = rejection(JSON.stringify({ blocks, ruling: { [field]: [{ ...shape, forbiddenKey: "untrustedData" }] } }));
+  expect(hint.reason).toContain("ruling." + field + "[0]");
+  expect(hint.correction).toContain(keys);
+  expect(JSON.stringify(hint)).not.toMatch(/forbiddenKey|untrustedData/u);
 });

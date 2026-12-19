@@ -49,6 +49,55 @@ const INVENTORY_FILES = [
   "CG/07.png",
 ];
 
+const LOAD_MANIFEST = "索引/装载.json";
+const EVENT_INDEX = "索引/按事件查阅.md";
+const MODULE_DIRS = ["常驻", "详本", "简本", "后日谈"];
+const moduleBook = rel => MODULE_DIRS.some(folder => rel.startsWith(folder + "/")) && rel.endsWith(".md");
+const isModular = dir => fs.existsSync(path.join(dir, LOAD_MANIFEST));
+const readUtf8 = file => fs.readFileSync(file, "utf8").replace(/^\uFEFF/u, "");
+
+// The release hash is order-sensitive. Keep the three root books first,
+// ordinal order within each module directory, and the seven CGs last.
+function inventoryFiles(dir) {
+  if (!isModular(dir)) return INVENTORY_FILES;
+  const books = listAllRelativeFiles(dir).filter(moduleBook);
+  return [
+    ...INVENTORY_FILES.slice(0, 3), LOAD_MANIFEST,
+    ...MODULE_DIRS.flatMap(folder => books.filter(rel => rel.startsWith(folder + "/"))),
+    EVENT_INDEX, ...INVENTORY_FILES.slice(3),
+  ];
+}
+
+function inventoryOf(dir) {
+  return inventoryFiles(dir).map(rel => {
+    const buf = fs.readFileSync(path.join(dir, rel));
+    return { path: rel, size: buf.length, sha256: sha256Buffer(buf) };
+  });
+}
+
+// 00 retains compatibility links for some old anchors. Only the actual
+// chapter in its own book satisfies a runtime lookup.
+const MODULAR_TARGETS = {
+  "00_开团与主持手册.md": ["fixed-intro", "schedule"],
+  "常驻/1_主持与判定.md": ["npc-evidence", "2.2 一颗骰子，两种结果", "0.3 车卡"],
+  "常驻/2_世界与人物.md": ["4.1 方知宥"],
+  "常驻/3_城内外.md": ["temple-night", "水关与城门人情"],
+  "常驻/4_春杏捎话.md": ["gate-visits", "theatre-14"],
+  "常驻/5_王府.md": ["palace-house", "palace-visit", "palace-prince", "palace-chase", "meeting-plan"],
+  "常驻/6_离京与结局.md": ["banquet-departure", "6.2 人物意愿与外部可行性", "endings"],
+  "常驻/7_存档与插图.md": ["cg", "log"],
+  "详本/10.md": ["gate-opening", "第一段 队伍里", "第三段 偷听教学", "gate-wine", "first-sleep"],
+  "详本/11.md": ["face-eleven", "5.3a 二月十一 那一眼"],
+  "详本/12.md": ["fan-12", "十二日下午遇见顾福"],
+  "详本/14.md": ["ritual", "theatre-show", "火德观与二月十三或十四的法事"],
+  "详本/赴宴前.md": ["banquet-wine-kitchen", "palace-days"],
+  "详本/15.md": ["banquet-15", "banquet-player", "dance-15", "banquet-gaze", "banquet-wine-aftermath", "banquet-exit", "banquet-ice"],
+  "详本/离席以后.md": ["banquet-after"],
+  "后日谈/二周目.md": ["he-again"],
+  "后日谈/PE.md": ["pe-yangzhou", "banquet-pe-epilogue"],
+  [EVENT_INDEX]: ["by-event"],
+};
+
 const REQUIRED_MANUAL_TARGETS = [
   "fixed-intro",
   "gate-opening",
@@ -282,10 +331,7 @@ function detectCurrentState(repoRoot) {
     throw new Error(`Current baseline story folder missing: ${baselineDir}`);
   }
 
-  const baselineInventory = INVENTORY_FILES.map((rel) => {
-    const buf = fs.readFileSync(path.join(baselineDir, rel));
-    return { path: rel, size: buf.length, sha256: sha256Buffer(buf) };
-  });
+  const baselineInventory = inventoryOf(baselineDir);
   const currentManifestHash = computeManifestHash(baselineInventory);
 
   return {
@@ -357,9 +403,14 @@ function findStoryRootInExtractedDir(rootDir) {
 
 function stageGitRefFiles(repoRoot, gitRef) {
   const tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), "xueluo-script-ref-"));
-  for (const rel of REQUIRED_SCRIPT_FILES) {
-    const check = runCommand("git", ["cat-file", "-e", `${gitRef}:${rel}`], repoRoot, true);
-    if (!check.ok) continue;
+  const names = runCommandBytes("git", ["ls-tree", "-r", "-z", "--name-only", gitRef], repoRoot)
+    .toString("utf8").split("\0").filter(Boolean);
+  for (const rel of names) {
+    if (!REQUIRED_SCRIPT_FILES.includes(rel) && !moduleBook(rel) &&
+        ![LOAD_MANIFEST, EVENT_INDEX, "索引/装载.py"].includes(rel) && !/^王府图\/.+\.(?:png|html)$/u.test(rel)) continue;
+    if (/[\\:]/u.test(rel) || rel.split("/").some(part => !part || part.startsWith(".") || part.trim() !== part)) {
+      throw new Error("Invalid story path: " + rel);
+    }
     const bytes = runCommandBytes("git", ["cat-file", "blob", `${gitRef}:${rel}`], repoRoot);
     const dst = path.join(tempRoot, rel);
     fs.mkdirSync(path.dirname(dst), { recursive: true });
@@ -421,14 +472,107 @@ function resolveIncomingSource(repoRoot, sourceSpec, noFetch) {
   };
 }
 
+function validateLoadManifest(dir, paths, errors) {
+  if (!paths.has(LOAD_MANIFEST)) return;
+  const fail = reason => errors.push(LOAD_MANIFEST + " " + reason);
+  let doc;
+  try {
+    doc = JSON.parse(readUtf8(path.join(dir, LOAD_MANIFEST)));
+  } catch {
+    return fail("无法解析 JSON");
+  }
+  const object = value => value && typeof value === "object" && !Array.isArray(value);
+  const fields = ["version", "entry", "encoding", "guide", "resident", "stages", "endings", "on_demand", "checks"];
+  if (!object(doc) || Object.keys(doc).some(name => !fields.includes(name)) ||
+      typeof doc.version !== "string" || !/^27\.\d+$/u.test(doc.version) ||
+      doc.entry !== INVENTORY_FILES[0] || doc.encoding !== "utf-8" ||
+      typeof doc.guide !== "string" || !doc.guide.trim()) {
+    return fail("版本、入口、编码、说明或顶层字段错误");
+  }
+  const referenced = new Set();
+  function checkList(label, files, accepts, min = 0) {
+    if (!Array.isArray(files) || files.length < min) return fail(label + " 文件清单缺失或长度错误");
+    if (new Set(files).size !== files.length) fail(label + " 文件重复");
+    for (const file of files) {
+      // Never resolve an untrusted manifest string. Only exact names from
+      // the directory walk (no symlinks) can be referenced.
+      if (!paths.has(file) || /[\\:%?#<>"|*\u0000-\u001f\u007f]/u.test(file) ||
+          file.split("/").some(part => part.trim() !== part || part.endsWith(".")) || !accepts(file)) {
+        fail(label + " 文件缺失或路径无效: " + JSON.stringify(file));
+      } else referenced.add(file);
+    }
+  }
+  const residentRoots = [INVENTORY_FILES[0], INVENTORY_FILES[1], "03_编剧补充规则.md"];
+  checkList("resident", doc.resident, file => residentRoots.includes(file) || /^常驻\/.+\.md$/u.test(file));
+  if (!Array.isArray(doc.resident) || doc.resident.length !== 10 || !residentRoots.every(file => doc.resident.includes(file))) {
+    fail("resident 应含 00、01、03 及七份常驻分册");
+  }
+  const stages = [];
+  for (let stage = 10; stage <= 16; stage++) {
+    for (let closed = 9; closed < stage; closed++) stages.push(stage + "/" + closed);
+  }
+  const endings = ["未定", "BE", "NE", "无名", "HE", "PE"];
+  for (const [name, keys, pattern] of [
+    ["stages", stages, /^(详本|简本)\/.+\.md$/u],
+    ["endings", endings, /^后日谈\/.+\.md$/u],
+  ]) {
+    const rows = doc[name];
+    if (!object(rows) || Object.keys(rows).length !== keys.length) {
+      fail(name + " 必须包含 " + keys.length + " 个合法键");
+      continue;
+    }
+    for (const key of keys) checkList(name + "." + key, rows[key], file => pattern.test(file), name === "stages" ? 1 : 0);
+  }
+  if (!object(doc.checks) || Object.entries(doc.checks).some(([key, pair]) => !key || !stages.includes(pair))) {
+    fail("checks 引用了非法组合");
+  }
+  checkList("on_demand", doc.on_demand, file => !moduleBook(file) && !residentRoots.includes(file));
+  for (const file of paths) {
+    if (moduleBook(file) && !referenced.has(file)) fail("未登记分册: " + file);
+  }
+}
+
+function validateBookLinks(dir, paths, errors) {
+  const anchors = new Map();
+  const links = [];
+  for (const rel of paths) {
+    if (!rel.endsWith(".md")) continue;
+    const text = readUtf8(path.join(dir, rel));
+    const ids = new Set();
+    for (const [, id] of text.matchAll(/^<a id="([^"]+)"><\/a>\s*$/gmu)) {
+      if (ids.has(id)) errors.push(rel + " 锚点重复: " + id);
+      ids.add(id);
+    }
+    anchors.set(rel, ids);
+    if (rel === "02_原作文本.md") continue;
+    for (const [, target] of text.matchAll(/\]\(([^)\n]+)\)/gu)) {
+      if (!/^(?:https?:|mailto:)/iu.test(target)) links.push([rel, target]);
+    }
+  }
+  for (const [rel, target] of links) {
+    const [file, id] = target.split("#");
+    const resolved = file ? path.posix.join(path.posix.dirname(rel), file) : rel;
+    if (file.startsWith("/") || !paths.has(resolved) || (id && !anchors.get(resolved)?.has(id))) {
+      errors.push(rel + " 引用失效: " + target);
+    }
+  }
+}
+
 function validateStoryDirectory(dir, baselineDir, allowShrink = false) {
   const errors = [];
   const warnings = [];
   const files = [];
-
-  for (const rel of REQUIRED_SCRIPT_FILES) {
+  const paths = new Set(listAllRelativeFiles(dir));
+  const modular = paths.has(LOAD_MANIFEST) || [...paths].some(moduleBook);
+  const required = new Set(REQUIRED_SCRIPT_FILES);
+  if (modular) {
+    for (const file of [LOAD_MANIFEST, ...Object.keys(MODULAR_TARGETS), ...paths]) required.add(file);
+    validateLoadManifest(dir, paths, errors);
+    validateBookLinks(dir, paths, errors);
+  }
+  for (const rel of required) {
     const full = path.join(dir, rel);
-    if (!fs.existsSync(full) || !fs.statSync(full).isFile()) {
+    if (!paths.has(rel)) {
       errors.push(`缺少必需文件: ${rel}`);
       continue;
     }
@@ -445,8 +589,8 @@ function validateStoryDirectory(dir, baselineDir, allowShrink = false) {
 
   const checkBook = (rel, targets) => {
     const full = path.join(dir, rel);
-    if (!fs.existsSync(full)) return;
-    const text = fs.readFileSync(full, "utf8");
+    if (!paths.has(rel)) return;
+    const text = readUtf8(full);
     const sections = indexMarkdownSections(text);
     for (const target of targets) {
       const hit = sections.find((s) => s.anchor === target || s.title === target);
@@ -454,21 +598,26 @@ function validateStoryDirectory(dir, baselineDir, allowShrink = false) {
         errors.push(`${rel} 缺少运行锚点或标题: ${target}`);
         continue;
       }
-      if (target === "fixed-intro") {
-        const body = text.slice(hit.start, hit.end);
-        if (!body.split(/\r?\n/).some((row) => row.startsWith(">"))) {
-          errors.push(`${rel} 的 fixed-intro 缺少 '>' 固定导语引用行`);
-        }
+      const body = text.slice(hit.start, hit.end);
+      if (!/\n\s*\S/u.test(body)) errors.push(rel + " 章节正文为空: " + target);
+      if (["fixed-intro", "gate-opening", "banquet-pe-epilogue", "he-again"].includes(target) && !/^>[ \t]*\S/mu.test(body)) {
+        errors.push(rel + " 缺少逐字正文引用行: " + target);
       }
     }
   };
 
-  checkBook("00_开团与主持手册.md", REQUIRED_MANUAL_TARGETS);
-  checkBook("01_人物.md", REQUIRED_CHARACTER_TARGETS);
+  if (modular) {
+    for (const [rel, targets] of Object.entries(MODULAR_TARGETS)) checkBook(rel, targets);
+    checkBook("01_人物.md", [...REQUIRED_CHARACTER_TARGETS, "ref-1649", "ref-r43", "ref-r44", "ref-r8",
+      "ref-pe", "ref-pe-together", "lin", "ref-meet"]);
+  } else {
+    checkBook("00_开团与主持手册.md", REQUIRED_MANUAL_TARGETS);
+    checkBook("01_人物.md", REQUIRED_CHARACTER_TARGETS);
+  }
 
   const baselineOrig = path.join(baselineDir, "02_原作文本.md");
   const incomingOrig = path.join(dir, "02_原作文本.md");
-  if (fs.existsSync(baselineOrig) && fs.existsSync(incomingOrig)) {
+  if (fs.existsSync(baselineOrig) && paths.has("02_原作文本.md")) {
     const baseSize = fs.statSync(baselineOrig).size;
     const incSize = fs.statSync(incomingOrig).size;
     if (incSize < baseSize * 0.85) {
@@ -479,8 +628,8 @@ function validateStoryDirectory(dir, baselineDir, allowShrink = false) {
   }
 
   const supPath = path.join(dir, "03_编剧补充规则.md");
-  if (fs.existsSync(supPath)) {
-    const supText = fs.readFileSync(supPath, "utf8");
+  if (paths.has("03_编剧补充规则.md")) {
+    const supText = readUtf8(supPath);
     for (const m of supText.matchAll(/^##[ \t]+\[stage:([A-Z0-9_]+)\]/gmu)) {
       if (!VALID_STAGE_IDS.has(m[1])) {
         warnings.push(`03_编剧补充规则.md 出现未登记阶段 ID: [stage:${m[1]}]（若属新阶段需同步扩展引擎）`);
@@ -492,8 +641,8 @@ function validateStoryDirectory(dir, baselineDir, allowShrink = false) {
   }
 
   const wbPath = path.join(dir, "04_原文世界书.json");
-  if (fs.existsSync(wbPath)) {
-    const report = validateWorldbook(fs.readFileSync(wbPath, "utf8"));
+  if (paths.has("04_原文世界书.json")) {
+    const report = validateWorldbook(readUtf8(wbPath));
     errors.push(...report.errors);
     warnings.push(...report.warnings);
   }
@@ -531,16 +680,20 @@ function normalizeLfBuffer(buf) {
 }
 
 function isTextFile(rel) {
-  return /\.(md|txt|json)$/i.test(rel);
+  return /\.(md|txt|json|py|html)$/i.test(rel);
 }
 
 function inspectScriptDiff(incomingDir, baselineDir) {
   const fileDiffs = [];
-  for (const rel of REQUIRED_SCRIPT_FILES) {
+  const beforePaths = new Set(listAllRelativeFiles(baselineDir));
+  const afterPaths = new Set(listAllRelativeFiles(incomingDir));
+  const tracked = beforePaths.has(LOAD_MANIFEST) || afterPaths.has(LOAD_MANIFEST)
+    ? new Set([...beforePaths, ...afterPaths]) : REQUIRED_SCRIPT_FILES;
+  for (const rel of tracked) {
     const baseFull = path.join(baselineDir, rel);
     const incFull = path.join(incomingDir, rel);
-    const baseExists = fs.existsSync(baseFull);
-    const incExists = fs.existsSync(incFull);
+    const baseExists = beforePaths.has(rel);
+    const incExists = afterPaths.has(rel);
     const baseBuf = baseExists ? fs.readFileSync(baseFull) : null;
     const incBuf = incExists ? fs.readFileSync(incFull) : null;
     const baseHash = baseBuf ? sha256Buffer(baseBuf) : null;
@@ -564,28 +717,24 @@ function inspectScriptDiff(incomingDir, baselineDir) {
   const changedFiles = fileDiffs.filter((f) => f.status !== "unchanged" && f.status !== "line_ending_only");
   const lineEndingOnlyFiles = fileDiffs.filter((f) => f.status === "line_ending_only");
   const bookChanges = {};
-  for (const book of ["00_开团与主持手册.md", "01_人物.md"]) {
-    const b = path.join(baselineDir, book);
-    const n = path.join(incomingDir, book);
-    if (fs.existsSync(b) && fs.existsSync(n)) {
-      const bt = fs.readFileSync(b, "utf8").replace(/\r\n/g, "\n");
-      const nt = fs.readFileSync(n, "utf8").replace(/\r\n/g, "\n");
-      if (bt !== nt) bookChanges[book] = diffBookSections(bt, nt);
-    }
+  for (const { path: book, status } of changedFiles) {
+    if (status !== "changed" || !book.endsWith(".md") || book === "02_原作文本.md") continue;
+    const bt = readUtf8(path.join(baselineDir, book)).replace(/\r\n/g, "\n");
+    const nt = readUtf8(path.join(incomingDir, book)).replace(/\r\n/g, "\n");
+    if (bt !== nt) bookChanges[book] = diffBookSections(bt, nt);
   }
 
-  let gateOpeningChanged = false;
-  if (bookChanges["00_开团与主持手册.md"]) {
-    const oldOpening = extractQuotedGateOpening(fs.readFileSync(path.join(baselineDir, "00_开团与主持手册.md"), "utf8"));
-    const newOpening = extractQuotedGateOpening(fs.readFileSync(path.join(incomingDir, "00_开团与主持手册.md"), "utf8"));
-    gateOpeningChanged = oldOpening !== newOpening;
-  }
+  const readOpening = (dir, paths) => {
+    const book = paths.has(LOAD_MANIFEST) ? "详本/10.md" : INVENTORY_FILES[0];
+    return paths.has(book) ? extractQuotedGateOpening(readUtf8(path.join(dir, book))) : null;
+  };
+  const gateOpeningChanged = readOpening(baselineDir, beforePaths) !== readOpening(incomingDir, afterPaths);
 
   let worldbookDelta = null;
-  const wbChanged = changedFiles.some((f) => f.path === "04_原文世界书.json");
+  const wbChanged = changedFiles.some((f) => f.path === "04_原文世界书.json" && f.status === "changed");
   if (wbChanged) {
     try {
-      const byId = dir => new Map(JSON.parse(fs.readFileSync(path.join(dir, "04_原文世界书.json"), "utf8"))
+      const byId = dir => new Map(JSON.parse(readUtf8(path.join(dir, "04_原文世界书.json")))
         .entries.map(entry => [entry.id, entry]));
       const before = byId(baselineDir);
       const after = byId(incomingDir);
@@ -601,6 +750,9 @@ function inspectScriptDiff(incomingDir, baselineDir) {
   const cgChanged = changedFiles.some((f) => f.path.startsWith("CG/"));
   const originalChanged = changedFiles.some((f) => f.path === "02_原作文本.md");
   const ruleAttentionReasons = [];
+  if (changedFiles.some(f => moduleBook(f.path) || f.path.startsWith("索引/"))) {
+    ruleAttentionReasons.push("分册或索引有改动，需核查章节引用与 28 种日期组合、6 种结局的装载结果。");
+  }
   if (worldbookDelta && !worldbookDelta.parseError) {
     const { oldCount, newCount, titles } = worldbookDelta;
     const details = titles.length ? "请核对「" + titles.join("」「") + "」" : "请核对词条顺序及文件格式";
@@ -692,10 +844,7 @@ function updateManifestAndMigration(repoRoot, vOld, vNew, latestMigration, curre
   const newHyphen = slugHyphen(vNew);
   const newUnderscore = slugUnderscore(vNew);
 
-  const newInventory = INVENTORY_FILES.map((rel) => {
-    const buf = fs.readFileSync(path.join(incomingDir, rel));
-    return { path: rel, size: buf.length, sha256: sha256Buffer(buf) };
-  });
+  const newInventory = inventoryOf(incomingDir);
   const newManifestHash = computeManifestHash(newInventory);
 
   const manifestPath = path.join(repoRoot, "packages/engine/src/retrieval/manifest.ts");
@@ -716,7 +865,7 @@ function updateManifestAndMigration(repoRoot, vOld, vNew, latestMigration, curre
     if (rel === "00_开团与主持手册.md") return "manualPath";
     if (rel === "01_人物.md") return "charactersPath";
     if (rel === "02_原作文本.md") return "originalPath";
-    return `"${rel}"`;
+    return JSON.stringify(rel);
   };
   const inventoryBlock =
     "export const sourceInventory = [\n" +
@@ -791,12 +940,22 @@ function updateTests(repoRoot, vOld, vNew, latestMigration, nextMigration, curre
   const prevLegacyMigStr = migrationStr(latestMigration - 1);
   const oldHyphen = slugHyphen(vOld);
 
-  // Both editable assets are pinned for release checks, outside the save fingerprint.
+  // Editor assets, map files and the optional Python tool are release pins,
+  // separate from the runtime inventory used by save migrations.
+  const releaseDir = path.join(repoRoot, "哀鸿·雪落无声_" + vNew);
+  const inventory = new Set(inventoryFiles(releaseDir));
   const assetsTestPath = path.join(repoRoot, "tests/narrative/release-assets.test.ts");
   const assetsTest = fs.readFileSync(assetsTestPath, "utf8");
   let updated = assetsTest;
-  for (const name of ["03_编剧补充规则.md", "04_原文世界书.json"]) {
-    const bytes = fs.readFileSync(path.join(repoRoot, "哀鸿·雪落无声_" + vNew, name));
+  const extraBlock = /const additionalFiles = \[[\s\S]*?\] as const;/u;
+  if (extraBlock.test(updated)) {
+    const extras = listAllRelativeFiles(releaseDir).filter(name => !inventory.has(name)).map(name => {
+      const bytes = fs.readFileSync(path.join(releaseDir, name));
+      return "  [" + JSON.stringify(name) + ", " + bytes.length + ', "' + sha256Buffer(bytes) + '"],';
+    });
+    updated = updated.replace(extraBlock, () => "const additionalFiles = [\n" + extras.join("\n") + "\n] as const;");
+  } else for (const name of ["03_编剧补充规则.md", "04_原文世界书.json"]) {
+    const bytes = fs.readFileSync(path.join(releaseDir, name));
     const pin = new RegExp('\\["' + name.replace(".", "\\.") + '", \\d+, "[a-f0-9]{64}"\\]');
     if (!pin.test(updated)) throw new Error("Missing release fingerprint for " + name);
     updated = updated.replace(pin, '["' + name + '", ' + bytes.length + ', "' + sha256Buffer(bytes) + '"]');
@@ -805,6 +964,8 @@ function updateTests(repoRoot, vOld, vNew, latestMigration, nextMigration, curre
 
   const sourcesTestPath = path.join(repoRoot, "tests/narrative/sources.test.ts");
   let sourcesTest = fs.readFileSync(sourcesTestPath, "utf8");
+  sourcesTest = sourcesTest.replace(/verifies the \d+ runtime source files/u, "verifies the " + inventory.size + " runtime source files");
+  sourcesTest = sourcesTest.replace(/expect\(sourceInventory\)\.toHaveLength\(\d+\)/u, "expect(sourceInventory).toHaveLength(" + inventory.size + ")");
   sourcesTest = sourcesTest.replace(`describe("${vOld} author materials"`, `describe("${vNew} author materials"`);
   sourcesTest = sourcesTest.replaceAll(currentManifestHash, newManifestHash);
   sourcesTest = sourcesTest.replace(
@@ -843,6 +1004,8 @@ function updateTests(repoRoot, vOld, vNew, latestMigration, nextMigration, curre
     `const usesManuscriptOpening = lastLegacyMigration[version] >= 6;`
   );
   migTest = migTest.replaceAll(currentManifestHash, newManifestHash);
+  migTest = migTest.replace('source.section(manualPath, "gate-opening")',
+    'source.section((await source.loadManifest()) ? "详本/10.md" : manualPath, "gate-opening")');
   migTest = migTest.replace(
     `if (version === "v22.0" || version === "v22.8") {`,
     `const releaseOrder = [...LEGACY_STORY_VERSIONS, STORY_VERSION];\n        if (lastLegacyMigration[version] >= 6) {`
@@ -1098,7 +1261,7 @@ function main() {
       const report = buildMarkdownReport({ currentState, nextVersion, branchName, sourceMeta: source.meta, validation, diff, patrolPrs, applied });
       if (opts.reportOut) fs.writeFileSync(path.resolve(repoRoot, opts.reportOut), report, "utf8");
       console.log(opts.json ? JSON.stringify({ validation, diff }, null, 2) : report);
-      if (!validation.ok) process.exit(1);
+      if (!validation.ok) process.exitCode = 1;
       return;
     }
 

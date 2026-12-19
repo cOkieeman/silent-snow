@@ -1,5 +1,6 @@
 import { expect, it } from "vitest";
 import { STORY_VERSION } from "@xueluo/contracts";
+import { maxStoryBlocks } from "@xueluo/contracts/internal";
 import type { StoryContext, WorldState } from "@xueluo/contracts/internal";
 import { internalFixtures } from "../../packages/contracts/src/fixtures/internal.js";
 import { calendarFor, storyMoment } from "../../packages/engine/src/domain/calendar.js";
@@ -8,7 +9,7 @@ import { illustrationBlockReason, possibleIllustrations } from "../../packages/e
 import { buildStoryContext } from "../../packages/engine/src/narrative/index.js";
 import { hostProposal } from "../../packages/engine/src/narrative/proposal-extractor.js";
 import { parseWriterDraft } from "../../packages/engine/src/narrative/writer.js";
-import { createStoryIndex, manualPath } from "../../packages/engine/src/retrieval/index.js";
+import { createStoryIndex, ruleSources } from "../../packages/engine/src/retrieval/index.js";
 import { createFixtureRuntime } from "../../packages/engine/src/runtime/testing.js";
 import { loadBranch } from "../../packages/engine/src/runtime/projection.js";
 import { SqliteRepository } from "../../packages/engine/src/storage/index.js";
@@ -30,9 +31,12 @@ const ctx: StoryContext = {
 };
 
 async function performance(smallMoment: "theatre" | "lake" | "none") {
-  const chapter = (await index.section(manualPath, "banquet-ice")).text;
+  const { path, anchor } = ruleSources.banquetIce;
+  expect([path, anchor]).toEqual(["详本/15.md", "banquet-ice"]);
+  const chapter = (await index.section(path, anchor)).text;
   const lines = chapter.split(/\r?\n/u).filter(line => line.startsWith("> ")).map(line => line.slice(2).replace(/\*\*/gu, ""));
   expect(lines).toHaveLength(68);
+  expect(maxStoryBlocks).toBe(96);
   const at = lines.findIndex(line => line.startsWith("她试着托人"));
   expect(at).toBeGreaterThan(0);
   if (smallMoment === "lake") lines.splice(at, 2, "方才她脚下一滑。", "你已经伸手扶住了她。");
@@ -81,6 +85,8 @@ it.each(["theatre", "lake", "none"] as const)("plays the rescue in one turn and 
     expect(branch.state.host).toMatchObject({ ice_rescue: true, notes: [expect.stringContaining("尚未上岸")] });
     expect(branch.state.scene.location_label).toBe("什刹海冰面");
     expect(branch.state.inventory).toEqual(ice.inventory);
+    expect(branch.state.player_specialty).toBe(ice.player_specialty);
+    expect(JSON.stringify(branch.state)).not.toMatch(/加值合计|[+＋]10|"(?:bonus|fate_requested)"/u);
     const continued = await buildStoryContext(index, { ...ctx, state: branch.state });
     expect(JSON.parse(continued.writer.user).主持记录.ice_rescue).toBe(true);
     expect(JSON.stringify(continued.extractor.context)).not.toContain("ice_rescue");
@@ -95,6 +101,9 @@ it("rejects a conflicting die, bad sum, or misplaced last bonus only for a decla
   const { wire } = await performance("theatre");
   const draft = parseWriterDraft(wire);
   const p = hostProposal(ctx, draft.blocks, draft.ruling!);
+  expect(p.decision).toBeUndefined();
+  expect(() => approveNarrative(ctx, { ...p, decision: { kind: "ordinary", difficulty_dc: 20, specialty_key: null,
+    action_summary: "爬出冰窟", success_stakes: "爬上冰面。", failure_stakes: "没能爬上来。" } })).toThrow(InvalidProposal);
   expect(() => approveNarrative(ctx, { ...p, ruling: { ...p.ruling, request_fate: true } })).toThrow(InvalidProposal);
   expect(() => approveNarrative(ctx, { ...p, ruling: {} })).toThrow(InvalidProposal);
   for (const changed of [wire.replace("合计 23", "合计 20"), wire.replace("+10。", "+11。").replace("合计 23", "合计 24"),

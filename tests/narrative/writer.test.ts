@@ -79,7 +79,7 @@ it("asks for actual custody and agreements without deriving a result from the pl
   const one = prompt("我想把寄下的衣裳取回，再约好碰头。");
   const check = JSON.parse(one.user).本轮存档核对;
   expect(check).toBe(JSON.parse(prompt("我在檐下看雪。").user).本轮存档核对);
-  const form = JSON.stringify({ items_given: [], items_received: [], facts: [], memories: [], notes: [] });
+  const form = JSON.stringify({ items_given: [], items_received: [], facts: [], memories: [], appointments: [], notes: [] });
   expect(one.system).toContain(form);
   expect(check).toContain(form);
   expect(check).toContain("shared:true");
@@ -88,7 +88,19 @@ it("asks for actual custody and agreements without deriving a result from the pl
   const ooc = buildWriterPrompt({ ...ctx, command: { ...ctx.command,
     command_type: "ooc_question", payload: { text: "若改个日子呢？" },
   } }, material);
+  expect(ooc.system).toMatch(/单方提议.*对方应允.*约定/u);
   expect(ooc.user + ooc.system).not.toMatch(/本轮存档核对|items_given|items_received/u);
+});
+
+it("checks returns against known facts and visible actions without claiming a complete record", () => {
+  const ooc = buildWriterPrompt({ ...ctx, state: { ...ctx.state, facts: ["书签已还。"], reflection: ["私下心声"] },
+    command: { ...ctx.command, command_type: "ooc_question", payload: { text: "今天已经还过什么东西？" } },
+  }, { history: [{ kind: "narration", text: "你把两只空碗送还摊主。" }], excerpts: [] });
+  const data = JSON.parse(ooc.user);
+  expect(data.知宥已知事实).toContain("书签已还。");
+  expect(data.近期经过).toContainEqual({ 内容: "你把两只空碗送还摊主。" });
+  expect(ooc.system).toMatch(/归还.*已知事实.*近期经过.*不.*断言/u);
+  expect(ooc.user).not.toMatch(/私下心声|主持记录|本轮存档核对/u);
 });
 
 it("keeps response fields inside the host ruling and limits wait and OOC instructions to their modes", () => {
@@ -160,6 +172,9 @@ it("permits incidental actions only on free turns, without supplying an example 
   const normal = buildWriterPrompt(ctx, material);
   expect(normal.user).toContain("尊重玩家明示的限制，日常小事可顺势带过");
   expect(normal.user).toContain("改变局面的选择留给玩家");
+  const guidance = JSON.parse(normal.user).这一幕的注意处.join("");
+  expect(guidance).toMatch(/观察.*回想.*站位.*旁白.*推测.*场外/u);
+  expect(guidance).toMatch(/观察.*询价.*购买.*转场/u);
   expect(normal.system + normal.user).not.toMatch(/顺带要做的选择也留给玩家|豆汁|点早点|顺便付钱/u);
   const locked: StoryContext["decision"] = {
     decision_id: "locked", turn_id: ctx.turn_id, status: "rolled_locked", action_summary: "听清话语", difficulty_dc: 10,
@@ -175,7 +190,46 @@ it("permits incidental actions only on free turns, without supplying an example 
   for (const other of others) {
     const prompt = buildWriterPrompt(other, material);
     expect(prompt.user + prompt.system).not.toContain("日常小事可顺势带过");
+    expect(prompt.user + prompt.system).not.toContain("询价");
   }
+});
+
+it("drops only a verbatim player answer and preserves the guard's reply and handoff", () => {
+  const echo = { kind: "dialogue", speaker: "player", text: "小生方知宥，从扬州来。" };
+  const guard = { kind: "dialogue", speaker: "guard", text: "到那边桌旁等着。" };
+  const ruling = { response_point: { type: "free_action" }, gate_wine: "asked_aside" };
+  const parse = (first: unknown, tag = "答道") => parseWriterDraft(
+    JSON.stringify({ blocks: [first, guard], ruling }), "story", undefined, `我${tag}：「小生方知宥，从扬州来。」`);
+  for (const tag of ["答道", "答", "回道", "回", "应道", "应"]) {
+    expect(parse(echo, tag)).toEqual({ blocks: [guard], ruling });
+  }
+  const repeated = { ...echo, speaker: "guard" };
+  expect(parse(repeated).blocks).toEqual([repeated, guard]);
+  expect(() => parse({ ...echo, text: "小生方知宥，从苏州来。" })).toThrow(WriterOutputError);
+  expect(() => parse({ ...echo, extra: true })).toThrow(WriterOutputError);
+});
+
+it("leaves the decision to comply with a new guard instruction to the player after answering", () => {
+  const pending: StoryContext = { ...ctx, state: { ...ctx.state,
+    response_point: { type: "npc_question_pending", question: "叫什么名字？打哪儿来？", asker_display_name: "城门守卫" },
+  }, command: { ...ctx.command, command_type: "player_action", payload: { text: "我答道：「小生方知宥，从扬州来。」" } } };
+  const opening = buildWriterPrompt(ctx, material);
+  const answer = buildWriterPrompt(pending, material);
+  const guidance = JSON.parse(answer.user).这一幕的注意处.join("");
+  expect(answer.system).toBe(opening.system);
+  expect(JSON.parse(opening.user).这一幕的注意处.join("")).toContain("仍在原地省略 location；尚未触发留置或快马时省略 gate_wine。");
+  expect(guidance).toMatch(/旁白.*未知声源.*替知宥辩解/u);
+  expect(guidance).toMatch(/嘱咐留观.*即停.*等玩家决定/u);
+  expect(guidance).toContain('"response_point":{"type":"free_action"}');
+  expect(guidance).toContain('"gate_wine":"asked_aside"');
+  expect(opening.user).not.toContain("替知宥辩解");
+  const later = buildWriterPrompt({ ...pending, state: { ...pending.state,
+    host: { notes: [], maps: [], gate_wine: "asked_aside" },
+  }, command: { ...ctx.command, command_type: "player_action", payload: { text: "我依言站到桌旁。" } } }, material);
+  expect(later.user).toContain("守卫已嘱咐去旁边等");
+  expect(later.user).not.toContain("替知宥辩解");
+  expect(buildWriterPrompt({ ...pending, state: { ...pending.state, location: "city_street" } }, material).user)
+    .not.toContain("嘱咐留观");
 });
 
 it("hands off permitted scenes without prescribing camera angles or guard dialogue", () => {

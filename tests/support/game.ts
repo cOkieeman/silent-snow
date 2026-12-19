@@ -16,19 +16,24 @@ import {
 } from "@xueluo/contracts";
 import type { HttpTransport, SecretStore, StorySourceLoader } from "@xueluo/contracts/ports";
 
-const original = fileURLToPath(new URL(`../../哀鸿·雪落无声_${STORY_VERSION}/`, import.meta.url));
-function sourcePath(file: string): string {
-  const path = resolve(original, file);
-  if (!path.startsWith(resolve(original) + sep)) {
-    throw new Error("Story source is outside its read-only directory");
+function storySourceFor(version: string): StorySourceLoader {
+  const original = fileURLToPath(new URL(`../../哀鸿·雪落无声_${version}/`, import.meta.url));
+  function sourcePath(file: string): string {
+    const path = resolve(original, file);
+    if (!path.startsWith(resolve(original) + sep)) {
+      throw new Error("Story source is outside its read-only directory");
+    }
+    return path;
   }
-  return path;
+
+  return {
+    readText: (path) => readFile(sourcePath(path), "utf8"),
+    readBytes: (path) => readFile(sourcePath(path)),
+  };
 }
 
-export const storySource: StorySourceLoader = {
-  readText: (path) => readFile(sourcePath(path), "utf8"),
-  readBytes: (path) => readFile(sourcePath(path)),
-};
+export const storySource = storySourceFor(STORY_VERSION);
+export const legacyStorySource = storySourceFor("v26.5");
 
 export const offlineHttp: HttpTransport = {
   request: async () => { throw new Error("Tests require an injected narrator"); },

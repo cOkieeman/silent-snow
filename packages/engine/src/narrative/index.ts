@@ -7,13 +7,16 @@ import { fastForwardBudget } from "../domain/fast-forward.js";
 import { ModelError, type ModelService, type ModelSettings } from "../providers/index.js";
 import type { StoryIndex } from "../retrieval/index.js";
 import type { TurnPromptUsage, TurnSourceTrace } from "../runtime/development-checkpoints.js";
-import { buildStoryContext, type NarrativeTrace } from "./context-builder.js";
+import { buildStoryContext, maxNarrativePromptCharacters, type NarrativeTrace } from "./context-builder.js";
 import { summarizeZodIssues } from "./diagnostics.js";
 import { planLocationRepair, type LocationRepair } from "./location-repair.js";
 import { decodeModelOutput } from "./model-output.js";
+import { withCompaction } from "../domain/narrative.js";
+import { actionForReview, evidenceConflict, ledgerConflict, reviewLedger, reviewInstruction, reviewSources, sceneForReview } from "./continuity-review.js";
+import { compactMemory } from "./memory-compaction.js";
 import { annotationInstructions } from "./prompt-instructions.js";
 import { annotateProposal, dialogueReference, extractProposal, hostProposal, languageRepairInstruction } from "./proposal-extractor.js";
-import { validateProposal } from "./proposal-validator.js";
+import { ProposalRejection, validateProposal } from "./proposal-validator.js";
 import { retryableRejection, writerCorrection } from "./retry-feedback.js";
 import {
   estimatePromptTokens, parseWriterDraft, trimWriterSignoff, WriterOutputError,
@@ -87,7 +90,9 @@ export function createModelNarrator(
       const cg: NonNullable<TurnSourceTrace["cg"]> = { candidates: [], selected: [], approved: null, blocked: [] };
       const viewport: TurnSourceTrace = {
         turn_id: ctx.turn_id, branch_id: ctx.branch_id, status: "generating",
-        ...(ctx.command.command_type !== "ooc_question" ? { context_mode: "full_document" } : {}),
+        context_mode: prompt.trace.context_mode, active_packs: prompt.trace.active_packs,
+        recalled_packs: prompt.trace.recalled_packs, omitted_packs: prompt.trace.omitted_packs,
+        static_core_characters: prompt.trace.static_core_characters,
         model_label: settings?.model, sources: prompt.trace.sources, history_omitted: prompt.trace.history_omitted,
         usage: null, writer_raw_output: null, extractor_raw_output: null, assistant_blocks: [],
         repair_attempts: [...prompt.repair_attempts], error_message: null, cg,
@@ -115,9 +120,17 @@ export function createModelNarrator(
       let blocks: NarrativeProposal["blocks"] | undefined;
       let waitedMinutes: number | undefined;
       let languageWords: string[] = [];
+      let currentChapters = prompt.chapterRefs;
+      let currentWriter = prompt.writer;
       const checkCancelled = () => {
         if (signal?.aborted) throw new ModelError("GENERATION_FAILED", "narrator request cancelled");
       };
+      checkCancelled();
+      const pendingCompaction = prompt.writer.system.length + prompt.writer.user.length <= maxNarrativePromptCharacters
+        ? await compactMemory(ctx, prompt.excluded, settings ? (system, user, abort) =>
+          models.generate(settings, system, user, abort, "json", "extractor",
+            onTrace ? { usage: addUsage, answer: () => {} } : undefined, { shortDeadline: true }) : undefined, signal)
+        : undefined;
       for (;;) {
         checkCancelled();
         const repair: LocationRepair | undefined = pendingRepair;
@@ -127,6 +140,9 @@ export function createModelNarrator(
         const stageCorrections = corrections[stage];
         const notes = prompt.extractor.context;
         const draftPrompt = blocks || repair ? undefined : stageCorrections.size ? prompt.writerPrompt([...stageCorrections]) : prompt;
+        // Rewrites can have a smaller evidence budget. An extraction or
+        // location-only repair still belongs to the preceding writer draft.
+        if (draftPrompt) currentWriter = draftPrompt.writer;
         const system = repair?.system ?? draftPrompt?.writer.system ?? (languageWords.length
           ? prompt.extractor.system + "\n" + languageRepairInstruction : prompt.extractor.system);
         const user = repair?.user ?? draftPrompt?.writer.user ?? JSON.stringify({ ...notes, source_refs: viewport.sources.map(source => source.ref), blocks,
@@ -137,14 +153,22 @@ export function createModelNarrator(
           ...(languageWords.length ? { latin_words: languageWords } : {}),
           ...(stageCorrections.size ? { 上一份回复未通过校验: [...stageCorrections] } : {}) });
         if (draftPrompt) {
+          currentChapters = draftPrompt.chapterRefs;
           const chars = system.length + user.length;
           Object.assign(viewport, {
             raw_system: system, raw_user: user, segments: draftPrompt.writer.segments,
             total_characters: chars, est_total_tokens: estimatePromptTokens(system + user),
             sources: draftPrompt.trace.sources, history_omitted: draftPrompt.trace.history_omitted,
+            recalled_packs: draftPrompt.trace.recalled_packs, omitted_packs: draftPrompt.trace.omitted_packs,
           });
           for (const warning of draftPrompt.repair_attempts) {
             if (!viewport.repair_attempts!.some(entry => entry.reason === warning.reason)) viewport.repair_attempts!.push(warning);
+          }
+          if (chars > maxNarrativePromptCharacters) {
+            viewport.repair_attempts!.push({ attempt: attempts.writer, stage: "writing",
+              reason: "必载内容超出请求预算，未发送。超过 " + (chars - maxNarrativePromptCharacters) + " 字符。" });
+            await flush();
+            throw new ModelError("GENERATION_FAILED", "required narrative context exceeds 180000 characters");
           }
         }
         attempts[stage]++;
@@ -152,12 +176,13 @@ export function createModelNarrator(
         checkCancelled();
         let rawOutput: string | undefined;
         let validating = false;
+        let unsafeTranslation = false;
         let proposal: NarrativeProposal | undefined;
         try {
           onStage?.(stageCorrections.size > 0 ? "repairing" : stage === "writer" ? "writing" : "extracting");
           // Providers can report a partial answer before throwing. Only the
           // completed response returned by generate is eligible for tracing.
-          const text = await models.generate(settings, system, user, signal, "json", stage,
+          const text = await models.generate(settings, draftPrompt?.writer.systemParts ?? system, user, signal, "json", stage,
             onTrace ? { usage: addUsage, answer: () => {} } : undefined);
           checkCancelled();
           const inspected = inspectReply(text, stage);
@@ -178,7 +203,8 @@ export function createModelNarrator(
           };
           const approve = (candidate: NarrativeProposal) => {
             validating = true;
-            candidate = guardProposal(candidate);
+            candidate = guardProposal(withCompaction(candidate, pendingCompaction));
+            prompt.review?.(candidate, currentWriter);
             validate?.(candidate, warn);
             return candidate;
           };
@@ -221,35 +247,59 @@ export function createModelNarrator(
               const suggest = host.suggested_actions === undefined && !host.decision && !host.ruling?.request_fate &&
                 !ctx.fate && host.ruling?.ending?.phase !== "finished";
               // Validate before sending any prose to an optional, possibly separate endpoint.
-              // It never receives the ruling, private notes, previous turns or source books.
+              // Only the original writer may see prior prose and the filtered public ledger.
               proposal = approve(suggest ? { ...host, suggested_actions: [] } : host);
               if (suggest || languageWords.length) {
                 validating = false;
                 onStage?.("extracting");
+                // Never forward history to a separate annotation endpoint.
+                // Only the original writer can check against prior prose,
+                // scene boundaries and an explicit beat from the current input.
+                const sameWriter = settings && !settings.extractor_model && !settings.extractor_base_url;
+                const prior = sameWriter ? reviewSources(ctx, blocks, prompt.excluded) : [];
+                const frame = sameWriter ? sceneForReview(ctx, host) : [];
+                const action = sameWriter ? actionForReview(ctx) : [];
+                const ledger = sameWriter && host.ruling ? reviewLedger(ctx, host.ruling) : undefined;
+                let conflict: ReturnType<typeof evidenceConflict>;
                 try {
                   const auxiliary = await models.generate(settings,
-                    annotationInstructions + (languageWords.length ? "\n" + languageRepairInstruction : ""),
-                    JSON.stringify({ blocks, ...(languageWords.length ? { latin_words: languageWords } : {}) }),
-                    signal, "json", "extractor", onTrace ? { usage: addUsage, answer: () => {} } : undefined);
+                    annotationInstructions + "\n" + reviewInstruction + (languageWords.length ? "\n" + languageRepairInstruction : ""),
+                    JSON.stringify({ blocks, ...(prior.length ? { 旧文: prior } : {}), ...(frame.length ? { 本轮时地: frame } : {}),
+                      ...(action.length ? { 明示片段: action } : {}),
+                      ...(ledger && Object.keys(ledger).length ? { 拟入库记录: ledger } : {}),
+                      ...(languageWords.length ? { latin_words: languageWords } : {}) }),
+                    signal, "json", "extractor", onTrace ? { usage: addUsage, answer: () => {} } : undefined,
+                    { shortDeadline: true, compactReview: true });
                   checkCancelled();
+                  const review = decodeModelOutput(auxiliary, false);
                   let enriched = annotateProposal(auxiliary, host, ctx, languageWords);
                   const translation = proposalRule(enriched);
                   const suggestion = suggestionRule(enriched);
                   if (translation) {
+                    unsafeTranslation = true;
                     enriched = { ...host, suggested_actions: enriched.suggested_actions };
                     warn(translation + " 已回退译词");
                   }
                   if (suggestion) warn(suggestion + " 已移除建议");
                   if (!translation && !suggestion) viewport.extractor_raw_output = inspectReply(auxiliary, "annotation").diagnostic ?? null;
                   proposal = approve(validateProposal(enriched, ctx));
+                  conflict = (ledger && ledgerConflict(review, ledger, blocks, action)) ??
+                    evidenceConflict(review, blocks, [...prior, ...frame, ...action]);
                 } catch {
                   checkCancelled();
                   warn("可选的建议或译词不可用，保留主持原文与裁定。");
                 }
+                // Outside the optional annotation catch: confirmed evidence
+                // must go back through the bounded writer retry and approval.
+                if (conflict) {
+                  validating = true;
+                  rawOutput = viewport.writer_raw_output ?? undefined;
+                  throw conflict;
+                }
               }
             } else continue;
           } else {
-            const refs = [...viewport.sources.map(source => source.ref), ...prompt.chapterRefs];
+            const refs = [...viewport.sources.map(source => source.ref), ...currentChapters];
             const extract = (words: readonly string[]) => extractProposal(text, blocks!, ctx, refs,
               notes.illustration_options.some(({ kind }) => kind === "cg07"), words, waitedMinutes, warn);
             try {
@@ -264,7 +314,7 @@ export function createModelNarrator(
                 viewport.extractor_raw_output = null;
                 rawOutput = undefined;
               }
-              // A doubtful translation cannot force a retry. The untranslated draft still needs full approval.
+              // Check the untranslated draft independently before applying the final language check.
               try {
                 const original = await extract([]);
                 checkCancelled();
@@ -274,6 +324,16 @@ export function createModelNarrator(
                 throw error;
               }
             }
+          }
+          // A host draft owns its ruling. Its author can regenerate both.
+          // The legacy transcription path must keep approved prose intact.
+          const approvedBlocks = proposal.blocks;
+          if (stage === "writer" && !unsafeTranslation && languageWords.some(word => word.length >= 2 && approvedBlocks.some(b =>
+            b.text.match(/[A-Za-z]+/gu)?.includes(word)))) {
+            validating = true;
+            rawOutput = viewport.writer_raw_output ?? undefined;
+            throw new ProposalRejection("context boundary: untranslated word",
+              "译词未能消除正戏里的外文串词。请用贴合人物的自然汉语重写该句，保留原意、时间和已锁定的结果。");
           }
           cg.selected = (proposal.presentation ?? []).flatMap(({ kind }) => kind === "pianpian_expression" ? [] : [kind]);
           viewport.assistant_blocks = proposal.blocks;
@@ -286,7 +346,8 @@ export function createModelNarrator(
         } catch (error) {
           checkCancelled();
           const blocked = error instanceof ContentRejection;
-          const rejected = blocked ? { reason: error.message, correction: contentCorrection } : retryableRejection(error, ctx);
+          const rejected = blocked ? { reason: error.message, correction: contentCorrection }
+            : retryableRejection(error, ctx, corrections.writer);
           if (!rejected) {
             await flush();
             throw error;

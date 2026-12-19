@@ -1,6 +1,10 @@
 import fs from 'node:fs';
 import { promises as fsp } from 'node:fs';
 import path from 'node:path';
+import { randomUUID } from 'node:crypto';
+import {
+  isEditableBook, isImportableFile, isLegacyManual, manifestBookPaths, normalizeImportFiles, parseStoryManifest
+} from '../shared/storyBooks.mjs';
 
 /**
  * Non-destructive Writer Hot-Reload Story Overlay + 0.1s Anchor & Truncation Validator.
@@ -12,12 +16,12 @@ import path from 'node:path';
 
 // Shared by Electron, Vite and the standalone writer preview. Packaged
 // Electron cannot load the TypeScript contracts from the source checkout.
-export const OFFICIAL_STORY_VERSION = 'v26.5';
+export const OFFICIAL_STORY_VERSION = 'v27.0';
 export function resolveOfficialStoryRoot(repoRoot, resourcesPath) {
   const directory = '哀鸿·雪落无声_' + OFFICIAL_STORY_VERSION;
   if (!resourcesPath) return path.join(repoRoot, directory);
   const current = 'story-' + OFFICIAL_STORY_VERSION.replace('.', '-');
-  const candidates = [current, directory, 'story-v23-4', 'story-v22-8', 'story-v22'];
+  const candidates = [current, directory, 'story-v26-5', 'story-v23-4', 'story-v22-8', 'story-v22'];
   const match = candidates.find(name => fs.existsSync(path.join(resourcesPath, name)));
   return path.join(resourcesPath, match ?? current);
 }
@@ -26,22 +30,40 @@ export const MANUAL_FILE = '00_开团与主持手册.md';
 export const CHARACTERS_FILE = '01_人物.md';
 export const SUPPLEMENT_FILE = '03_编剧补充规则.md';
 export const WORLDBOOK_FILE = '04_原文世界书.json';
+export const LOAD_MANIFEST_FILE = '索引/装载.json';
+export const ARCHIVE_CG_FILE = '常驻/7_存档与插图.md';
 
-export const ALLOWED_OVERRIDE_FILES = new Set([
-  MANUAL_FILE,
-  CHARACTERS_FILE,
-  '02_原作文本.md',
-  SUPPLEMENT_FILE,
-  WORLDBOOK_FILE
+const MODULAR_BOOK_PREFIXES = ['常驻/', '详本/', '简本/', '后日谈/'];
+
+// The engine can read the original novel. Only editable Markdown may pass
+// through the writer's editor or single-book export endpoint.
+function editablePath(name) {
+  const file = String(name ?? '').replace(/\\/g, '/');
+  if (!isEditableBook(file)) throw new Error('只允许读写可编辑剧本 Markdown 文件');
+  return file;
+}
+
+export async function readEditableStoryBook(officialRoot, config, name) {
+  const file = editablePath(name);
+  const loader = createOverlayStoryLoader(officialRoot, () => config);
+  if (file.includes('/')) {
+    const manifest = parseStoryManifest(await loader.readText(LOAD_MANIFEST_FILE));
+    if (!manifestBookPaths(manifest).includes(file)) throw new Error('该分册不在当前装载清单内');
+  }
+  return loader.readText(file);
+}
+
+const MODULAR_ANCHORS = new Map([
+  [MANUAL_FILE, ['fixed-intro']],
+  [ARCHIVE_CG_FILE, ['cg']],
+  ['详本/10.md', ['gate-opening']],
+  ['详本/15.md', ['dance-15', 'banquet-gaze']],
+  ['后日谈/PE.md', ['banquet-pe-epilogue']],
+  ['后日谈/二周目.md', ['he-again']]
 ]);
 
-// Core structural anchors still required by fixed-intro & CG manifest (full-document mode: zero per-section truncation!)
-const REQUIRED_MANUAL_SECTIONS = [
-  { target: 'fixed-intro' },
-  { target: 'cg' }
-];
-
-const REQUIRED_CHARACTER_SECTIONS = [];
+const QUOTED_ANCHORS = new Set(['fixed-intro', 'gate-opening', 'he-again', 'banquet-pe-epilogue']);
+const LEGACY_ANCHORS = new Map([[MANUAL_FILE, ['fixed-intro', 'cg']]]);
 
 const COMBINED_FULL_DOC_WARN_CHARS = 160_000;
 const SUPPLEMENT_WARN_CHARS = 16_000;
@@ -52,16 +74,18 @@ function indexMarkdownSections(text) {
   let line = 0;
   let offset = 0;
   let anchor;
+  let markerStart;
   for (const row of text.split('\n')) {
     line += 1;
     const heading = /^(#{1,6}) +(.+?)\r?$/.exec(row);
     const marker = /^<a id="([^"]+)"><\/a>\s*$/.exec(row);
     if (marker) {
       anchor = marker[1];
+      markerStart ??= offset;
     } else if (heading) {
       const depth = heading[1].length;
       while (open.length && open[open.length - 1].depth >= depth) {
-        open.pop().end = offset;
+        open.pop().end = markerStart ?? offset;
       }
       const section = {
         title: heading[2],
@@ -72,25 +96,26 @@ function indexMarkdownSections(text) {
         end: text.length
       };
       anchor = undefined;
+      markerStart = undefined;
       sections.push(section);
       open.push(section);
     } else if (row.trim()) {
       anchor = undefined;
+      markerStart = undefined;
     }
     offset += row.length + 1;
   }
   return sections;
 }
 
-export function loadStoryOverrideConfig(configPath) {
+export function loadStoryOverrideConfig(configPath, { strict = false } = {}) {
   try {
     if (!fs.existsSync(configPath)) {
       return { enabled: false, mode: 'builtin', folderPath: null, files: {}, updatedAt: null };
     }
     const parsed = JSON.parse(fs.readFileSync(configPath, 'utf8'));
-    if (!parsed || typeof parsed !== 'object') {
-      return { enabled: false, mode: 'builtin', folderPath: null, files: {}, updatedAt: null };
-    }
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed) ||
+        (strict && typeof parsed.enabled !== 'boolean')) throw new Error('文稿配置格式有误');
     return {
       enabled: Boolean(parsed.enabled),
       mode: parsed.mode === 'folder' || parsed.mode === 'files' ? parsed.mode : 'builtin',
@@ -99,13 +124,46 @@ export function loadStoryOverrideConfig(configPath) {
       updatedAt: typeof parsed.updatedAt === 'string' ? parsed.updatedAt : null
     };
   } catch {
+    if (strict) throw new Error('文稿配置损坏或无法读取，已保留当前挂载');
     return { enabled: false, mode: 'builtin', folderPath: null, files: {}, updatedAt: null };
   }
 }
 
+async function replaceText(destination, text) {
+  const temporary = destination + '.' + randomUUID() + '.tmp';
+  await fsp.mkdir(path.dirname(destination), { recursive: true });
+  try {
+    await fsp.writeFile(temporary, text, { encoding: 'utf8', flag: 'wx' });
+    await fsp.rename(temporary, destination);
+  } finally {
+    await fsp.rm(temporary, { force: true });
+  }
+}
+
 export async function saveStoryOverrideConfig(configPath, config) {
-  await fsp.mkdir(path.dirname(configPath), { recursive: true });
-  await fsp.writeFile(configPath, JSON.stringify(config, null, 2), 'utf8');
+  await replaceText(configPath, JSON.stringify(config, null, 2));
+}
+
+export function importedStoryConfig(current, files) {
+  const incoming = normalizeImportFiles(files);
+  return {
+    enabled: true,
+    mode: 'files',
+    folderPath: null,
+    files: { ...(current.mode === 'files' ? current.files : {}), ...incoming },
+    updatedAt: new Date().toISOString()
+  };
+}
+
+export function folderStoryConfig(folderPath) {
+  return { enabled: true, mode: 'folder', folderPath, files: {}, updatedAt: new Date().toISOString() };
+}
+
+export function watchStoryFolder(dir, onChange) {
+  return fs.watch(dir, { recursive: true }, (_eventType, filename) => {
+    const name = filename ? String(filename).replace(/\\/gu, '/') : null;
+    if (!name || isImportableFile(name)) onChange(name);
+  });
 }
 
 function resolveSafeChild(rootDir, rel) {
@@ -125,7 +183,7 @@ function resolveDiskFileWithPrefixFallback(rootDir, cleanRel) {
   }
   // Resilient fallback for packaged portable Windows archives where non-ASCII filenames may normalize differently
   const prefixMatch = /^(\d{2}_).*(\.md)$/i.exec(path.basename(cleanRel));
-  if (prefixMatch && fs.existsSync(rootDir)) {
+  if (prefixMatch && !cleanRel.includes('/') && fs.existsSync(rootDir)) {
     const dir = path.dirname(direct);
     if (fs.existsSync(dir)) {
       const entries = fs.readdirSync(dir);
@@ -138,91 +196,93 @@ function resolveDiskFileWithPrefixFallback(rootDir, cleanRel) {
   return direct;
 }
 
+function overrideSource(cfg, name) {
+  if (!cfg?.enabled) return null;
+  if (cfg.mode === 'files' && typeof cfg.files?.[name] === 'string') return { text: cfg.files[name] };
+  if (cfg.mode === 'folder' && cfg.folderPath) {
+    const fullPath = resolveSafeChild(cfg.folderPath, name);
+    // A broken entry or an alias inside a draft must not silently read a
+    // different document, including a linked copy of the private novel.
+    if (name.includes('/') && fs.lstatSync(path.dirname(fullPath), { throwIfNoEntry: false })?.isSymbolicLink()) {
+      throw new Error('文稿子目录不允许使用链接');
+    }
+    const entry = fs.lstatSync(fullPath, { throwIfNoEntry: false });
+    if (entry && !entry.isFile()) throw new Error('请检查文稿文件类型');
+    if (entry) return { fullPath };
+  }
+  return null;
+}
+
 export function createOverlayStoryLoader(officialRoot, getConfig) {
-  const resolveFileSource = (rel) => {
-    const cleanRel = String(rel || '').replace(/\\/g, '/').replace(/^\/+/, '');
+  const read = async (rel, encoding) => {
+    const name = String(rel || '').replace(/\\/g, '/').replace(/^\/+/, '');
     const cfg = getConfig();
-    if (cfg && cfg.enabled) {
-      if (cfg.mode === 'files' && typeof cfg.files?.[cleanRel] === 'string') {
-        return { kind: 'inline', text: cfg.files[cleanRel] };
-      }
-      if (cfg.mode === 'folder' && cfg.folderPath) {
-        try {
-          const candidate = resolveSafeChild(cfg.folderPath, cleanRel);
-          if (fs.existsSync(candidate) && fs.statSync(candidate).isFile()) {
-            return { kind: 'disk', fullPath: candidate };
-          }
-        } catch {
-          // fall through to official baseline
-        }
+    // Never fill in a modular manifest over a complete, older manual. Partial
+    // overrides of 01, 03, 04 and individual v27 modules still inherit it.
+    if (name === LOAD_MANIFEST_FILE) {
+      const manual = overrideSource(cfg, MANUAL_FILE);
+      if (manual && isLegacyManual(manual.text ?? await fsp.readFile(manual.fullPath, 'utf8'))) {
+        throw Object.assign(new Error('旧版整本没有分册清单'), { code: 'ENOENT' });
       }
     }
-    const officialPath = resolveDiskFileWithPrefixFallback(officialRoot, cleanRel);
-    return { kind: 'disk', fullPath: officialPath };
+    const source = overrideSource(cfg, name);
+    if (source?.text !== undefined) return encoding ? source.text : Buffer.from(source.text);
+    return fsp.readFile(source?.fullPath ?? resolveDiskFileWithPrefixFallback(officialRoot, name), encoding);
   };
-
   return {
-    async readText(rel) {
-      const src = resolveFileSource(rel);
-      if (src.kind === 'inline') return src.text;
-      return fsp.readFile(src.fullPath, 'utf8');
-    },
+    readText: rel => read(rel, 'utf8'),
     async readBytes(rel) {
-      const src = resolveFileSource(rel);
-      if (src.kind === 'inline') {
-        const buf = Buffer.from(src.text, 'utf8');
-        return new Uint8Array(buf.buffer, buf.byteOffset, buf.byteLength);
-      }
-      const buf = await fsp.readFile(src.fullPath);
+      const buf = await read(rel);
       return new Uint8Array(buf.buffer, buf.byteOffset, buf.byteLength);
     }
   };
 }
 
-export const SUPPLEMENT_TEMPLATE = `# 编剧临时补充规则（保存即自动生效）
-
-<!-- 说明：
-1. 在这里写下的内容会放在本轮玩家输入前注入给 AI（最多 16,000 字），高频修改也不会击穿 00+01 全本静态缓存。
-2. 不影响官方原稿；清空内容或点「恢复官方原稿」即可取消。
-3. 你可以直接写人物语气微调、某场戏的重点提醒、或不想看到的套话。
--->
-
-`;
-
-export async function exportEditableStoryCopy(officialRoot, targetDir, config = null) {
+// Validate and freeze the complete editable set before writing any file.
+export async function exportEditableStoryCopy(officialRoot, targetDir, config = { enabled: false }) {
+  const { status, documents } = await reviewStory(officialRoot, config);
+  requireHealthy(status, config);
   await fsp.mkdir(targetDir, { recursive: true });
-  const loader = createOverlayStoryLoader(officialRoot, () => config);
-  const exported = [];
-  for (const fname of [MANUAL_FILE, CHARACTERS_FILE]) {
-    try {
-      const content = await loader.readText(fname);
-      await fsp.writeFile(path.join(targetDir, fname), content, 'utf8');
-      exported.push(fname);
-    } catch {
-      // skip unreadable
+  if ((await fsp.readdir(targetDir)).length) throw new Error('请选择空文件夹，以免覆盖已有文稿');
+  const stage = await fsp.mkdtemp(path.join(targetDir, '.story-export-'));
+  const copied = new Map();
+  const created = new Set();
+  try {
+    for (const [name, text] of documents) {
+      const file = resolveSafeChild(stage, name);
+      await fsp.mkdir(path.dirname(file), { recursive: true });
+      await fsp.writeFile(file, text, { encoding: 'utf8', flag: 'wx' });
     }
+    for (const [name, text] of documents) {
+      const source = resolveSafeChild(stage, name);
+      const destination = resolveSafeChild(targetDir, name);
+      const dir = await fsp.mkdir(path.dirname(destination), { recursive: true });
+      if (dir) created.add(dir);
+      await fsp.copyFile(source, destination, fs.constants.COPYFILE_EXCL);
+      copied.set(destination, text);
+      if (await fsp.readFile(destination, 'utf8') !== text) throw new Error('导出校验失败，已保留当前稿件');
+    }
+    return [...documents.keys()];
+  } catch (error) {
+    // Roll back only our own unchanged files. Do not erase a concurrent edit.
+    for (const [file, text] of copied) {
+      if (await fsp.readFile(file, 'utf8').catch(() => null) === text) {
+        await fsp.unlink(file).catch(() => {});
+      }
+    }
+    for (const dir of created) await fsp.rmdir(dir).catch(() => {});
+    throw error;
+  } finally {
+    await fsp.rm(stage, { force: true, recursive: true });
   }
-  const supDst = path.join(targetDir, SUPPLEMENT_FILE);
-  const currentSup = config ? await readSupplementRule(officialRoot, config) : '';
-  await fsp.writeFile(supDst, currentSup.trim() ? currentSup : SUPPLEMENT_TEMPLATE, 'utf8');
-  exported.push(SUPPLEMENT_FILE);
-
-  const wb = await readWorldbook(officialRoot, config);
-  await fsp.writeFile(
-    path.join(targetDir, WORLDBOOK_FILE),
-    JSON.stringify(wb, null, 2) + '\n',
-    'utf8'
-  );
-  exported.push(WORLDBOOK_FILE);
-  return exported;
 }
 
 export async function listBookChapters(officialRoot, config, fileName) {
-  const loader = createOverlayStoryLoader(officialRoot, () => config);
-  const full = await loader.readText(fileName);
+  const full = await readEditableStoryBook(officialRoot, config, fileName);
   const sections = indexMarkdownSections(full);
+  const modular = editablePath(fileName).includes('/');
   return sections
-    .filter((s) => s.depth >= 2 && s.depth <= 3)
+    .filter((s) => (s.depth >= 2 || modular) && s.depth <= 3)
     .map((s) => {
       const nl = full.indexOf('\n', s.start);
       const bodyStart = nl === -1 ? s.end : nl + 1;
@@ -261,7 +321,7 @@ export async function readWorldbook(officialRoot, config) {
   try {
     const loader = createOverlayStoryLoader(officialRoot, () => config);
     const raw = await loader.readText(WORLDBOOK_FILE);
-    return normalizeWorldbook(JSON.parse(raw));
+    return normalizeWorldbook(JSON.parse(raw.replace(/^\uFEFF/u, '')));
   } catch {
     return { version: 1, entries: [] };
   }
@@ -291,9 +351,9 @@ export async function writeSupplementRule(configPath, config, text) {
   if (config.enabled && config.mode === 'folder' && config.folderPath && fs.existsSync(config.folderPath)) {
     const dst = path.join(config.folderPath, SUPPLEMENT_FILE);
     if (clean.trim().length === 0) {
-      if (fs.existsSync(dst)) await fsp.unlink(dst).catch(() => undefined);
+      await fsp.rm(dst, { force: true });
     } else {
-      await fsp.writeFile(dst, clean, 'utf8');
+      await replaceText(dst, clean);
     }
     return { ...config, updatedAt: new Date().toISOString() };
   }
@@ -359,16 +419,17 @@ function injectDirectorNote(sectionBody, noteText) {
 }
 
 async function persistBookText(configPath, config, fileName, newText) {
-  if (!ALLOWED_OVERRIDE_FILES.has(fileName)) {
+  const cleanRel = String(fileName || '').replace(/\\/g, '/').replace(/^\/+/, '');
+  if (!isImportableFile(cleanRel)) {
     throw new Error(`不支持修改该文件：${fileName}`);
   }
   if (config.enabled && config.mode === 'folder' && config.folderPath && fs.existsSync(config.folderPath)) {
-    const dst = resolveSafeChild(config.folderPath, fileName);
-    await fsp.writeFile(dst, newText, 'utf8');
+    const dst = resolveSafeChild(config.folderPath, cleanRel);
+    await replaceText(dst, newText);
     return { ...config, updatedAt: new Date().toISOString() };
   }
   const nextFiles = config.mode === 'files' && config.files ? { ...config.files } : {};
-  nextFiles[fileName] = newText;
+  nextFiles[cleanRel] = newText;
   const nextConfig = {
     enabled: true,
     mode: 'files',
@@ -381,8 +442,7 @@ async function persistBookText(configPath, config, fileName, newText) {
 }
 
 export async function readSectionBody(officialRoot, config, fileName, target) {
-  const loader = createOverlayStoryLoader(officialRoot, () => config);
-  const full = await loader.readText(fileName);
+  const full = await readEditableStoryBook(officialRoot, config, fileName);
   const loc = locateSectionInText(full, target);
   if (!loc) throw new Error(`未找到章节：${target}`);
   return {
@@ -395,14 +455,39 @@ export async function readSectionBody(officialRoot, config, fileName, target) {
   };
 }
 
+function replaceSectionBody(full, loc, body) {
+  const heading = full.slice(0, loc.bodyStart);
+  return heading + (body && !heading.endsWith('\n') ? '\n' : '') + body + full.slice(loc.end);
+}
+
+function checkAnchors(text, required) {
+  if (!required) return [];
+  const issues = [];
+  const sections = indexMarkdownSections(text);
+  for (const target of required) {
+    const section = sections.find(s => s.anchor === target);
+    if (!section) issues.push(target);
+    else if (QUOTED_ANCHORS.has(target) &&
+        !/^>[^\S\r\n]*\S/mu.test(text.slice(section.start, section.end).replace(/\*\*/gu, ''))) {
+      issues.push(target + '（缺少 > 引用正文）');
+    }
+  }
+  return issues;
+}
+
 export async function writeSectionBody(officialRoot, configPath, config, fileName, target, newBody) {
-  const loader = createOverlayStoryLoader(officialRoot, () => config);
-  const full = await loader.readText(fileName);
+  const full = await readEditableStoryBook(officialRoot, config, fileName);
   const loc = locateSectionInText(full, target);
   if (!loc) throw new Error(`未找到章节：${target}`);
   const normalizedBody = `${String(newBody ?? '').replace(/\s+$/, '')}\n\n`;
-  const updatedFull = full.slice(0, loc.bodyStart) + normalizedBody + full.slice(loc.end);
-  return persistBookText(configPath, config, fileName, updatedFull);
+  const updatedFull = replaceSectionBody(full, loc, normalizedBody);
+  const name = editablePath(fileName);
+  const legacy = name === MANUAL_FILE && isLegacyManual(full);
+  if (name === MANUAL_FILE && isLegacyManual(updatedFull) !== legacy) throw new Error('编辑章节不能切换整本与分册模式');
+  const anchors = legacy ? LEGACY_ANCHORS : MODULAR_ANCHORS;
+  const [issue] = checkAnchors(updatedFull, anchors.get(name));
+  if (issue) throw new Error(name + '  ·  ' + issue);
+  return persistBookText(configPath, config, name, updatedFull);
 }
 
 export async function writeStageDirectorNote(
@@ -413,39 +498,44 @@ export async function writeStageDirectorNote(
   target,
   noteText
 ) {
-  const loader = createOverlayStoryLoader(officialRoot, () => config);
-  const full = await loader.readText(fileName);
+  const full = await readEditableStoryBook(officialRoot, config, fileName);
   const loc = locateSectionInText(full, target);
   if (!loc) throw new Error(`未找到章节：${target}`);
   const updatedBody = injectDirectorNote(loc.body, noteText);
-  const updatedFull = full.slice(0, loc.bodyStart) + updatedBody + full.slice(loc.end);
+  const updatedFull = replaceSectionBody(full, loc, updatedBody);
   return persistBookText(configPath, config, fileName, updatedFull);
 }
 
-export async function inspectStoryOverrideStatus(officialRoot, config) {
+async function reviewStory(officialRoot, config) {
   const loader = createOverlayStoryLoader(officialRoot, () => config);
   const overriddenFiles = [];
   let hasSupplementRule = false;
 
   if (config.enabled) {
     if (config.mode === 'folder' && config.folderPath && fs.existsSync(config.folderPath)) {
-      for (const fname of ALLOWED_OVERRIDE_FILES) {
-        const candidate = path.join(config.folderPath, fname);
-        if (fs.existsSync(candidate)) {
-          const stat = fs.statSync(candidate);
-          if (stat.isFile()) {
+      const scanDir = (dir, prefix = '') => {
+        for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+          const rel = prefix ? `${prefix}/${entry.name}` : entry.name;
+          const full = path.join(dir, entry.name);
+          if (entry.isDirectory()) {
+            if (MODULAR_BOOK_PREFIXES.includes(`${rel}/`) || rel === '索引') {
+              scanDir(full, rel);
+            }
+          } else if (entry.isFile() && isImportableFile(rel)) {
+            const stat = fs.statSync(full);
             overriddenFiles.push({
-              name: fname,
+              name: rel,
               bytes: stat.size,
               mtime: stat.mtime.toISOString()
             });
-            if (fname === SUPPLEMENT_FILE) hasSupplementRule = true;
+            if (rel === SUPPLEMENT_FILE) hasSupplementRule = true;
           }
         }
-      }
+      };
+      scanDir(config.folderPath);
     } else if (config.mode === 'files' && config.files) {
       for (const [fname, content] of Object.entries(config.files)) {
-        if (ALLOWED_OVERRIDE_FILES.has(fname) && typeof content === 'string') {
+        if (isImportableFile(fname) && typeof content === 'string') {
           overriddenFiles.push({
             name: fname,
             bytes: Buffer.byteLength(content, 'utf8'),
@@ -457,75 +547,92 @@ export async function inspectStoryOverrideStatus(officialRoot, config) {
     }
   }
 
+  const documents = new Map();
   const missingAnchors = [];
   const truncationWarnings = [];
-  let combinedFullDocChars = 0;
+  const problem = (file, target) => missingAnchors.push({ file, target });
+  let manifest;
+  let books = [MANUAL_FILE, CHARACTERS_FILE, SUPPLEMENT_FILE];
+  try {
+    const raw = await loader.readText(LOAD_MANIFEST_FILE);
+    manifest = parseStoryManifest(raw);
+    books = manifestBookPaths(manifest);
+    documents.set(LOAD_MANIFEST_FILE, raw);
+  } catch (err) {
+    if (err?.code !== 'ENOENT') problem(LOAD_MANIFEST_FILE, err.message || '装载清单无法读取');
+  }
 
-  const checkBook = async (fileName, specs) => {
-    let text = '';
+  const selected = new Set([...books, WORLDBOOK_FILE]);
+  if (manifest) selected.add(LOAD_MANIFEST_FILE);
+  for (const file of overriddenFiles) {
+    if (!selected.has(file.name)) problem(file.name, manifest ? '分册不在装载清单中' : '旧版整本不能与清单或分册混用');
+  }
+  // Each selected file must resolve through the same loader used for play.
+  // Preserve even empty supplements and keep the unmodified JSON for export.
+  for (const name of [...books, WORLDBOOK_FILE]) {
     try {
-      text = await loader.readText(fileName);
+      const text = await loader.readText(name);
+      documents.set(name, text);
+      if (name === WORLDBOOK_FILE) {
+        const data = JSON.parse(text.replace(/^\uFEFF/u, ''));
+        if (data?.version !== 1 || !Array.isArray(data.entries)) problem(name, '世界书格式错误');
+      } else if (name !== SUPPLEMENT_FILE && !text.trim()) {
+        problem(name, '稿件为空');
+      }
     } catch {
-      missingAnchors.push({ file: fileName, target: '（文件缺失或无法读取）' });
-      return;
+      problem(name, '文件缺失、损坏或无法读取');
     }
-    combinedFullDocChars += text.length;
-    const sections = indexMarkdownSections(text);
-    for (const spec of specs) {
-      const found = sections.find(
-        (s) => s.title === spec.target || s.anchor === spec.target
-      );
-      if (!found) {
-        missingAnchors.push({ file: fileName, target: spec.target });
-        continue;
-      }
-      if (spec.target === 'fixed-intro') {
-        const body = text.slice(found.start, found.end);
-        const hasQuote = body.split(/\r?\n/).some((line) => line.startsWith('>'));
-        if (!hasQuote) {
-          missingAnchors.push({ file: fileName, target: 'fixed-intro（缺少 > 引用行）' });
-        }
-      }
-    }
-  };
+  }
+  if (!manifest && !isLegacyManual(documents.get(MANUAL_FILE))) {
+    problem(LOAD_MANIFEST_FILE, '分册版缺少有效装载清单');
+  }
 
-  await checkBook(MANUAL_FILE, REQUIRED_MANUAL_SECTIONS);
-  await checkBook(CHARACTERS_FILE, REQUIRED_CHARACTER_SECTIONS);
+  const anchors = manifest ? MODULAR_ANCHORS : LEGACY_ANCHORS;
+  for (const [name, required] of anchors) {
+    for (const issue of checkAnchors(documents.get(name) ?? '', required)) problem(name, issue);
+  }
 
+  const resident = manifest?.resident ?? [MANUAL_FILE, CHARACTERS_FILE];
+  const combinedFullDocChars = resident.reduce((sum, name) => sum + (documents.get(name)?.length ?? 0), 0);
   if (combinedFullDocChars > COMBINED_FULL_DOC_WARN_CHARS) {
     truncationWarnings.push({
-      file: `${MANUAL_FILE} + ${CHARACTERS_FILE}`,
-      target: '全本常驻总篇幅',
-      actualChars: combinedFullDocChars,
+      file: resident.join(' + '), target: '全本常驻总篇幅', actualChars: combinedFullDocChars,
       budgetChars: COMBINED_FULL_DOC_WARN_CHARS
     });
   }
-
-  try {
-    const sup = await readSupplementRule(officialRoot, config);
-    if (sup.length > SUPPLEMENT_WARN_CHARS) {
-      truncationWarnings.push({
-        file: SUPPLEMENT_FILE,
-        target: '补充规则总篇幅',
-        actualChars: sup.length,
-        budgetChars: SUPPLEMENT_WARN_CHARS
-      });
-    }
-  } catch {
-    // ignore optional supplement check errors
+  const supplementChars = documents.get(SUPPLEMENT_FILE)?.length ?? 0;
+  if (supplementChars > SUPPLEMENT_WARN_CHARS) {
+    truncationWarnings.push({
+      file: SUPPLEMENT_FILE, target: '补充规则总篇幅', actualChars: supplementChars,
+      budgetChars: SUPPLEMENT_WARN_CHARS
+    });
   }
 
+  const active = Boolean(config.enabled && overriddenFiles.length);
   return {
-    active: Boolean(config.enabled && overriddenFiles.length > 0),
-    mode: config.enabled && overriddenFiles.length > 0 ? config.mode : 'builtin',
-    folderPath: config.enabled && config.mode === 'folder' ? config.folderPath : null,
-    overriddenFiles,
-    hasSupplementRule,
-    updatedAt: config.updatedAt,
-    health: {
-      ok: missingAnchors.length === 0,
-      missingAnchors,
-      truncationWarnings
+    documents,
+    status: {
+      active, mode: active ? config.mode : 'builtin',
+      folderPath: config.enabled && config.mode === 'folder' ? config.folderPath : null,
+      overriddenFiles, hasSupplementRule, updatedAt: config.updatedAt,
+      editableBooks: books.filter(name => name !== SUPPLEMENT_FILE),
+      health: { ok: !missingAnchors.length, missingAnchors, truncationWarnings }
     }
   };
+}
+
+function requireHealthy(status, config) {
+  const first = status.health.missingAnchors[0];
+  if (first) throw new Error(first.file + '  ·  ' + first.target);
+  if (config.enabled && !status.active) throw new Error('未找到可挂载的文稿，请核对分册目录与文件名');
+}
+
+export async function inspectStoryOverrideStatus(officialRoot, config) {
+  return (await reviewStory(officialRoot, config)).status;
+}
+
+export async function validateStoryOverride(officialRoot, config) {
+  const status = await inspectStoryOverrideStatus(officialRoot, config);
+  requireHealthy(status, config);
+  return status;
 }

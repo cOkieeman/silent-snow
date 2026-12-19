@@ -4,6 +4,7 @@ import { ZodIssueCode, type ZodIssue } from "zod";
 // Only field names declared by the engine may appear in a diagnostic path.
 const fields = new Set(`
   ruling earlier_contact supplement_stage notes memories shared npc relationship items_received items_given maps request_fate gate_wine onset_day ice_rescue authored_passage
+  dispatches appointments stage proposer place summary at
   host fate_requested fate_survived inspection_result suggested_actions
   blocks block_id turn_id candidate_id seq kind text speaker display_name speaker_id identity_confirmed
   events type minutes fact npc source observation item action specialty response_point question decision_id

@@ -9,7 +9,7 @@ import { createModelNarrator, validateProposal } from "../../packages/engine/src
 import { summarizeZodIssues } from "../../packages/engine/src/narrative/diagnostics.js";
 import { InvalidProposal } from "../../packages/engine/src/domain/narrative.js";
 import { createModelService, ModelError } from "../../packages/engine/src/providers/index.js";
-import { charactersPath, createStoryIndex, manualPath } from "../../packages/engine/src/retrieval/index.js";
+import { charactersPath, createStoryIndex, ruleSources } from "../../packages/engine/src/retrieval/index.js";
 import { deferred, expectPromptRepair, storySource } from "../support/game.js";
 import { createSqliteSandbox } from "../support/sqlite-sandbox.js";
 
@@ -364,6 +364,48 @@ describe("BYOK requests over the injected local transport", () => {
     }
   });
 
+  it.each([
+    ["https://api.deepseek.com/v1", "deepseek-v4-pro", true],
+    ["https://api.deepseek.com", "deepseek-flash", true],
+    ["https://relay.example/v1", "deepseek-v4-pro", false],
+    ["https://api.deepseek.com/v1", "deepseek-reasoner", false],
+  ] as const)("budgets structured requests and probes for %s %s", async (base_url, model, supported) => {
+    const http = transport(envelopes.openai_compatible("{}"));
+    const service = createModelService(http, secretStore());
+    const settings = await service.save({ ...config("openai_compatible"), base_url, model }, null);
+    await service.test(settings);
+    await service.generate(settings, "主持", "本轮剧情", undefined, "text");
+    await service.generate(settings, "主持 JSON", "本轮剧情", undefined, "json", "writer");
+    await service.generate(settings, "提取 JSON", "本轮正文", undefined, "json", "extractor");
+    await service.generate(settings, "整理 JSON", "分日", undefined, "json", "extractor", undefined, { shortDeadline: true });
+    const [probe, plainText, writer, extractor, compact] = http.request.mock.calls.map(([req]) => JSON.parse(req.body!));
+    expect(plainText.thinking).toBeUndefined();
+    expect(writer.thinking).toBeUndefined();
+    expect(extractor.thinking).toBeUndefined();
+    for (const generation of [probe, compact]) {
+      expect(generation.thinking).toEqual(supported ? { type: "disabled" } : undefined);
+    }
+    expect(writer.response_format).toEqual({ type: "json_object" });
+    expect(extractor.response_format).toEqual({ type: "json_object" });
+  });
+
+  it("caps only the short review, including truncation, without changing the next draft", async () => {
+    const http = transport(envelopes.openai_compatible("{}"));
+    const service = createModelService(http, secretStore());
+    const settings = await service.save({ ...config("openai_compatible"), base_url: "https://api.deepseek.com/v1",
+      model: "deepseek-flash" }, null);
+    http.request.mockResolvedValueOnce({ status: 200, headers: {}, text: JSON.stringify({
+      choices: [{ finish_reason: "length", message: { content: "{" } }] }) });
+    await expect(service.generate(settings, "核对", "正文", undefined, "json", "extractor", undefined,
+      { shortDeadline: true, compactReview: true })).rejects.toThrow();
+    expect(http.request).toHaveBeenCalledTimes(1);
+    await service.generate(settings, "主持", "下一轮", undefined, "json", "writer");
+    const [review, draft] = http.request.mock.calls.map(([req]) => JSON.parse(req.body!));
+    expect(review).toMatchObject({ thinking: { type: "disabled" }, max_tokens: 1280 });
+    expect(draft.max_tokens).toBe(8192);
+    expect(draft.thinking).toBeUndefined();
+  });
+
   it.each(["glm-4", "glm-4.1v", "glm-4.4-flash", "glm-50", "custom/my-glm-5.4"])("omits the thinking option for %s", async model => {
     const http = transport(envelopes.openai_compatible("{}"));
     const service = createModelService(http,secretStore());
@@ -667,7 +709,7 @@ describe("independent extractor endpoint", () => {
 });
 
 describe("model proposal parsing", () => {
-  const sourced = { ...internalFixtures.S01.proposals[0]!, sources: [manualPath + "#第三段 偷听教学"] };
+  const sourced = { ...internalFixtures.S01.proposals[0]!, sources: [ruleSources.gateTutorial.path + "#第三段 偷听教学"] };
   const { blocks, ...fields } = sourced;
   const writerJson = JSON.stringify({ blocks });
   const json = JSON.stringify(fields);
@@ -798,7 +840,7 @@ describe("model proposal parsing", () => {
     const result = await createModelNarrator(service,index,async () => settings,undefined,failed).propose(ctx).catch((e:unknown) => e);
     expect(result).toBeInstanceOf(ModelError);
     if (!(result instanceof ModelError)) throw new Error("Missing narrative error");
-    expect(result.internalReason).toContain("proposal sources[1] " + issue + " matches=" + (issue === "ambiguous" ? 3 : 0));
+    expect(result.internalReason).toContain("proposal sources[1] " + issue + " matches=" + (issue === "ambiguous" ? 4 : 0));
     expect(result.internalReason).toContain("shape=" + shape);
     expect(result.internalReason).toMatch(/sha256=[a-f0-9]{16}$/);
     expect(result.internalReason).not.toContain(ref!.trim());
@@ -881,7 +923,7 @@ describe("model proposal parsing", () => {
     ["absent", undefined, []],
     ["title", ["第三段 偷听教学"], sourced.sources],
     ["qualified alias", ["00§5.1 第三段"], sourced.sources],
-    ["numbered chapter", ["00§1.1"], [manualPath + "#1.1 玩家授权与NPC行动"]],
+    ["numbered chapter", ["00§1.1"], [ruleSources.ordinaryRoll.path + "#1.1 玩家授权与NPC行动"]],
     ["Reflection R8", ["ref-r8"], [charactersPath + "#R8　知宥独自完成刺杀以后，翩翩听见了他的名字"]],
     ["Reflection R0 and R7", ["ref-r0", "01§R7"], [charactersPath + "#R0　她也认出了知宥", charactersPath + "#R7　临别才答的那一句"]],
   ] as const)("normalizes %s source references", async (_label,sources,normalized) => {
@@ -1049,4 +1091,74 @@ describe("model proposal parsing", () => {
     const cleared = await models.save({ ...config("openai_compatible"), model: "writer-pro", extractor_model: null }, saved);
     expect(cleared.extractor_model).toBeUndefined();
   });
+});
+
+describe("phase-aware system prompts", () => {
+  const parts = { stable: "不变核".repeat(800), active: "今日台本", recalled: "酒车旧事" };
+  const flattened = [parts.stable, parts.active, parts.recalled].join("\n\n");
+  const cached = (text: string) => ({ type: "text", text, cache_control: { type: "ephemeral" } });
+
+  it("caches the core and current act separately while a recalled act stays uncached", async () => {
+    const http = transport(envelopes.anthropic("OK"));
+    const service = createModelService(http, secretStore());
+    const saved = await service.save(config("anthropic"), null);
+    await service.generate(saved, parts, "追问");
+    await service.generate(saved, { ...parts, active: "次日台本", recalled: "" }, "换幕");
+    await service.generate(saved, { stable: parts.stable, recalled: parts.recalled }, "仅旧事");
+    await service.generate(saved, parts, "后台", undefined, "json", "extractor");
+    const systems = http.request.mock.calls.map(([req]) => JSON.parse(req.body!).system);
+    const tail = { type: "text", text: parts.recalled };
+    expect(systems).toEqual([
+      [cached(parts.stable), cached(parts.active), tail],
+      [cached(parts.stable), cached("次日台本")],
+      [cached(parts.stable), tail],
+      flattened,
+    ]);
+  });
+
+  it("retries the same canonical text after rejection and remembers the proxy constraint", async () => {
+    const http = transport(envelopes.anthropic("OK"));
+    http.request.mockResolvedValueOnce({ status: 400, headers: {}, text: "system must be a string" });
+    const service = createModelService(http, secretStore());
+    const saved = await service.save(config("anthropic"), null);
+    await service.generate(saved, parts, "追问");
+    await service.generate(saved, { stable: parts.stable, active: "新幕" }, "继续");
+    const [first, fallback, next] = http.request.mock.calls.map(([req]) => JSON.parse(req.body!));
+    expect(first.system).toHaveLength(3);
+    expect(fallback).toEqual({ ...first, system: flattened });
+    expect(next.system).toBe(parts.stable + "\n\n新幕");
+  });
+
+  it.each(["gemini", "openai_compatible"] as const)("joins nonempty blocks for %s", async provider => {
+    const http = transport(envelopes[provider]("OK"));
+    const service = createModelService(http, secretStore());
+    const saved = await service.save(config(provider), null);
+    await service.generate(saved, parts, "追问");
+    await service.generate(saved, { ...parts, active: "" }, "只追问");
+    const systems = http.request.mock.calls.map(([req]) => {
+      const body = JSON.parse(req.body!);
+      return provider === "gemini" ? body.systemInstruction.parts[0].text : body.messages[0].content;
+    });
+    expect(systems).toEqual([flattened, parts.stable + "\n\n" + parts.recalled]);
+  });
+});
+
+it("retries one empty DeepSeek JSON completion without mutating subsequent requests", async () => {
+  const http = transport(envelopes.openai_compatible("{}"));
+  http.request.mockResolvedValueOnce({ status: 200, headers: {}, text: JSON.stringify(envelopes.openai_compatible("  ")) });
+  const service = createModelService(http, secretStore());
+  const settings = await service.save({ ...config("openai_compatible"), base_url: "https://api.deepseek.com/v1", model: "deepseek-flash" }, null);
+  for (let i = 0; i < 2; i++) await expect(service.generate(settings, "JSON", "一幕", undefined, "json")).resolves.toEqual("{}");
+  expect(http.request.mock.calls.map(([req]) => JSON.parse(req.body!).response_format?.type)).toEqual(["json_object", undefined, "json_object"]);
+});
+
+it("keeps a bounded retry and never treats a filter as an empty stop", async () => {
+  const http = transport(envelopes.openai_compatible(""));
+  const service = createModelService(http, secretStore());
+  const settings = await service.save({ ...config("openai_compatible"), base_url: "https://api.deepseek.com", model: "deepseek-flash" }, null);
+  await expect(service.generate(settings, "JSON", "一幕", undefined, "json")).rejects.toMatchObject({code: "GENERATION_FAILED"});
+  expect(http.request).toHaveBeenCalledTimes(2);
+  http.request.mockResolvedValueOnce({ status: 200, headers: {}, text: JSON.stringify({ choices: [{ finish_reason: "content_filter", message: { content: "" } }] }) });
+  await expect(service.generate(settings, "JSON", "两幕", undefined, "json")).rejects.toMatchObject({code: "GENERATION_FAILED"});
+  expect(http.request).toHaveBeenCalledTimes(3);
 });

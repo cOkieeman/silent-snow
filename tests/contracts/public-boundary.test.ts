@@ -85,6 +85,11 @@ const privateMarkers = [
   "ice_rescue",
   "gate_wine",
   "onset_day",
+  "closed_day", "sachet_received",
+  "active_packs",
+  "omitted_packs",
+  "recalled_packs",
+  "static_core_characters",
 ];
 
 const contractsRoot = fileURLToPath(new URL("../../packages/contracts/", import.meta.url));

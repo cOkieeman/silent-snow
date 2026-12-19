@@ -108,6 +108,53 @@ type Tables = ArchiveData["tables"];
 type AdoptedCandidate = { turn: string; state: WorldState; events: WorldEvent[] };
 type ResolvedDecision = { view: PendingDecision; banquetCheck?: BanquetCheck };
 
+// Once a sibling draft has been adopted on another route, ever_adopted alone
+// cannot authorize it here. Verify every stored sequence, including a stopped
+// or pending turn that may be retried. Its length and immediate predecessor
+// identify each link without comparing all nested prefixes again.
+function validateParentChains(data: Tables, candidates: Map<string, RecordValue>) {
+  const turns = new Map(data.turns.map(({ id, value }) => [id, object(value)]));
+  for (const row of candidates.values()) {
+    const turn = turns.get(identifier(row.turn_id));
+    if (!turn || row.branch_id !== turn.branch_id) throw new Error("Candidate does not belong to its source turn");
+  }
+  const verify = (history: unknown[], branch?: string) => {
+    for (let i = 0; i < history.length; i++) {
+      const candidate = candidates.get(identifier(history[i]));
+      if (!candidate || candidate.kind !== "result" || candidate.ever_adopted !== true) {
+        throw new Error("History contains an unadopted candidate");
+      }
+      const source = turns.get(identifier(candidate.turn_id))!;
+      const prefix = array(source.parent_history);
+      if (prefix.length !== i || prefix.at(-1) !== history[i - 1]) throw new Error("Inconsistent adopted parent chain");
+      // An inherited turn can have a different winning candidate on a fork.
+      if (source.branch_id === branch && source.adopted_id !== history[i]) throw new Error("Inconsistent branch adoption");
+    }
+  };
+  for (const [id, turn] of turns) {
+    verify(array(turn.parent_history));
+    if (turn.adopted_id !== null) {
+      const adopted = candidates.get(identifier(turn.adopted_id));
+      if (adopted?.turn_id !== id || adopted.kind !== "result" || adopted.ever_adopted !== true) {
+        throw new Error("Invalid turn adoption");
+      }
+    }
+  }
+  for (const { id, value } of data.branches) {
+    const branch = object(value);
+    const history = array(branch.history);
+    verify(history, id);
+    if (branch.pending_turn_id === null) continue;
+    const pending = turns.get(identifier(branch.pending_turn_id));
+    // Regeneration retains the current result while proposing an alternative.
+    if (!pending || pending.branch_id !== id ||
+        (pending.adopted_id !== null && history.at(-1) !== pending.adopted_id) ||
+        !sameJson(pending.parent_history, pending.adopted_id === null ? history : history.slice(0, -1))) {
+      throw new Error("Pending turn is outside its branch");
+    }
+  }
+}
+
 function validateTurns(data: Tables, cid: string, ids: IdSets) {
   const parents = new Map<string, WorldState>();
   const fates = new Map<string, FateRecord>();
@@ -158,12 +205,14 @@ function validateTurns(data: Tables, cid: string, ids: IdSets) {
     }
     ResponsePointSchema.parse(turn.response_point);
     if (turn.error !== null) RuntimeErrorSchema.parse(turn.error);
-    if (command.campaign_id !== cid || !ids.branches.has(command.branch_id) ||
-        array(turn.parent_history).some(item => !ids.candidates.has(identifier(item)))) throw new Error("Invalid turn history");
+    if (command.campaign_id !== cid || !ids.branches.has(command.branch_id) || command.branch_id !== turn.branch_id) {
+      throw new Error("Invalid turn identity");
+    }
     nullableId(turn.decision_id);
     nullableId(turn.preview_id);
     nullableId(turn.adopted_id);
   }
+  validateParentChains(data, candidates);
   for (const { id, value } of data.branches) {
     const branch = object(value);
     if (shouldRollFate(WorldStateSchema.parse(branch.state)) && branchesByFateTurn.get(String(branch.pending_turn_id)) !== id) {

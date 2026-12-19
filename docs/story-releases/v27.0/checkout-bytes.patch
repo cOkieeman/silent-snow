@@ -1,0 +1,10 @@
+diff --git a/.gitattributes b/.gitattributes
+--- a/.gitattributes
++++ b/.gitattributes
+@@ -6,5 +6,6 @@
+ 03_编剧补充规则.md -text
+ 04_原文世界书.json -text
+ 哀鸿·雪落无声_*/王府图/主持用/*.html -text
++哀鸿·雪落无声_v27.*/** -text
+ docs/story-releases/v25.1/patches/*.patch -text -whitespace
+ docs/story-releases/v26.5/patches/*.patch -text -whitespace

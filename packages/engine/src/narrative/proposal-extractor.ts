@@ -4,13 +4,14 @@ import { fastForwardBudget } from "../domain/fast-forward.js";
 import { InvalidProposal } from "../domain/narrative.js";
 import { DepartureEvidenceReferenceError, resolveDepartureEvidenceReferences } from "./departure-evidence.js";
 import { decodeModelOutput, discardUnavailablePresentation, ModelOutputSyntaxError, syntaxCorrection } from "./model-output.js";
+import { summarizeZodIssues } from "./diagnostics.js";
 import { departureEvidenceInstructions } from "./prompt-instructions.js";
 import {
   canonicalSource, forwardQuestionCorrection, ProposalRejection, validateProposal,
 } from "./proposal-validator.js";
 import { modelRuling, parseWriterDraft, WriterOutputError } from "./writer.js";
 import { withoutRecordStamp } from "./record-sources.js";
-import { inventoryReferences, itemToken } from "./inventory-references.js";
+import { inventoryReferences, itemToken, resolveGivenItem } from "./inventory-references.js";
 
 export function dialogueReference(blocks: NarrativeProposal["blocks"], fastForward: boolean): string | undefined {
   if (fastForward) return fastForwardQuestion(blocks);
@@ -112,9 +113,10 @@ export function hostProposal(ctx: StoryContext, blocks: NarrativeProposal["block
   }
   if (ruling.items_given?.length || ruling.items_received?.length) {
     const refs = inventoryReferences(ctx.state.inventory, ctx.stable_item_refs);
-    // Only a complete current key can spend an item. Keep ordinary text intact
-    // for old saves and handoffs established by an opening premise alone.
-    if (refs && ruling.items_given) ruling.items_given = ruling.items_given.map(item => refs.get(item) ?? item);
+    // Keep legacy short references exact and preserve handoffs established
+    // by the opening premise even when the item was never inventoried.
+    if (ruling.items_given) ruling.items_given = ruling.items_given.map(item =>
+      ctx.stable_item_refs === false ? refs?.get(item) ?? item : resolveGivenItem(item, ctx.state.inventory, refs));
     if (ctx.stable_item_refs !== false) {
       // A stale or ambiguous key isn't a physical object, even on an empty
       // branch. Preserve literal names already present in legacy inventories.
@@ -192,7 +194,10 @@ export async function extractProposal(text: string, blocks: NarrativeProposal["b
   if (Object.hasOwn(metadata, "ruling")) {
     const parsed = modelRuling.safeParse(metadata.ruling);
     if (!parsed.success || Object.keys(metadata).some(key => key !== "ruling" && key !== "suggested_actions")) {
-      throw new ProposalRejection("proposal malformed ruling", "只返回一个 ruling 对象，建议行动可放在顶层 suggested_actions。");
+      const reason = parsed.success ? "unexpected top-level fields" : summarizeZodIssues(parsed.error.issues);
+      throw new ProposalRejection("proposal malformed ruling: " + reason,
+        "只返回一个 ruling 对象，建议行动可放在顶层 suggested_actions。时间、回应点和状态一律放入 ruling。检查 ruling 内的字段和类型：" + reason +
+        (reason.includes("$.memories") ? '。memories 每项格式 {"npc":"角色编号","fact":"实际得知的事","shared":true}，双方都知道才用 true，没有新记忆填 []。' : ""));
     }
     return hostProposal(ctx, blocks, { ...parsed.data, suggested_actions: parsed.data.suggested_actions ?? metadata.suggested_actions }, waitedMinutes);
   }

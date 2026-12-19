@@ -4,6 +4,20 @@ import { recordedTime } from "./continuity.js";
 
 type Moment = NonNullable<StoryContext["history_moments"]>[number];
 
+// The last view alone loses an encounter followed by a departure in the
+// same turn. Require recorded contact, never a name or a quotation in prose.
+export function earlierContact(events: readonly WorldEvent[], start: Moment["visibility"],
+  end: Moment["visibility"]): Pick<Moment, "earlier_visibility"> {
+  const modes = new Set([start]);
+  for (const event of events) {
+    if (event.type === "host_recorded" && event.change.visibility) modes.add(event.change.visibility);
+    if (event.type === "scene_contact") modes.add(event.mode);
+  }
+  modes.delete(end);
+  const earlier_visibility = [...modes].filter(mode => mode !== "offstage");
+  return earlier_visibility.length ? { earlier_visibility } : {};
+}
+
 export function recentNotes(notes: readonly string[], limit: number) {
   const selected: string[] = [];
   for (let i = notes.length - 1; i >= 0 && limit > 0; i--) {
@@ -30,9 +44,16 @@ export function recordedProgress(events: readonly WorldEvent[], recall = true): 
     if (event.type === "player_observed") records.push({ facts: [event.fact] });
     if (event.type === "npc_learned") records.push({ memories: [{ npc: event.npc, fact: event.fact,
       shared: event.source === "heard_from_player" || event.publicly_known }] });
+    if (event.type === "item_transferred") records.push(event.action === "given"
+      ? { items_given: [event.item] } : { items_received: [event.item] });
     if (event.type !== "host_recorded") continue;
-    const { facts, memories, notes } = event.change;
-    if (facts?.length || memories?.length || notes?.length) records.push({ facts, memories, notes });
+    const { facts, memories, notes, items_received, items_given, appointments, milestones, relationship } = event.change;
+    if (facts?.length || memories?.length || notes?.length || items_received?.length || items_given?.length ||
+        appointments?.length || milestones?.length || relationship) {
+      records.push({ facts, memories, notes, ...(items_received?.length && { items_received }),
+        ...(milestones?.length && { milestones }), ...(relationship && { relationship }),
+        ...(appointments?.length && { appointments }), ...(items_given?.length && { items_given }) });
+    }
     if (!recall) continue;
     const witnessed = event.change.memories?.filter(m => m.shared && m.npc === "pianpian").map(m => m.fact);
     if (witnessed?.length) progress.push({ witnessed });

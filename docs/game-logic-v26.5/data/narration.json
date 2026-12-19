@@ -1,0 +1,681 @@
+[
+  {
+    "id": "clock",
+    "title": "时钟与未结事件",
+    "intro": "日历给出核对时机。能否赴约、消息传到谁手里、哪条线仍成立，要逐项看本局的结果。",
+    "groups": [
+      {
+        "title": "时间从哪里来",
+        "nodes": [
+          {
+            "id": "clock-now",
+            "title": "取本局农历时刻",
+            "role": "程序",
+            "text": "以存档里的顺治六年农历日和当日分钟为准，按月长跨日、跨月。旧档缺少日历时从场景日期、时段和累计分钟换算。现实等待、切后台、翻旧文都不会推动这个时钟。",
+            "refs": [
+              "packages/engine/src/domain/story-clock.ts:50-98",
+              "packages/engine/src/domain/host.ts:19-25"
+            ]
+          },
+          {
+            "id": "clock-range",
+            "title": "这轮向前看多远",
+            "role": "程序",
+            "text": "行动通常预看 120 分钟。提到过夜、翌日可看 24 小时，后天可看 48 小时。继续只核对当下，快进按获准预算。这些范围用于准备提醒，实际经过时间仍由获批提案给出。",
+            "refs": [
+              "packages/engine/src/narrative/event-tracking.ts:330-338",
+              "packages/engine/src/narrative/event-review.ts:90-101"
+            ]
+          },
+          {
+            "id": "clock-fast",
+            "title": "能够等到什么时候",
+            "role": "协作",
+            "text": "引擎只在自由行动或可继续、无导语和命运骰待办、未终章时开放快进。取授权分钟、10,080 分钟与本年末剩余量中的最小值。遇到要玩家表态的新情况必须停，等待不授权入睡、移动或交物。",
+            "refs": [
+              "packages/engine/src/domain/fast-forward.ts:4-27",
+              "packages/engine/src/domain/narrative.ts:291-296",
+              "packages/engine/src/domain/narrative.ts:374-386"
+            ]
+          },
+          {
+            "id": "clock-appt",
+            "title": "精确约定与宽泛时段",
+            "role": "协作",
+            "text": "时钟只收名称以「约见」开头、已约且有详情的精确待办，如「【待办·约见一】已约｜2-14 14:07｜戏园门口」。也认地支初正与可选刻数。只说下午或散戏后，照录原话，不代填整点。",
+            "refs": [
+              "packages/engine/src/narrative/event-tracking.ts:92-99",
+              "packages/engine/src/narrative/event-tracking.ts:116-127",
+              "packages/engine/src/narrative/event-review.ts:141-147",
+              "packages/engine/src/narrative/event-tracking.ts:362-364"
+            ]
+          }
+        ]
+      },
+      {
+        "title": "同一件事怎样跟到结果",
+        "nodes": [
+          {
+            "id": "clock-note",
+            "title": "待办以稳定名称续写",
+            "role": "主持",
+            "text": "实际托出、改约或办结才写进本轮提案。每条用【待办·事项名】或【已结·事项名】并跟上内容，后续沿用同名。名称仅支持 1 至 24 个汉字、英数、下划线或短横线，一条混写两项不识别。",
+            "refs": [
+              "packages/engine/src/narrative/private-journal.ts:1-18"
+            ]
+          },
+          {
+            "id": "clock-revise",
+            "title": "只取本分支最后一次更新",
+            "role": "程序",
+            "text": "按已采纳记录核对日期和同名更新，反复改回旧约也以末次为准。私记快照到 1,000 条后，只有确认它与父链末尾逐条相同，才为本次请求补回更早的未结项与特定结果。",
+            "refs": [
+              "packages/engine/src/narrative/event-tracking.ts:23-89",
+              "packages/engine/src/domain/host.ts:23-34"
+            ]
+          },
+          {
+            "id": "clock-gate",
+            "title": "府门留址与派人",
+            "role": "协作",
+            "text": "仅报名还要另查下落。十一、十二日白天实际留址，才检查当日下午这趟差事。留址、禀到、受托、走到原报处和找到本人分步追踪，玩家转场不会使差事消失。",
+            "refs": [
+              "packages/engine/src/narrative/event-review.ts:159-187",
+              "packages/engine/src/narrative/event-tracking.ts:144-165"
+            ]
+          },
+          {
+            "id": "clock-theatre",
+            "title": "散戏后的另一趟",
+            "role": "主持",
+            "text": "十四日散场先看已有约和私谈停处。翩翩回府独处后仍想问，才可能托春杏再约。当夜过后只核查原先有没有这趟差事。它与府门传话各有自己的名字和结果。",
+            "refs": [
+              "packages/engine/src/narrative/event-tracking.ts:291-294",
+              "packages/engine/src/narrative/event-review.ts:163-177",
+              "哀鸿·雪落无声_v26.5/00_开团与主持手册.md:1095-1113"
+            ]
+          },
+          {
+            "id": "clock-relay",
+            "title": "托出、代收与本人听见",
+            "role": "协作",
+            "text": "代收保留待办。核对经手人、当次口信、实际转述和同名送达记录，送到、扑空或取消才可按各自结果收尾。知宥听到邀请后，答不答应依然由玩家决定。",
+            "refs": [
+              "packages/engine/src/narrative/event-tracking.ts:456-533",
+              "packages/engine/src/narrative/event-tracking.ts:541-550"
+            ]
+          }
+        ]
+      },
+      {
+        "title": "日期到了查什么",
+        "nodes": [
+          {
+            "id": "clock-list",
+            "title": "把机会按时刻排好",
+            "role": "程序",
+            "text": "检查首次睡实、留观晨检、取扇、顾福、十三日落、十四散戏与十五登台。已有中断就从停处核对，人在别处也要看能否实际得知。日历提醒本身不会生成一段已发生的故事。",
+            "refs": [
+              "packages/engine/src/narrative/event-tracking.ts:262-295",
+              "packages/engine/src/narrative/event-review.ts:105-158"
+            ]
+          },
+          {
+            "id": "clock-onset",
+            "title": "用实际起病日推算",
+            "role": "协作",
+            "text": "十六报病、十七香囊、十八迁院分别查前提。预选二月十八至廿五某日不等于已起病。多铎真正起病才按 D0 推进。两王同夜身亡后，旧记录可令程序跳过病案，新裁定仍需主持按实情排除。",
+            "refs": [
+              "packages/engine/src/narrative/event-tracking.ts:295-326",
+              "packages/engine/src/domain/narrative.ts:274-276",
+              "packages/engine/src/domain/host.ts:20-72"
+            ]
+          },
+          {
+            "id": "clock-offset",
+            "title": "病案逐站核对",
+            "role": "程序",
+            "text": "D0 调医，D＋1 查发报，＋4 查回令，＋7 查接令交接，＋8 查门规与受讯，＋10 查供词、问话和墙缝，＋12 查病亡与复核。程序按窗口提示，消息能否到达和措施是否落实另记。",
+            "refs": [
+              "packages/engine/src/narrative/event-tracking.ts:314-327",
+              "哀鸿·雪落无声_v26.5/00_开团与主持手册.md:628-646"
+            ]
+          },
+          {
+            "id": "clock-guard",
+            "title": "提案会不会跨过约定",
+            "role": "程序",
+            "text": "行动、快进按获准范围内的实际分钟复核，拦截无更新就越过约时或特定已托口信跨日。续写的核查窗口为零，若正文推进时间，这道检查无法兜住越约。锁骰、命运骰、已有结局另有例外。",
+            "refs": [
+              "packages/engine/src/narrative/perspective.ts:159-171",
+              "packages/engine/src/narrative/event-tracking.ts:534-579",
+              "packages/engine/src/narrative/event-review.ts:90-101",
+              "packages/engine/src/domain/narrative.ts:354-386"
+            ]
+          },
+          {
+            "id": "clock-apply",
+            "title": "何时成为下一轮的事实",
+            "role": "程序",
+            "text": "通过审批并采纳后，按分钟推进，记录里程碑、所在、人物所知、物品和私记。时钟及当轮发生的改变进入同一结果。重写预览或失败不会提前兑现下一场。",
+            "refs": [
+              "packages/engine/src/domain/host.ts:19-72",
+              "packages/engine/src/runtime/jobs.ts:422-453"
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "id": "host",
+    "title": "主持出稿与复核",
+    "intro": "主模型书写这一轮并给出裁定。程序把正文、事实、权限和演出分开核对，只有合格结果才走向判定或提交。",
+    "groups": [
+      {
+        "title": "同一个入口，三种语境",
+        "nodes": [
+          {
+            "id": "host-parent",
+            "title": "从该轮开始前重建",
+            "role": "程序",
+            "text": "用本轮命令和父状态读取已采纳正文、修订、当时接触方式、已知事实及待答问题。重写从同一父状态开始。数据库里即使保留了别的候选，它也不能变成本次历史。",
+            "refs": [
+              "packages/engine/src/runtime/jobs.ts:226-274"
+            ]
+          },
+          {
+            "id": "host-mode",
+            "title": "行动、等待或场外",
+            "role": "程序",
+            "text": "玩家行动和继续按正戏写。快进另给等待上限及中止条件。场外只答玩家的问题。待结算判定或命运骰携带已锁结果，沿用原来授权，不借机再开一骰。",
+            "refs": [
+              "packages/engine/src/narrative/index.ts:107-115",
+              "packages/engine/src/narrative/writer.ts:275-288",
+              "packages/engine/src/domain/narrative.ts:218-231"
+            ]
+          },
+          {
+            "id": "host-aside",
+            "title": "场外只答眼下能核实的",
+            "role": "协作",
+            "text": "按问题取判定、经历、来京等必要资料，带当前公开场景、知宥已知和近期正戏。不会装入整本人物与主持私记。提案只能含场外答复，原回应点保留，时间和世界事件不变。",
+            "refs": [
+              "packages/engine/src/narrative/context-builder.ts:80-100",
+              "packages/engine/src/narrative/writer.ts:201-214",
+              "packages/engine/src/domain/narrative.ts:319-326"
+            ]
+          },
+          {
+            "id": "host-send",
+            "title": "直连所选模型",
+            "role": "程序",
+            "text": "主辅可分开，未另配辅助时沿用主模型。首次输出预算 8,192 tokens，服务报告截断会丢弃残稿，以 16,384 再试一次。瞬时错误最多退避重试两次，另有参数兼容重发，三次出稿不等于三次 HTTP。",
+            "refs": [
+              "packages/engine/src/providers/index.ts:121-134",
+              "packages/engine/src/providers/index.ts:278-305",
+              "packages/engine/src/providers/index.ts:512-530",
+              "packages/engine/src/providers/index.ts:307-376"
+            ]
+          }
+        ]
+      },
+      {
+        "title": "正文怎样变成提案",
+        "nodes": [
+          {
+            "id": "host-draft",
+            "title": "主持交出正文与裁定",
+            "role": "主持",
+            "text": "主持决定人物行为、合理后果和停笔位置，提出时间、场景、事实、私记和回应点等改变。遇到需要玩家掷骰的行动只提出判定。程序解析结构，不能让主持代写玩家回答或代掷真实骰值。",
+            "refs": [
+              "packages/engine/src/narrative/writer.ts:395-480",
+              "packages/engine/src/narrative/proposal-extractor.ts:113-150",
+              "packages/engine/src/domain/narrative.ts:307-334"
+            ]
+          },
+          {
+            "id": "host-primary",
+            "title": "有裁定的正式路径",
+            "role": "程序",
+            "text": "从当前正文与裁定构造提案，先完成内容、知情与运行时检查。无判定、命运骰及终章等排除条件时，若缺行动建议，可进入辅助步骤。已有充分信息就直接返回。",
+            "refs": [
+              "packages/engine/src/narrative/index.ts:188-195",
+              "packages/engine/src/narrative/index.ts:227-236"
+            ]
+          },
+          {
+            "id": "host-extra",
+            "title": "可选建议和串词修整",
+            "role": "协作",
+            "text": "可选辅助只收到本轮正文块及必要的英文串词，收不到裁定、旧轮私记或剧本。建议和译词要复核，失败可保留已获批的原稿。建议只是可选行动，点选并提交才有后续。",
+            "refs": [
+              "packages/engine/src/narrative/index.ts:236-258"
+            ]
+          },
+          {
+            "id": "host-legacy",
+            "title": "旧格式只返回正文块",
+            "role": "兼容",
+            "text": "缺少裁定时转入结构提取，给出本轮正文、有限场景、命令、判定和可用出处。提取结果仍须审批。译词可疑可退回原句重验。这条路径和可选的行动建议用途不同。",
+            "refs": [
+              "packages/engine/src/narrative/context-builder.ts:301-314",
+              "packages/engine/src/narrative/index.ts:260-287"
+            ]
+          },
+          {
+            "id": "host-check",
+            "title": "复核提案与公开文字",
+            "role": "程序",
+            "text": "检查内容边界、角色知情、身份视野、待办更新、回应点、时间和状态结构。场外与判定预告不得写入世界结果。以父状态试算事件，之后才能批准相应的正文与演出。",
+            "refs": [
+              "packages/engine/src/narrative/index.ts:188-194",
+              "packages/engine/src/domain/narrative.ts:298-416",
+              "packages/engine/src/runtime/jobs.ts:320-346"
+            ]
+          }
+        ]
+      },
+      {
+        "title": "失败与收束",
+        "nodes": [
+          {
+            "id": "host-repair",
+            "title": "能纠正的退回对应步骤",
+            "role": "程序",
+            "text": "主持最多三次，含首稿。首次背景编号问题可用第二次局部确认，失败留第三次完整重写。兼容提取每稿最多三次，换新稿重置提取次数。内容拦截只允许一次纠正，不能换理由再取一次。",
+            "refs": [
+              "packages/engine/src/narrative/index.ts:41-46",
+              "packages/engine/src/narrative/index.ts:198-211",
+              "packages/engine/src/narrative/index.ts:296-344"
+            ]
+          },
+          {
+            "id": "host-abort",
+            "title": "何时不再生成",
+            "role": "程序",
+            "text": "超出必载预算或任务失去提交权时终止。不可重试的错误直接上报，达到次数上限则记录失败。模型答复即使已返回，也只有当前任务持有提交资格时才能落档。",
+            "refs": [
+              "packages/engine/src/narrative/index.ts:148-161",
+              "packages/engine/src/narrative/index.ts:296-335",
+              "packages/engine/src/runtime/jobs.ts:366-383"
+            ]
+          },
+          {
+            "id": "host-finale",
+            "title": "作者定稿的两个入口",
+            "role": "协作",
+            "text": "符合要求的 PE 历史尾声可由主持申请原文，程序取回并重新审查，提到桂林时同步场景。HE 是后日谈真正进入完成阶段时再附原稿邀请。期间有玩家待答就要先停。",
+            "refs": [
+              "packages/engine/src/runtime/jobs.ts:321-367",
+              "packages/engine/src/domain/narrative.ts:405-415"
+            ]
+          },
+          {
+            "id": "host-trace",
+            "title": "记录实际请求与修复",
+            "role": "程序",
+            "text": "开启内部追踪时，每个任务尝试保留最新主持请求、来源、修正与可用的累计用量，写出前做脱敏。不会逐次保存全部 HTTP 原包。玩家快照独立投影，诊断信息不能修改世界。",
+            "refs": [
+              "packages/engine/src/narrative/index.ts:76-106",
+              "packages/engine/src/narrative/index.ts:140-180",
+              "packages/engine/src/runtime/jobs.ts:371-384",
+              "packages/engine/src/runtime/index.ts:105-113"
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "id": "context",
+    "title": "手册与每轮空间",
+    "intro": "原稿保存在本地。每次只组装这一轮需要发送的材料，按实际长度保留完整回合，重试时再算一次。",
+    "groups": [
+      {
+        "title": "每轮先分清资料用途",
+        "nodes": [
+          {
+            "id": "ctx-mode",
+            "title": "哪类请求使用分段",
+            "role": "程序",
+            "text": "正戏开始后，行动、继续和快进进入动态组装，重写随原命令走。当前编辑事实会转成新线的行动，旧上下文带 fact_edit 标记时例外。导语待确认时按全本准备，场外有单独路径。",
+            "refs": [
+              "packages/engine/src/narrative/context-builder.ts:71-100",
+              "packages/engine/src/narrative/context-builder.ts:265-297",
+              "packages/engine/src/runtime/fact-edit.ts:43-55",
+              "packages/engine/src/runtime/jobs.ts:265-274"
+            ]
+          },
+          {
+            "id": "ctx-baseline",
+            "title": "先算全本能留下多少轮",
+            "role": "程序",
+            "text": "从父状态生成全本对照，计算真实消息长度和能容纳的完整历史轮数，再进入分段组装。系统契约、00 手册和 01 人物构成主要材料，人物全文含 Reflection 规则共 49,295 字符。",
+            "refs": [
+              "packages/engine/src/narrative/context-builder.ts:154-193",
+              "packages/engine/src/narrative/dynamic-context.ts:48-68",
+              "tests/动态上下文验收_v26.5.md:5-15"
+            ]
+          },
+          {
+            "id": "ctx-extra",
+            "title": "编剧补充看本版内容",
+            "role": "程序",
+            "text": "03 若有分阶段标题，取全局与适用的一段，主持可指定下一轮阶段。v26.5 当前文件只有全局段。它服务正戏，不把未来阶段当成已发生的事件。",
+            "refs": [
+              "packages/engine/src/narrative/supplement-scope.ts:21-71",
+              "哀鸿·雪落无声_v26.5/03_编剧补充规则.md:1-5",
+              "packages/engine/src/domain/host.ts:35-38"
+            ]
+          },
+          {
+            "id": "ctx-lore",
+            "title": "世界书与原作查考",
+            "role": "程序",
+            "text": "04 仅在正戏按玩家文字或最近对白命中启用条目，最多 3 条，合计 2,400 字符。明确问原作考据时可按编号或词查 02，按条摘录并排除重复。整本原作不会随每轮发送。",
+            "refs": [
+              "packages/engine/src/narrative/context-builder.ts:101-132"
+            ]
+          },
+          {
+            "id": "ctx-current",
+            "title": "本局状态与当前任务",
+            "role": "程序",
+            "text": "保留当前输入、时地、在场与身份、关系、物品、里程碑、知情、主持记录、已有待答和未结事项。已有骰值就带结果与约定后果。等待带上限，插图只有当前可选范围。",
+            "refs": [
+              "packages/engine/src/narrative/writer.ts:247-310"
+            ]
+          }
+        ]
+      },
+      {
+        "title": "允许暂退的 21 段",
+        "nodes": [
+          {
+            "id": "ctx-verify",
+            "title": "先确认行号能否使用",
+            "role": "程序",
+            "text": "核对 v26.5 的 00、01 字节数与 SHA-256。无法验证就保留全本，跳过分段提醒和依赖名单的献舞插叙检查。一般待办和整轮预算仍在。00 共 94,233 字符，常驻 64,964，21 个候选段合计 29,269。",
+            "refs": [
+              "packages/engine/src/narrative/manual-review.ts:7-32",
+              "packages/engine/src/narrative/manual-review.ts:47-68",
+              "packages/engine/src/narrative/dynamic-context.ts:53-59",
+              "tests/动态上下文验收_v26.5.md:7-10",
+              "packages/engine/src/narrative/event-tracking.ts:428-445",
+              "packages/engine/src/narrative/perspective.ts:219-238"
+            ]
+          },
+          {
+            "id": "ctx-early",
+            "title": "导语、城门和初遇",
+            "role": "程序",
+            "text": "前十段为开团导语、城门排队、城门查验、城外休养、入庙留观、场院转送、木料行短租、扬州首梦、后殿翻衣和取扇。首梦需确认确曾首睡并梦醒。只过了一晚不能删除。",
+            "refs": [
+              "packages/engine/src/narrative/manual-review.ts:10-20",
+              "packages/engine/src/narrative/event-tracking.ts:216-255"
+            ]
+          },
+          {
+            "id": "ctx-late",
+            "title": "京城、夜宴与偏院",
+            "role": "程序",
+            "text": "后十一段为衣饰铺、鸣玉园场内、老林头门外初遇、联手约定、危局定稿、夜宴现场、献舞、离席、双人过湖、偏院联络和病案追查。场内唱段可退，散场后可能出现的新约仍有专门规则。",
+            "refs": [
+              "packages/engine/src/narrative/manual-review.ts:21-32",
+              "packages/engine/src/narrative/event-tracking.ts:171-194",
+              "packages/engine/src/narrative/event-tracking.ts:291-294"
+            ]
+          },
+          {
+            "id": "ctx-hold",
+            "title": "什么时候必须留",
+            "role": "程序",
+            "text": "先看所在、同名待办与可靠的进度。没证据就保留。导语已过可单独卸载，其他段在待答、待确认或已锁判定等状态下保留。日期只能限制最早结项，实际结束、错过或明确里程碑才可释放。",
+            "refs": [
+              "packages/engine/src/narrative/manual-review.ts:80-117",
+              "packages/engine/src/narrative/event-tracking.ts:216-257"
+            ]
+          },
+          {
+            "id": "ctx-back",
+            "title": "回头问时调回原文",
+            "role": "程序",
+            "text": "当前输入、待答、判定动作、未结事项可能命中一段原文。继续或追问时也看上一段实际交流。调回不重开任务、不赋予角色新记忆。比如散戏后追问荆轲，戏园段可重新装入。",
+            "refs": [
+              "packages/engine/src/narrative/event-tracking.ts:195-211",
+              "packages/engine/src/narrative/manual-review.ts:83-113",
+              "tests/动态上下文验收_v26.5.md:31-39"
+            ]
+          }
+        ]
+      },
+      {
+        "title": "按空间保留整轮",
+        "nodes": [
+          {
+            "id": "ctx-fit",
+            "title": "先给近期原文留位",
+            "role": "程序",
+            "text": "以采纳候选为单位，从最新往前取连续的完整正戏。场外、固定导语、判定预告和系统通知不占保护名额。目标保护最近四轮以及全本对照能留下的整轮，不再固定限制 20 轮或 10,000 字符。",
+            "refs": [
+              "packages/engine/src/narrative/recent-history.ts:1-74",
+              "packages/engine/src/narrative/dynamic-context.ts:62-68",
+              "packages/engine/src/narrative/dynamic-context.ts:102-125"
+            ]
+          },
+          {
+            "id": "ctx-tight",
+            "title": "单轮过长如何退让",
+            "role": "程序",
+            "text": "先去掉可选摘录和能省下空间的辅助提示，再取可容纳的最长连续后缀，必要时可能为零轮。记录保护缺口，不截取半句，不跳过最新长轮去补更旧的轮。恢复全本以不损失整轮为条件。",
+            "refs": [
+              "packages/engine/src/narrative/dynamic-context.ts:113-159"
+            ]
+          },
+          {
+            "id": "ctx-evidence",
+            "title": "旧事和整轮一起计价",
+            "role": "程序",
+            "text": "对出处标注和旧事按发送字段实际长度核算，证据整组取舍，已经出现在近期原文的部分去重。剩余空间再向前扩展历史，最后试放能容纳的进度摘记。不会为了塞一条摘要就拆开近期回合。",
+            "refs": [
+              "packages/engine/src/narrative/dynamic-context.ts:160-213"
+            ]
+          },
+          {
+            "id": "ctx-cap",
+            "title": "发出前最后一道检查",
+            "role": "程序",
+            "text": "主持 system 与 user 两条消息按 JavaScript UTF-16 长度合计，包含字段和内部转义，最多 180,000。必载仍溢出时本次主持请求不发出，输入保留。外层 HTTP 字节、分词量和输出上限各自计量。",
+            "refs": [
+              "packages/engine/src/narrative/index.ts:140-157",
+              "tests/动态上下文验收_v26.5.md:15-22"
+            ]
+          },
+          {
+            "id": "ctx-retry",
+            "title": "重写要再算一次",
+            "role": "程序",
+            "text": "同一次生成内的纠错重写复用证据检索结果，带入改稿要求，重新计算可用整轮和引用。上一稿未获批就不进入历史。玩家主动重试或另写一稿会开启新任务，重新组装和检索。",
+            "refs": [
+              "packages/engine/src/narrative/context-builder.ts:273-298",
+              "packages/engine/src/narrative/index.ts:122-151",
+              "packages/engine/src/narrative/index.ts:328-344",
+              "packages/engine/src/narrative/dynamic-context.ts:45-73",
+              "packages/engine/src/runtime/commands.ts:201-207",
+              "packages/engine/src/runtime/jobs.ts:339-342",
+              "packages/engine/src/narrative/index.ts:75-84"
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "id": "memory",
+    "title": "证据召回与知情边界",
+    "intro": "先确定哪条历史有效、这句话说给谁，再决定是否取回原文。没有足够证据时，允许这一轮什么都不补。",
+    "groups": [
+      {
+        "title": "记在哪，带多少",
+        "nodes": [
+          {
+            "id": "mem-chain",
+            "title": "先定父链与轮次",
+            "role": "程序",
+            "text": "SQLite 留存已采纳正文与事件。当前分支的父历史决定可用前缀，按候选、轮次、时间和修订取当时有效内容。把上轮曾经见面又离开的情形也记下。现场、未选候选、平行分支不能相互代替。",
+            "refs": [
+              "packages/engine/src/runtime/jobs.ts:226-274",
+              "packages/engine/src/narrative/memory-order.ts:1-38",
+              "packages/engine/src/narrative/progress.ts:7-20"
+            ]
+          },
+          {
+            "id": "mem-record",
+            "title": "谁知道什么分开存",
+            "role": "协作",
+            "text": "主持提交知宥事实、各人物所知和是否共同见闻。程序分开记录，人物想法和未传到的消息进私记。01 的 Reflection 是人物判断规则，本局的心境与经历会继续变化，不能把整章当作角色已经知道的事。",
+            "refs": [
+              "packages/engine/src/domain/host.ts:51-66",
+              "packages/engine/src/narrative/writer.ts:224-265",
+              "packages/engine/src/narrative/memory-review.ts:8-42"
+            ]
+          },
+          {
+            "id": "mem-size",
+            "title": "每类记录各有窗口",
+            "role": "程序",
+            "text": "整条取近期记录。知宥事实 4,800，前情共有 3,200，翩翩见闻 3,500，守卫 1,400，其他人物合计 2,400，主持近记 9,000 字符，未结另补。旧心境字段取 2,200，现行主持主要在私记里记心境。",
+            "refs": [
+              "packages/engine/src/narrative/writer.ts:196-203",
+              "packages/engine/src/narrative/writer.ts:224-246",
+              "packages/engine/src/narrative/progress.ts:21-36",
+              "packages/engine/src/narrative/private-journal.ts:39-54",
+              "packages/engine/src/domain/host.ts:23-35"
+            ]
+          },
+          {
+            "id": "mem-progress",
+            "title": "共同旧事的简短摘记",
+            "role": "程序",
+            "text": "玩家行动时须当面且已相认，才查双方共有的旧事。避免覆盖近期更正，语义检索另排除约定。共同旧事若已有语义命中，就不再对原话做向量检索。摘记最多两条，序列化后共 480 字符以内。",
+            "refs": [
+              "packages/engine/src/narrative/context-builder.ts:148-154",
+              "packages/engine/src/narrative/context-builder.ts:256-272",
+              "packages/engine/src/narrative/semantic-recall.ts:106-148",
+              "packages/engine/src/narrative/dynamic-context.ts:202-211",
+              "packages/engine/src/narrative/progress.ts:88-133"
+            ]
+          }
+        ]
+      },
+      {
+        "title": "原话怎样取回",
+        "nodes": [
+          {
+            "id": "mem-audience",
+            "title": "先确定听者",
+            "role": "程序",
+            "text": "自动找原话面向普通玩家行动，需有较早的历史可补。先识别当前对话对象，核对当时的实际听者和共同见闻。纯内心活动、未展示的文字、听者不明或已有锁骰时不靠相似度猜人。",
+            "refs": [
+              "packages/engine/src/narrative/automatic-evidence.ts:144-202",
+              "packages/engine/src/narrative/dynamic-context.ts:64-73"
+            ]
+          },
+          {
+            "id": "mem-span",
+            "title": "截到有凭据的那句话",
+            "role": "程序",
+            "text": "同一轮向多人说话，按称呼和说话范围只取相关片段。候选、文本范围、见证者和采纳时间都要匹配。相互矛盾的标签、被隔离的原句及关联的整组旧事不得借邻近对白混入。",
+            "refs": [
+              "packages/engine/src/narrative/automatic-evidence.ts:36-108",
+              "packages/engine/src/narrative/evidence-recall.ts:64-104",
+              "packages/engine/src/narrative/dynamic-context.ts:68-73"
+            ]
+          },
+          {
+            "id": "mem-match",
+            "title": "交接、约定、待答各自匹配",
+            "role": "程序",
+            "text": "交付查物品和见闻，问题取当时问句。正式流程先按原句或关键词找候选，事项编号用来关联约定和修订。底层检索还支持显式传入事项编号直接查找。",
+            "refs": [
+              "packages/engine/src/narrative/automatic-evidence.ts:202-299",
+              "packages/engine/src/narrative/evidence-recall.ts:203-225",
+              "packages/engine/src/narrative/dynamic-context.ts:66-73"
+            ]
+          },
+          {
+            "id": "mem-bge",
+            "title": "本地向量只用于排序",
+            "role": "程序",
+            "text": "原话没有直接命中才尝试本地 BGE。最多 10 个候选，512 维，限时 1,800 毫秒。首选至少 0.67，且领先次选超过 0.055。无模型、超时或太接近就不取。约定与成组交流不走这条语义兜底。",
+            "refs": [
+              "packages/engine/src/narrative/evidence-recall.ts:105-173",
+              "frontend/recall/bge.mjs:4-41",
+              "frontend/electron/main.mjs:592-602",
+              "frontend/src/platform/capacitorNativeHost.ts:822-833"
+            ]
+          },
+          {
+            "id": "mem-expand",
+            "title": "按原始会话扩展",
+            "role": "程序",
+            "text": "自动取普通话题最多连续 3 轮，底层也支持指定 5 轮。成组往返与事项修订允许间隔，选中的不同轮次超过 5 个就整组放弃。修订连同起初、命中和最新版本一起看，不用旧约覆盖新约。",
+            "refs": [
+              "packages/engine/src/narrative/evidence-recall.ts:175-200",
+              "packages/engine/src/narrative/automatic-evidence.ts:218-299"
+            ]
+          },
+          {
+            "id": "mem-pack",
+            "title": "只收原文且允许空结果",
+            "role": "程序",
+            "text": "初筛最多 3 组、5,000 字符。排除近期已有的段落，最终按请求中的真实成本整组取舍，标出轮次、日期与见证者。没有另一个生成模型给记忆续写原因或替角色确认事实。",
+            "refs": [
+              "packages/engine/src/narrative/evidence-recall.ts:202-243",
+              "packages/engine/src/narrative/dynamic-context.ts:80-97",
+              "packages/engine/src/narrative/dynamic-context.ts:179-202"
+            ]
+          }
+        ]
+      },
+      {
+        "title": "发出前与返回后都要隔离",
+        "nodes": [
+          {
+            "id": "mem-dance",
+            "title": "玩家看过，知宥未必知道",
+            "role": "协作",
+            "text": "十五献舞里的四段往事按段登记。仅玩家看过的演出不能转成知宥的回忆。只有本局真正亲历或听闻并有对应事实，才按相应范围使用。询问舞蹈也不会自动让角色知道往事。",
+            "refs": [
+              "packages/engine/src/narrative/event-tracking.ts:128-143",
+              "packages/engine/src/narrative/event-review.ts:149-156",
+              "packages/engine/src/narrative/perspective.ts:213-237"
+            ]
+          },
+          {
+            "id": "mem-work",
+            "title": "纸上的字和纸本身分开",
+            "role": "程序",
+            "text": "作画、藏起、看见一角、展开、读出、交到对方手上是不同的证据。先标注未展示的私作、已知冲突和旧错句。回查时复核新对白、事实和共享记录，不能给旧错句补造听说途径。",
+            "refs": [
+              "packages/engine/src/narrative/perspective.ts:18-61",
+              "packages/engine/src/narrative/perspective.ts:134-235"
+            ]
+          },
+          {
+            "id": "mem-guard",
+            "title": "给模型也要复核结果",
+            "role": "程序",
+            "text": "提案通过时再查新事实、转述、人物身份、隔墙不可见的神态、建议和待答。公开提案与私记分离。自然语言检查仍可能漏掉隐喻、新称谓和未明确的说话对象，缺证据时保留未知。",
+            "refs": [
+              "packages/engine/src/domain/narrative.ts:334-353",
+              "packages/engine/src/domain/narrative.ts:393-416",
+              "tests/动态上下文验收_v26.5.md:48-62"
+            ]
+          }
+        ]
+      }
+    ]
+  }
+]

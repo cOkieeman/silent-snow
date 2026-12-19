@@ -36,7 +36,7 @@ function run(draft: unknown, annotation?: unknown, context = ctx, controller = n
   const models = createModelService(offlineHttp, memorySecrets());
   models.generate = async (_settings, _system, user, _signal, _format, role) => {
     calls.push({ role: role!, user });
-    if (role === "writer") return JSON.stringify(draft);
+    if (role === "writer") return JSON.stringify(typeof draft === "function" ? draft() : draft);
     if (annotation instanceof Error) throw annotation;
     if (typeof annotation === "function") return annotation();
     return typeof annotation === "string" ? annotation : JSON.stringify(annotation);
@@ -48,6 +48,32 @@ function run(draft: unknown, annotation?: unknown, context = ctx, controller = n
 }
 
 describe("host-owned rulings", () => {
+  it.each([true, false])("changes a repeated format correction inside the three writer calls (final valid=%s)", async valid => {
+    const models = createModelService(offlineHttp, memorySecrets());
+    const requests: { system: string; user: string }[] = [];
+    const bad = { blocks, ruling: { ...ruling, "DO-NOT-LOG": "private-value" } };
+    const last = { blocks: valid ? blocks : [...blocks, { ...blocks[0], extra: true }],
+      ruling: { ...ruling, suggested_actions: [] } };
+    const replies = [bad, bad, last];
+    models.generate = async (_settings, system, user, _signal, _format, role) => {
+      expect(role).toBe("writer");
+      requests.push({ system: JSON.stringify(system), user });
+      return JSON.stringify(replies.shift());
+    };
+    const narrator = createModelNarrator(models, index, async () => null);
+    const result = narrator.propose(ctx, undefined, p => { approveNarrative(ctx, p); });
+    if (valid) await expect(result).resolves.toMatchObject({ blocks, ruling });
+    else await expect(result).rejects.toMatchObject({ code: "INVALID_PROPOSAL" });
+    expect(requests).toHaveLength(3);
+    expect(new Set(requests.map(r => r.system)).size).toBe(1);
+    const prompts = requests.map(r => JSON.parse(r.user).上一份回复未通过校验 as string[] | undefined);
+    expect(prompts[0]).toBeUndefined();
+    expect(prompts[1]?.join("")).toContain("story_flags 数组");
+    expect(prompts[2]).not.toEqual(prompts[1]);
+    expect(prompts[2]?.join("")).toContain('{"kind":"dialogue","text":');
+    expect(JSON.stringify(prompts)).not.toMatch(/DO-NOT-LOG|private-value/u);
+  });
+
   it("counts local syntax fixes without a new request or a copy of the private note in the reason", async () => {
     const models = createModelService(offlineHttp, memorySecrets());
     const traces: TurnSourceTrace[] = [];
@@ -182,6 +208,15 @@ describe("host-owned rulings", () => {
     const { calls, proposal } = run({ blocks: original, ruling }, { language_repairs: { morning: "晌", 活: "命" } });
     expect(await proposal).toMatchObject({ blocks: [{ text: "染坊里还有半晌的活。" }], ruling });
     expect(JSON.parse(calls[1]!.user)).toEqual({ blocks: original, latin_words: ["morning"] });
+  });
+
+  it("asks for a clean draft if the optional translator omits the word", async () => {
+    let attempt = 0;
+    const { calls, proposal } = run(() => ++attempt === 1
+      ? { blocks: [{ kind: "narration", text: "案上摊开一页 paper。" }], ruling }
+      : { blocks, ruling }, {});
+    await expect(proposal).resolves.toMatchObject({ blocks, ruling });
+    expect(calls.map(c => c.role)).toEqual(["writer", "extractor", "writer", "extractor"]);
   });
 
   it("can transcribe a legacy blocks-only reply without sending hidden state or a menu of plot choices", async () => {
