@@ -59,8 +59,8 @@ with tempfile.TemporaryDirectory(prefix='snow-source-archive-') as tmp:
                 assert archive.read(prefix + p.as_posix()) == (root / p).read_bytes()
             assert archive.read(prefix + '.gitattributes') == Path('.gitattributes').read_bytes()
             assert {'frontend/shared/storyBooks.mjs', 'frontend/shared/storyBooks.d.mts',
-                    'frontend/scripts/ios/AppDelegate.template.swift',
-                    '哀鸿·雪落无声_v26.5/00_开团与主持手册.md'} <= entries
+                    'frontend/scripts/ios/AppDelegate.template.swift'} <= entries
+            assert '哀鸿·雪落无声_v26.5/00_开团与主持手册.md' not in entries
             assert all(archive.read(prefix + path) != b'excluded' for path in entries)
             readme = next(f for f in archive.namelist() if f.startswith('README_'))
             assert '默认故事基线 v27.0' in archive.read(readme).decode('utf8')

@@ -19,7 +19,7 @@ it("validates the modular release recursively, retaining the single-book reader 
     expect.objectContaining({ path: "详本/15.md" }), expect.objectContaining({ path: "简本/15.md" }),
     expect.objectContaining({ path: "王府图/玩家用/豫王府平面图_初入前院.png" }),
   ]));
-  const legacy = runSync(["validate", "--source", "dir:哀鸿·雪落无声_v26.5"]);
+  const legacy = runSync(["validate", "--source", "git:script-v26.5"]);
   expect(legacy.validation.ok).toBe(true);
   const diff = runSync(["diff", "--from", "v26.5", "--to", "v27.0"]);
   expect(diff.gateOpeningChanged).toBe(false);

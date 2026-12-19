@@ -1,4 +1,3 @@
-import { readFile } from "node:fs/promises";
 import { describe, expect, it } from "vitest";
 import { createGameRuntime } from "@xueluo/engine";
 import { LEGACY_STORY_VERSIONS, STORY_VERSION, SaveArchiveBundleSchema } from "@xueluo/contracts";
@@ -18,8 +17,8 @@ import { migration010 } from "../../packages/engine/migrations/010-story-v24-1.j
 import { migration011 } from "../../packages/engine/migrations/011-story-v24-5.js";
 import { migration012 } from "../../packages/engine/migrations/012-story-v25-1.js";
 import { migration013 } from "../../packages/engine/migrations/013-story-v26-5.js";
-import { createStoryIndex, isGateOpening } from "../../packages/engine/src/retrieval/index.js";
-import { legacyStoryReleases, manualPath } from "../../packages/engine/src/retrieval/manifest.js";
+import { isGateOpening } from "../../packages/engine/src/retrieval/index.js";
+import { legacyStoryReleases } from "../../packages/engine/src/retrieval/manifest.js";
 import { SqliteRepository, type ArchiveData } from "../../packages/engine/src/storage/index.js";
 import { calendarFor, compareStoryMoments, describeStoryMoment, storyMoment } from "../../packages/engine/src/domain/calendar.js";
 import { endingFor } from "../../packages/engine/src/domain/ending.js";
@@ -29,7 +28,7 @@ import { loadBranch, loadCampaign } from "../../packages/engine/src/runtime/proj
 import { sha256 } from "../../packages/engine/src/runtime/save-archive.js";
 import { createFixtureRuntime } from "../../packages/engine/src/runtime/testing.js";
 import { commitDirect } from "../../packages/engine/src/runtime/transitions.js";
-import { command, memorySecrets, offlineHttp, storySource, submit, waitTurn } from "../support/game.js";
+import { command, historicalGateOpening, memorySecrets, offlineHttp, storySource, submit, waitTurn } from "../support/game.js";
 import { createSqliteSandbox } from "../support/sqlite-sandbox.js";
 
 const encoder = new TextEncoder();
@@ -110,13 +109,9 @@ describe(`legacy SQLite and encrypted archive upgrades to ${STORY_VERSION}`, () 
       const skipCmd = command(created, { command_type: "skip_intro", payload: {} });
       const skipped = await setupRuntime.submitCommand(created.campaign_id, skipCmd);
       if (!skipped.ok) throw new Error(skipped.error.code);
-      const source = createStoryIndex({
-        readText: path => readFile(new URL(`../../哀鸿·雪落无声_${version}/${path}`, import.meta.url), "utf8"),
-      });
       const usesManuscriptOpening = lastLegacyMigration[version] >= 6;
       const historicalOpening = usesManuscriptOpening
-        ? (await source.section(manualPath, "gate-opening")).text.split(/\r?\n/u)
-            .filter(line => line.startsWith("> ")).map(line => line.slice(2)).join("\n\n")
+        ? historicalGateOpening(version)
         : "旧档正文：你前头还有几个人，尚未轮到你。";
       await setupDriver.run("UPDATE xl_candidates SET payload=json_set(payload,'$.blocks[0].text',?) WHERE campaign_id=? AND id=?",
         [historicalOpening, created.campaign_id, skipped.snapshot.latest_blocks[0]!.candidate_id]);

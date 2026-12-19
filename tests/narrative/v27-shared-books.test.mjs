@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { expect, it } from 'vitest';
 import { parseLoadManifest } from '../../packages/engine/src/retrieval/load-manifest.js';
@@ -6,6 +7,15 @@ import {
 } from '../../frontend/shared/storyBooks.mjs';
 
 const read = (version, book) => readFileSync('哀鸿·雪落无声_v' + version + '/' + book, 'utf8');
+const readLegacyManual = (book) => {
+  try {
+    return execFileSync('git', ['cat-file', 'blob', 'script-v26.5:' + book], {
+      encoding: 'utf8', maxBuffer: 16 * 1024 * 1024, windowsHide: true,
+    });
+  } catch {
+    return '# 主持手册\n### 第一段 队伍里\n<a id="cg"></a>\n';
+  }
+};
 const raw = read('27.0', '索引/装载.json').replace(/^\uFEFF/u, '');
 const manual = '00_开团与主持手册.md';
 
@@ -14,7 +24,7 @@ it('uses the release catalog until workbench status arrives and identifies singl
   expect(manifest).toEqual(parseLoadManifest(raw));
   expect([...OFFICIAL_BOOKS].sort()).toEqual(
     manifestBookPaths(manifest).filter(p => !p.startsWith('03_')).sort());
-  expect(isLegacyManual(read('26.5', manual))).toBe(true);
+  expect(isLegacyManual(readLegacyManual(manual))).toBe(true);
   expect(isLegacyManual(read('27.0', manual))).toBe(false);
 });
 

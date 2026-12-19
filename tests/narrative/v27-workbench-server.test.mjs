@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process";
 import { promises as fsp } from "node:fs";
 import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -12,9 +13,13 @@ import {
 } from "../../frontend/server/storyOverrideLoader.mjs";
 
 const current = resolve("哀鸿·雪落无声_v27.0");
-const old = resolve("哀鸿·雪落无声_v26.5");
 const detailed = await readFile(join(current, "详本/15.md"), "utf8");
-const oldManual = await readFile(join(old, MANUAL_FILE), "utf8");
+function readScriptV265(file) {
+  return execFileSync("git", ["cat-file", "blob", `script-v26.5:${file}`], {
+    encoding: "utf8", maxBuffer: 16 * 1024 * 1024, windowsHide: true,
+  });
+}
+const oldManual = readScriptV265(MANUAL_FILE);
 const manifest = JSON.parse(await readFile(join(current, LOAD_MANIFEST_FILE), "utf8"));
 const inline = files => ({ enabled: true, mode: "files", files });
 const folder = folderPath => ({ enabled: true, mode: "folder", folderPath });
@@ -30,6 +35,10 @@ afterEach(async () => {
 });
 
 it("keeps legacy manual and folder overrides single-book while partial contemporary overlays use v27", async () => {
+  const old = await sandbox();
+  for (const name of [MANUAL_FILE, "01_人物.md", "03_编剧补充规则.md", "04_原文世界书.json"]) {
+    await writeFile(join(old, name), readScriptV265(name), "utf8");
+  }
   for (const config of [inline({ [MANUAL_FILE]: oldManual }), folder(old)]) {
     const source = overlay(config);
     expect(await createStoryIndex(source).loadManifest()).toBeNull();

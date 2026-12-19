@@ -9,7 +9,7 @@ const outDir = path.join(repoRoot, 'frontend', 'public', 'media', 'v0.1');
 
 const SPRITE_SOURCE_DIR = 'H:\\soda\\02-角色与世界观\\哀鸿\\原始素材\\美术资源\\03_立绘\\角色03_967x2160_15张';
 const BG_SOURCE_DIR = 'H:\\soda\\02-角色与世界观\\哀鸿\\原始素材\\美术资源\\01_背景';
-const CG_SOURCE_DIR = path.join(repoRoot, '哀鸿·雪落无声_v20.0', 'CG');
+const CG_SOURCE_DIR = path.join(repoRoot, `哀鸿·雪落无声_${OFFICIAL_STORY_VERSION}`, 'CG');
 
 fs.mkdirSync(outDir, { recursive: true });
 

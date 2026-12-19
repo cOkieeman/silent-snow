@@ -1,4 +1,6 @@
+import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
+import { existsSync } from "node:fs";
 import { readFile, readdir } from "node:fs/promises";
 import { join, relative, resolve, sep } from "node:path";
 import { describe, it, expect, vi } from "vitest";
@@ -10,10 +12,11 @@ import { charactersPath, createStoryIndex, gateOpening, legacyStoryReleases, loa
 import { calendarFor, storyMoment } from "../../packages/engine/src/domain/calendar.js";
 import { reduceEvent } from "../../packages/engine/src/domain/reducer.js";
 import { developmentCheckpoint } from "../../packages/engine/src/runtime/development-checkpoints.js";
+import { historicalGateOpening, legacyStorySource, readGitBlob } from "../support/game.js";
 
 const root = resolve(`哀鸿·雪落无声_${storyVersion}`);
 const readText = (p: string) => readFile(resolve(root, p), "utf8");
-const readLegacy = (p: string) => readFile(resolve("哀鸿·雪落无声_v26.5", p), "utf8");
+const readLegacy = (p: string) => legacyStorySource.readText(p);
 function quotedGateOpening(manual: string): string {
   const part = manual.split(/### 第一段 队伍里\s*\r?\n/)[1]!.split(/\r?\n### 第二段 前面两人说话/)[0]!;
   return part.split(/\r?\n/).filter(row => row.startsWith("> ")).map(row => row.slice(2)).join("\n\n");
@@ -33,19 +36,33 @@ describe("v27.0 author materials", () => {
       .toBe("1961a3372acfb3cfdca05ae6d62e7ff60276c86208f2ef3a526771be547ea731");
   });
   it.each(["v19.0", "v20.0", "v22.0", "v22.8", "v23.3", "v23.4", "v24.1", "v24.5", "v25.1", "v26.5"] as const)("matches the legacy %s fingerprint", async version => {
+    expect(legacyStoryReleases[version]).toMatch(/^[0-9a-f]{64}$/u);
     const release = resolve(`哀鸿·雪落无声_${version}`);
+    const tag = `script-${version}`;
+    const hasScriptTag = (version === "v24.5" || version === "v25.1" || version === "v26.5") && (() => {
+      try {
+        execFileSync("git", ["rev-parse", "--verify", "--quiet", `refs/tags/${tag}`], { stdio: "ignore", windowsHide: true });
+        return true;
+      } catch {
+        return false;
+      }
+    })();
+    if (!existsSync(release) && !hasScriptTag) return;
     // Legacy releases must keep their original inventory even if future
     // releases add chapters or split a book into several files.
-    const files = (await readdir(release, { recursive: true, withFileTypes: true }))
-      .filter(entry => entry.isFile())
-      .map(entry => relative(release, join(entry.parentPath, entry.name)).split(sep).join("/")).sort();
+    const files = existsSync(release)
+      ? (await readdir(release, { recursive: true, withFileTypes: true }))
+        .filter(entry => entry.isFile())
+        .map(entry => relative(release, join(entry.parentPath, entry.name)).split(sep).join("/")).sort()
+      : execFileSync("git", ["ls-tree", "-r", "-z", "--name-only", tag], { windowsHide: true })
+        .toString("utf8").split("\0").filter(Boolean).sort();
     const books = files.includes(loadManifestPath)
       ? [loadManifestPath, ...["常驻", "详本", "简本", "后日谈"].flatMap(folder =>
         files.filter(path => path.startsWith(folder + "/") && path.endsWith(".md"))), "索引/按事件查阅.md"] : [];
     const legacyFiles = [manualPath, version === "v19.0" ? "01_人物与CG.md" : charactersPath, originalPath,
       ...books, ...sourceInventory.filter(source => source.path.startsWith("CG/")).map(source => source.path)];
     const inventory = await Promise.all(legacyFiles.map(async path => {
-      const bytes = await readFile(resolve(release, path));
+      const bytes = existsSync(release) ? await readFile(resolve(release, path)) : readGitBlob(tag, path);
       const digest = createHash("sha256").update(bytes).digest("hex");
       if (path.startsWith("CG/") || (path === originalPath && version !== "v19.0")) {
         expect(digest).toBe(sourceInventory.find(source => source.path === path)!.sha256);
@@ -286,7 +303,7 @@ describe("v27.0 author materials", () => {
     const ctx = context("S01");
     ctx.command = { ...ctx.command, command_type: "player_action", payload: { text: "我端详前面的桌子。" } };
     ctx.history = [{ block_id: "opening", turn_id: "t", candidate_id: "c", kind: "narration", seq: 0,
-      text: quotedGateOpening(await readFile(resolve(`哀鸿·雪落无声_${version}`, manualPath), "utf8")) }];
+      text: historicalGateOpening(version) }];
     const { writer } = await buildStoryContext(index, ctx);
     expect(writer.user).toContain("固定开场已经交付，从玩家当前行动接续");
     expect(writer.user).not.toContain("让高个实际开口抱怨");

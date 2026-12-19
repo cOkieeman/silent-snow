@@ -4,7 +4,7 @@
  *
  * Rules:
  * - Never merges the orphan `script` branch directly into `main`.
- * - Never modifies or deletes historical read-only `哀鸿·雪落无声_v*` directories.
+ * - Never modifies the active read-only `哀鸿·雪落无声_<version>/` baseline in place; historical scripts are archived on `script` (`script-v*`).
  * - Preserves exact bytes when copying from git blobs or local packages.
  * - Every `apply` creates (or requires) a dedicated `story-sync/<YYYYMMDD>-<version>` branch
  *   and increments story baseline + SQLite migration deterministically.
@@ -190,7 +190,7 @@ function printHelp() {
   node ./scripts/sync-from-script.mjs diff --from v24.1 --to v24.5 [--report-out <path>]
 
 Options:
-  --source <spec>              zip:<path>, dir:<path>, origin/script, or pr:<number>
+  --source <spec>              zip:<path>, dir:<path>, git:<ref>, origin/script, or pr:<number>
   --next-version <vXX.X>       Explicit next story version (default: auto-increment minor, e.g. v24.1 -> v24.2)
   --changelog <path>           Optional writer changelog (.md) to archive under docs/story-releases/<nextVersion>/
   --engine-only                Apply the baseline without writing any frontend files
@@ -431,6 +431,11 @@ function resolveIncomingSource(repoRoot, sourceSpec, noFetch) {
       runCommand("git", ["fetch", "origin", "script"], repoRoot);
     }
     return stageGitRefFiles(repoRoot, "origin/script");
+  }
+  if (sourceSpec.startsWith("git:")) {
+    const gitRef = sourceSpec.slice(4).trim();
+    if (!gitRef) throw new Error("Empty git ref in --source");
+    return stageGitRefFiles(repoRoot, gitRef);
   }
   if (sourceSpec.startsWith("pr:")) {
     const prNumber = sourceSpec.slice(3).trim();
@@ -1056,9 +1061,7 @@ function updateFrontendReferences(repoRoot, vOld, vNew) {
     if (rel === "frontend/scripts/build-all-in-one-zip.py") {
       text = text.split(`默认故事基线 ${vOld}`).join(`默认故事基线 ${vNew}`);
       text = text.split(`内含 ${vOld} 本地引擎`).join(`内含 ${vNew} 本地引擎`);
-      const oldDir = `    "哀鸿·雪落无声_${vOld}",`;
-      text = text.replace(oldDir, `    "哀鸿·雪落无声_${vNew}",\n${oldDir}`);
-      text = text.replace(`哀鸿·雪落无声_${vOld}/、`, `哀鸿·雪落无声_${vNew}/、哀鸿·雪落无声_${vOld}/、`);
+      text = text.split(`哀鸿·雪落无声_${vOld}`).join(`哀鸿·雪落无声_${vNew}`);
     } else {
       text = text.split(`哀鸿·雪落无声_${vOld}`).join(`哀鸿·雪落无声_${vNew}`);
       text = text.split(`'${vOld}'`).join(`'${vNew}'`);
@@ -1217,6 +1220,21 @@ function writeReleaseTraceability(repoRoot, { vOld, vNew, dateStamp, baselineDir
   return { versionDir, savedChangelog, diffReportRel, patchFiles, registryPath };
 }
 
+function resolveDiffSide(repoRoot, spec, role) {
+  if (spec.startsWith("dir:") || spec.startsWith("git:")) {
+    return resolveIncomingSource(repoRoot, spec, true);
+  }
+  const diskDir = path.join(repoRoot, `哀鸿·雪落无声_${spec}`);
+  if (fs.existsSync(diskDir)) {
+    return { dir: diskDir, cleanup: () => {}, meta: { kind: "dir", path: diskDir } };
+  }
+  const tagRef = `refs/tags/script-${spec}`;
+  if (runCommand("git", ["rev-parse", "--verify", "--quiet", tagRef], repoRoot, true).ok) {
+    return stageGitRefFiles(repoRoot, tagRef);
+  }
+  throw new Error(`${role} version directory not found: ${diskDir} (and no git tag script-${spec})`);
+}
+
 function main() {
   const { command, opts } = parseArgs(process.argv.slice(2));
   const repoRoot = opts.repoRoot;
@@ -1224,25 +1242,28 @@ function main() {
     if (!opts.fromVersion || !opts.toVersion) {
       throw new Error("`diff` requires both --from <vA> and --to <vB> (e.g. --from v24.1 --to v24.5)");
     }
-    const baseDir = path.join(repoRoot, `哀鸿·雪落无声_${opts.fromVersion}`);
-    const targetDir = path.join(repoRoot, `哀鸿·雪落无声_${opts.toVersion}`);
-    if (!fs.existsSync(baseDir)) throw new Error(`Base version directory not found: ${baseDir}`);
-    if (!fs.existsSync(targetDir)) throw new Error(`Target version directory not found: ${targetDir}`);
-    const diff = inspectScriptDiff(targetDir, baseDir);
-    const currentState = detectCurrentState(repoRoot);
-    const report = buildMarkdownReport({
-      currentState: { ...currentState, currentVersion: opts.fromVersion },
-      nextVersion: opts.toVersion,
-      branchName: `diff/${opts.fromVersion}-to-${opts.toVersion}`,
-      sourceMeta: { kind: "dir", path: targetDir },
-      validation: { ok: true, errors: [], warnings: [] },
-      diff,
-      patrolPrs: null,
-      applied: null,
-    });
-    if (opts.reportOut) fs.writeFileSync(path.resolve(repoRoot, opts.reportOut), report, "utf8");
-    console.log(opts.json ? JSON.stringify(diff, null, 2) : report);
-    return;
+    const base = resolveDiffSide(repoRoot, opts.fromVersion, "Base");
+    const target = resolveDiffSide(repoRoot, opts.toVersion, "Target");
+    try {
+      const diff = inspectScriptDiff(target.dir, base.dir);
+      const currentState = detectCurrentState(repoRoot);
+      const report = buildMarkdownReport({
+        currentState: { ...currentState, currentVersion: opts.fromVersion },
+        nextVersion: opts.toVersion,
+        branchName: `diff/${opts.fromVersion}-to-${opts.toVersion}`,
+        sourceMeta: target.meta,
+        validation: { ok: true, errors: [], warnings: [] },
+        diff,
+        patrolPrs: null,
+        applied: null,
+      });
+      if (opts.reportOut) fs.writeFileSync(path.resolve(repoRoot, opts.reportOut), report, "utf8");
+      console.log(opts.json ? JSON.stringify(diff, null, 2) : report);
+      return;
+    } finally {
+      base.cleanup();
+      target.cleanup();
+    }
   }
 
   const currentState = detectCurrentState(repoRoot);

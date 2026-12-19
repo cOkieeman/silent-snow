@@ -42,7 +42,7 @@ README_TEXT = f"""《哀鸿 · 雪落无声》v{APP_VERSION} 完整发布与源�
 
 3. 03_完整项目源码与原稿/
    - 完整项目仓库（含 packages/、frontend/、tests/、scripts/、docs/、
-     哀鸿·雪落无声_v27.0/、哀鸿·雪落无声_v26.5/、哀鸿·雪落无声_v25.1/、哀鸿·雪落无声_v24.5/、哀鸿·雪落无声_v24.1/、v23.4/、v23.3/、v22.8/、v22.0/、v20.0/、v19.0/ 及核心文档）。
+     哀鸿·雪落无声_v27.0/ 及核心文档；历史剧本版本 v19.0–v26.5 归档于 script 分支与标签）。
    - 已自动排除：node_modules/、frontend/release/、frontend/.local-data/、
      frontend/.android-release/、所有非示例 .env* 文件、builtin-model.local.json、
      runtime-preset.*、.github/、.codex-attachments/ 和构建副产物。
@@ -69,16 +69,6 @@ SOURCE_TOP_DIRS = [
     "scripts",
     "tests",
     "哀鸿·雪落无声_v27.0",
-    "哀鸿·雪落无声_v26.5",
-    "哀鸿·雪落无声_v25.1",
-    "哀鸿·雪落无声_v24.5",
-    "哀鸿·雪落无声_v24.1",
-    "哀鸿·雪落无声_v23.4",
-    "哀鸿·雪落无声_v23.3",
-    "哀鸿·雪落无声_v22.8",
-    "哀鸿·雪落无声_v22.0",
-    "哀鸿·雪落无声_v20.0",
-    "哀鸿·雪落无声_v19.0",
     "frontend",
 ]
 
