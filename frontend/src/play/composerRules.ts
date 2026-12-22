@@ -55,7 +55,12 @@ export function deriveComposerGateState(
 
   const canFastForward =
     snapshot.allowed_commands.includes('fast_forward') &&
-    canContinue &&
+    snapshot.response_point !== 'npc_question_pending' &&
+    snapshot.response_point !== 'decision_confirmation' &&
+    snapshot.response_point !== 'ended_or_epilogue' &&
+    !snapshot.pending_fate &&
+    !snapshot.needs_specialty_setup &&
+    !isIntroBlocked &&
     !canRewriteFailedTurn;
 
   const actionGateHint = (() => {
@@ -191,11 +196,29 @@ export function getDevQuickPrompts(snapshot: PlayerSnapshot): string[] {
     ];
   }
 
-  // 2. 城门初入（仅真正身处永定门时才出现队列相关建议）
-  if (/永定门/.test(loc)) {
+  // 2. 城门初入（仅初十在城门外排队尚未进城/上车时才出现队列相关建议）
+  if (
+    /初十/.test(date) &&
+    /永定门/.test(loc) &&
+    !/永定门内|城内|板车|骡车|马车|车上|转送|出城|南下|客栈|客店|大街|街市|巷|铺/.test(loc)
+  ) {
     return [
       '凑近前头那两个人，偷听他们在说什么',
       '不动声色退出队伍，先去城外找客栈歇脚'
+    ];
+  }
+
+  // 2b. 途中乘车 / 转送（避免命中「永定门」或「痘神庙」误推入城排队/大殿上香）
+  if (/板车|骡车|马车|车上|转送/.test(loc)) {
+    if (vis === 'face_to_face') {
+      return [
+        '压低声音同身旁人说说话，顺带留意车外动静',
+        '掀开一角车帘看看外头街景与盘查情形'
+      ];
+    }
+    return [
+      '裹紧棉袍靠在车旁，留意沿途动静',
+      '顺口向赶车或同行的人打听前头的情况'
     ];
   }
 
@@ -213,8 +236,8 @@ export function getDevQuickPrompts(snapshot: PlayerSnapshot): string[] {
     ];
   }
 
-  // 4. 城外渡口 / 离京官道
-  if (/渡口|城外|官道/.test(loc)) {
+  // 4. 城外渡口 / 码头登船（仅确在渡口/船岸时触发，避免普通城外官道误推登船）
+  if (/渡口|码头|河岸|船/.test(loc)) {
     return [
       '留意周围渡口盘查的动静，先护着她登船',
       '低声问她：眼下真要动身离京了吗？'

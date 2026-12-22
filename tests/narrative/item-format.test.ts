@@ -88,3 +88,14 @@ it("spends only the identified original on a use branch and leaves the unused fo
   expect(reduceEvents(fork.state, approveNarrative(fork, unused).events).inventory).toEqual([used, kept, "竹笔"]);
   expect(ctx.state.inventory).toEqual([used, kept, "竹笔"]);
 });
+
+it("B-140 records the pawn ticket and silver separately from the pawned earrings", () => {
+  const exchanges = ["当票", "当得的银子"].map((item, i) => ({
+    id: "pawn"+i, item, from: "zhiyou", to: "pianpian", kind: "handoff", stage: "received",
+  }));
+  const result = parse({ exchanges, key_items: { arsenic: { status: "depleted" } } });
+  expect(result.ruling?.exchanges).toEqual(exchanges);
+  expect(result.ruling).not.toHaveProperty("items_given");
+  expect(result.ruling).not.toHaveProperty("items_received");
+  expect(() => parse({ exchanges: [{ ...exchanges[0], to:"zhiyou" }] })).toThrow();
+});

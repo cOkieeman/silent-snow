@@ -1,6 +1,6 @@
 import type { NarrativeProposal } from "@xueluo/contracts/internal";
 import { blockRule, outputRule } from "./content-guard.js";
-import { InvalidProposal } from "./narrative.js";
+import { InvalidProposal, suggestionText } from "./narrative.js";
 
 export class ContentRejection extends InvalidProposal {}
 
@@ -9,7 +9,8 @@ function object(value: unknown): Record<string, unknown> {
 }
 
 function suggestionHit(item: unknown) {
-  return typeof item === "string" ? outputRule(item) : undefined;
+  const text = suggestionText(item);
+  return text ? outputRule(text) : undefined;
 }
 
 // Inspect textual values one at a time. Some legacy events become private

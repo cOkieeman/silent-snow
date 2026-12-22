@@ -40,12 +40,13 @@ test('the original reader only shows offered actions to ordinary players', () =>
   }
 });
 
-test('the original wait menu follows continuation permission on both layouts', () => {
+test('the wait menu follows fast_forward independently of continuation on both layouts', () => {
   const ready = { ...gate, allowed_commands: [...gate.allowed_commands, 'continue_narration'] };
   assert.deepEqual(FAST_FORWARD_OPTIONS.map(o => o.minutes), [60, 240, 720]);
   for (const compact of [true, false]) {
     const wait = state => deriveComposerGateState(state, 'action', '', compact).canFastForward;
-    assert.equal(wait(gate), false);
+    assert.equal(wait(gate), true);
+    assert.equal(wait({ ...ready, allowed_commands: ['player_action', 'continue_narration'] }), false);
     assert.equal(wait(ready), true);
     assert.equal(wait({ ...ready, response_point: 'npc_question_pending' }), false);
     assert.equal(wait({ ...ready, pending_fate: {} }), false);

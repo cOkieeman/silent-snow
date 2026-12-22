@@ -157,7 +157,8 @@ async function compose(index: StoryIndex, input: StoryContext, exposed: Readonly
     }
   }
   const eligible = ctx.history.filter(isStoryBlock);
-  const material = { standing, excerpts, turnExcerpts, illustrations: cgOptions, supplement, history: [] };
+  const loadedOpening = ctx.history.some(b => b.kind === "narration") ? await index.gateNarration() : undefined;
+  const material = { loadedOpening, standing, excerpts, turnExcerpts, illustrations: cgOptions, supplement, history: [] };
   const selected = dynamic && !ooc ? await prepareDynamicWriter(ctx, {
     limit: maxNarrativePromptCharacters, material, selection, reminders: progressReminders, encoder, signal,
   }) : undefined;

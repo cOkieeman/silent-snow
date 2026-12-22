@@ -284,15 +284,6 @@
   transition: opacity 260ms var(--ease-fade), height 340ms var(--ease-mac), top 340ms var(--ease-mac);
 }
 
-/* Mobile Pure Gaze: smoothly pulls back to display full gown edge-to-edge */
-.stage-root.mode-mobile-immersive.is-mobile-gaze .stage-sprite-img {
-  top: 52px;
-  bottom: 0;
-  height: calc(100% - 58px);
-  max-width: 96vw;
-  object-position: center bottom;
-}
-
 .stage-quiet-caption {
   display: inline-flex;
   align-items: center;

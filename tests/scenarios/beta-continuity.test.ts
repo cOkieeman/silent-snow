@@ -1,3 +1,4 @@
+import { inventoryReferences } from "../../packages/engine/src/narrative/inventory-references.js";
 import { afterEach, beforeEach, expect, it } from "vitest";
 import type { HttpRequest } from "@xueluo/contracts/ports";
 import type { HostRuling, NarrativeProposal } from "@xueluo/contracts/internal";
@@ -128,7 +129,7 @@ it("replaces a bundled paper entry with the boat and the remaining sheet exactly
   ], { items_given: [bundle], items_received: ["纸船", "厚纸一张"] });
   expect(state.inventory).toEqual(["木梳", "纸船", "厚纸一张"]);
   const later = await play("我把船递给翩翩。", [narrates("翩翩托住了纸船。")], { items_given: ["纸船"] });
-  expect(later.prompt.本轮存档核对).toContain("成品和余下部分");
+  expect(later.prompt.本轮存档核对).toContain("key_items");
   expect(later.state.inventory).toEqual(["木梳", "厚纸一张"]);
 });
 
@@ -142,8 +143,8 @@ it("hands over one boat, accepts it for safekeeping and returns it and the purse
   const given = await play("船是给你的。", [narrates("她收了船，将两枚镇纸蝶交给你。")],
     { items_given: [gift], items_received: [butterflies] });
   expect(given.prompt.本轮交出对照).toBeUndefined();
-  expect(Object.values(given.prompt.主持记录.随身物件)).toEqual([drawing, gift]);
-  expect(given.prompt.本轮存档核对).toContain("仅填本轮实际失去的物件编号");
+  expect(Object.values(given.prompt.主持记录.旧档只读背景)).toEqual([drawing, gift]);
+  expect(given.prompt.本轮存档核对).toContain("exchanges");
   expect(given.prompt.这一幕的注意处.join("")).not.toContain("消耗前整条原名");
   expect(given.state.inventory).toEqual([drawing, butterflies]);
   const held = await play("我替她拿稳，一会儿就还。", [narrates("你收好她托你照看的船和荷包。")],
@@ -162,14 +163,14 @@ it("selects the right same-name boat by exact key and never guesses from a simil
   const untouched = await play("我借了另一只给她。", [narrates("她拿起一只小船。")],
     { items_given: ["纸船一只（借给她）", "物3·纸船一只", "物1·荷包", "物4·纸船一只"] });
   expect(untouched.state.inventory).toEqual([first, second, "荷包"]);
-  const table = untouched.prompt.主持记录.随身物件 as Record<string, string>;
+  const table = Object.fromEntries(inventoryReferences(untouched.prompt.主持记录.旧档只读背景)!);
   const ref = Object.keys(table).find(k => table[k] === second)!;
   expect(ref).toMatch(/^物#\d{6}$/u);
   const handoff = await play("我把画月的也递给她。", [narrates("画着月亮的也给了她。")],
     { items_given: [ref] });
   expect(handoff.prompt.本轮交出对照).toBeUndefined();
-  expect(handoff.prompt.主持记录.随身物件).toEqual(table);
-  expect(handoff.prompt.本轮存档核对).toContain("仅填本轮实际失去的物件编号");
+  expect(handoff.prompt.主持记录.旧档只读背景).toEqual(Object.values(table));
+  expect(handoff.prompt.本轮存档核对).toContain("exchanges");
   expect(handoff.state.inventory).toEqual([first, "荷包"]);
   const legacy = await play("我把画花的收在柜上。", [narrates("掌柜接过了船。")], { items_given: [first] });
   expect(legacy.state.inventory).toEqual(["荷包"]);
@@ -181,7 +182,7 @@ it("keeps a boat's key across returning a lamp and reopening the save without mi
   const own = "纸船一艘（画了月亮，自己收着）";
   const play = await session([lamp, boat, own]);
   const first = await play("我看了看行囊。", [narrates("灯和两只纸船都在。")], {});
-  const table = first.prompt.主持记录.随身物件 as Record<string, string>;
+  const table = Object.fromEntries(inventoryReferences(first.prompt.主持记录.旧档只读背景)!);
   const ref = (item: string) => Object.keys(table).find(k => table[k] === item)!;
   expect(Object.values(table)).toEqual([lamp, boat, own]);
   const unchanged = await play("我再点一点东西。", [narrates("东西还在原处。")], {
@@ -192,7 +193,7 @@ it("keeps a boat's key across returning a lamp and reopening the save without mi
   const returned = await play("我把灯还给店里。", [narrates("掌柜接过油灯。")], { items_given: [ref(lamp) + "（归还）"] });
   expect(returned.state.inventory).toEqual([boat, own]);
   const handoff = await play("我把苇灯送给翩翩。", [says("苇灯……好名字。")], { items_given: [ref(boat)] });
-  expect(handoff.prompt.主持记录.随身物件).toEqual({ [ref(boat)]: boat, [ref(own)]: own });
+  expect(handoff.prompt.主持记录.旧档只读背景).toEqual([boat, own]);
   expect(handoff.state.inventory).toEqual([own]);
   expect(JSON.stringify(handoff.snapshot)).not.toContain("物#");
 });

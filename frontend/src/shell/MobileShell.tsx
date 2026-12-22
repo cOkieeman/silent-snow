@@ -7,8 +7,6 @@ import {
   IconChevronDown,
   IconClose,
   IconExpand,
-  IconEye,
-  IconEyeOff,
   IconMenu,
   IconMoon,
   IconScroll,
@@ -46,12 +44,11 @@ interface MobileShellProps {
  *   expression change is immediately visible and NEVER gets covered by accidental scroll/keyboard locks.
  * - Default play mode renders a soft feathered lower translucent novel flow (~46% height)
  *   + sleek single-row MobilePlayBar (`[ + ] [ Input ] [ Send ]`).
- * - One-tap Eye toggle (`hideUi`) cleanly hides text for unobstructed art viewing (tap anywhere to restore).
  * - Explicit `展卷回看` button opens full-height Xuan-paper / Night-ink history reader on demand.
  */
 export function MobileShell({ session }: MobileShellProps) {
   const { section, setSection, snapshot, blocks, prefs, updatePrefs, manifest, busy } = session;
-  const [hideUi, setHideUi] = useState(false);
+  const [openingStepping, setOpeningStepping] = useState(false);
   const [historyExpanded, setHistoryExpanded] = useState(false);
   const [drawerOpen, setDrawerOpen] = useState(false);
   const { handleCloseAutoFocus: handleDrawerCloseFocus } = useRestoreFocus(drawerOpen);
@@ -71,21 +68,17 @@ export function MobileShell({ session }: MobileShellProps) {
       }
       wasOpen = kb.open;
       setKeyboardOpen(kb.open);
-      if (kb.open) {
-        setHideUi(false);
-      }
     });
   }, []);
 
   // Reset transient overlays cleanly when leaving Play screen
   useEffect(() => {
     if (section !== 'play') {
-      setHideUi(false);
       setHistoryExpanded(false);
     }
   }, [section]);
 
-  // Android hardware back button hierarchy: Status -> Drawer -> CG -> Clean Gaze -> History Sheet -> Title
+  // Android hardware back button hierarchy: Status -> Drawer -> CG -> History Sheet -> Title
   useEffect(() => {
     return subscribeAndroidBackButton(() => {
       if (writerMenuOpen) {
@@ -108,10 +101,6 @@ export function MobileShell({ session }: MobileShellProps) {
         session.setGalleryCgAssetId(null);
         return true;
       }
-      if (hideUi) {
-        setHideUi(false);
-        return true;
-      }
       if (historyExpanded) {
         setHistoryExpanded(false);
         return true;
@@ -129,7 +118,7 @@ export function MobileShell({ session }: MobileShellProps) {
       }
       return false;
     });
-  }, [writerMenuOpen, statusOpen, drawerOpen, hideUi, historyExpanded, section, session, setSection]);
+  }, [writerMenuOpen, statusOpen, drawerOpen, historyExpanded, section, session, setSection]);
 
   const isPlay = section === 'play' && Boolean(snapshot);
   const isTitle = section === 'title';
@@ -184,7 +173,7 @@ export function MobileShell({ session }: MobileShellProps) {
         </header>
       ) : (
         <header
-          className={`mobile-topbar ${isPlay && !historyExpanded ? 'is-floating' : 'on-paper'} ${isPlay && hideUi ? 'is-hidden-hud' : ''}`}
+          className={`mobile-topbar ${isPlay && !historyExpanded ? 'is-floating' : 'on-paper'}`}
         >
           <div className="mobile-scene-pill">
             <span className="mobile-scene-loc">
@@ -213,20 +202,6 @@ export function MobileShell({ session }: MobileShellProps) {
                 aria-label="打开编剧快捷工具"
               >
                 编剧
-              </button>
-            )}
-            {isPlay && !historyExpanded && (
-              <button
-                type="button"
-                className="mobile-hud-icon-btn"
-                onClick={() => {
-                  triggerHaptic('light');
-                  setHideUi(true);
-                }}
-                aria-label="隐藏文字纯赏画面"
-                title="隐文赏画"
-              >
-                <IconEye size={18} />
               </button>
             )}
 
@@ -270,7 +245,7 @@ export function MobileShell({ session }: MobileShellProps) {
           className={isPlay ? 'mobile-play-root' : 'is-hidden-pane'}
           style={{ pointerEvents: isPlay ? 'auto' : 'none' }}
         >
-          {/* Full-bleed permanent theatrical stage — half-body bust in play, pulls back to full gown in Pure Gaze */}
+          {/* Full-bleed permanent theatrical stage behind the lower novel flow */}
           <div className={`mobile-stage-backdrop ${keyboardOpen ? 'is-kbd-yielding' : ''}`}>
             <CharacterStage
               manifest={manifest}
@@ -278,41 +253,20 @@ export function MobileShell({ session }: MobileShellProps) {
               scene={snapshot.scene}
               routeKey={routeKey}
               mode="mobile-immersive"
-              mobileGaze={hideUi}
               reducedMotion={session.effectiveReducedMotion || !isPlay}
               onStageClick={() => {
-                // Tapping upper portrait while typing dismisses the soft keyboard first,
-                // instead of accidentally hiding the UI into Clean Gaze.
+                // Tapping upper stage while typing dismisses the soft keyboard cleanly.
                 const recentlyClosedKb = Date.now() - lastKbClosedAtRef.current < 420;
                 if (keyboardOpen || isEditableElementFocused() || recentlyClosedKb) {
                   dismissKeyboard();
-                  return;
-                }
-                if (hideUi) {
-                  setHideUi(false);
-                } else if (!historyExpanded) {
-                  setHideUi(true);
                 }
               }}
             />
           </div>
 
-          {/* Discreet floating restore cue when UI is hidden for unobstructed art viewing */}
-          {hideUi && (
-            <button
-              type="button"
-              className="mobile-restore-ui-pill"
-              onClick={() => setHideUi(false)}
-              aria-label="恢复文字与操作栏"
-            >
-              <IconEyeOff size={14} />
-              <span>轻触恢复正文</span>
-            </button>
-          )}
-
           {/* Lower Feathered Translucent Text Flow (default) OR Full-Height Xuan-Paper History Sheet */}
           <section
-            className={`mobile-immersive-dock ${historyExpanded ? 'is-expanded-history' : 'is-overlay'} ${hideUi ? 'is-hidden-ui' : ''}`}
+            className={`mobile-immersive-dock ${historyExpanded ? 'is-expanded-history' : 'is-overlay'}`}
             aria-label={historyExpanded ? '全屏长文回看' : '剧情阅读流'}
           >
             {historyExpanded ? (
@@ -357,7 +311,7 @@ export function MobileShell({ session }: MobileShellProps) {
                 snapshot={snapshot}
                 blocks={blocks}
                 busy={busy}
-                isVisible={isPlay && !hideUi}
+                isVisible={isPlay}
                 isGenerating={session.isGenerating}
                 generationStage={session.generationStage}
                 typewriterReveal={prefs.typewriterReveal && !session.effectiveReducedMotion}
@@ -391,6 +345,7 @@ export function MobileShell({ session }: MobileShellProps) {
                 onBacktrackTurn={(tid, seedText) => void session.backtrackFromTurn(tid, seedText)}
                 onReadingBlockChange={(bid) => session.saveReadingPosition(bid)}
                 onReadingSignal={session.handleReadingSignal}
+                onOpeningSteppingChange={setOpeningStepping}
               />
             </div>
 
@@ -415,6 +370,7 @@ export function MobileShell({ session }: MobileShellProps) {
               onOpenModelSettings={() => setSection('settings')}
               onDismissError={() => session.setErrorBanner(null)}
               showQuickPrompts={prefs.developerMode}
+              suppressQuickPrompts={openingStepping}
             />
           </section>
         </div>

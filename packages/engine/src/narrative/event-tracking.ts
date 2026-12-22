@@ -1,3 +1,4 @@
+import { planPaused } from "../domain/calendar.js";
 import { StoryDateSchema, type HostChange, type NarrativeProposal, type StoryContext, type StoryMoment } from "@xueluo/contracts/internal";
 import { isTempleRearHall } from "../domain/calendar.js";
 import { unpunctuated } from "../domain/phrase-match.js";
@@ -208,6 +209,10 @@ function calendarChecks(ctx: StoryContext, now: StoryMoment, end: StoryMoment,
   if (overlaps(18) && recorded(m?.pianpian_illness_reported) && !recorded(m?.pianpian_courtyard_moved)) {
     add(storyMoment(2, 18, 6), "illness", "详本/16.md L9", "十八上午，迁院有实际交接才改墙缝去向。");
   }
+  if (state.calendar && planPaused(state.calendar)) return checks;
+  if (!m?.pianpian_original_action_completed && !m?.doduo_onset &&
+      compare(end, storyMoment(2,15,20)) >= 0 && compare(now, storyMoment(2,17)) < 0)
+    add(compare(now,storyMoment(2,15,20)) < 0 ? storyMoment(2,15,20) : now,"illness","原线十五夜","核实赴召是否完成，完成才记 pianpian_original_action_completed 和 onset_day。");
   const onset = recorded(m?.doduo_onset);
   if (!onset) {
     const day = state.host?.onset_day;
@@ -419,11 +424,33 @@ function checkRetelling(ctx: StoryContext, current: Map<string, EventEntry>, upd
 export function checkEventAdvance(ctx: StoryContext, elapsedMinutes: number, notes: readonly string[] = [],
   blocks: Blocks = [], changes: Pick<HostChange, "appointments" | "dispatches"> = {}) {
   if (ctx.story_version !== STORY_VERSION || ctx.state.ending?.outcome) return;
-  if (!elapsedMinutes && !notes.length && !changes.dispatches?.length &&
+  if (!elapsedMinutes && !changes.appointments?.length && !notes.length && !changes.dispatches?.length &&
       !ctx.state.mansion?.messages?.length && !ctx.state.host?.dispatches?.some(d => d.stage === "intermediary")) return;
   const window = eventWindow(ctx, elapsedMinutes);
   if (!window) return;
   const { now, end } = window;
+  for (const entry of changes.appointments ?? []) {
+    if (entry.stage !== "met") continue;
+    const prior = ctx.state.host?.appointments?.find(a => a.id === entry.id);
+    let date = prior?.at?.date ?? prior?.at_date ?? entry.at?.date ?? entry.at_date;
+    if (!date && prior) {
+      if (/次日|明日/u.test(prior.note)) date = addStoryDays(prior.updated_clock.date, 1);
+      else {
+        const days = "一二三四五六七八九";
+        const m = /([二三23])月(初十|三十|[二]?十[一二三四五六七八九]?|廿[一二三四五六七八九]?|初?[一二三四五六七八九]|\d{1,2})/u.exec(prior.note);
+        if (m) {
+          const day = Number(m[2]) || (/^三十/u.test(m[2]!) ? 30 : /^(二十|廿)/u.test(m[2]!) ? 20 : /^初?十/u.test(m[2]!) ? 10 : 0) + days.indexOf(m[2]!.at(-1)!) + 1;
+          const parsed = StoryDateSchema.safeParse({ year: 1649, month: /二|2/u.test(m[1]!) ? 2 : 3, day });
+          if (parsed.success) date = parsed.data;
+        }
+      }
+    }
+    const scene = [entry.note,...blocks.map(b => b.text)].join("");
+    if (/未见到|没见到|尚未见面|未碰面|未赴约|尚未见到|未见其人|人还没来|未见人/u.test(scene)) return "尚未见到人，撤回 met。";
+    if (date && compareStoryDates(end.date,date) < 0 &&
+        !/提前|改约|改到今|先去见|不等到/u.test(scene + (ctx.command.command_type === "player_action" ? ctx.command.payload.text : "")))
+      return "约定日未到，请同步校正 minutes 或撤回 met。";
+  }
   const saved = journal(ctx);
   const updates = new Map<string, Note>();
   for (const note of notes) {
@@ -463,7 +490,7 @@ export function checkEventAdvance(ctx: StoryContext, elapsedMinutes: number, not
       const revision = !structured && !change && update ? revised.get(name) : item.at;
       const at = revision && compare(revision, now) < 0 ? item.at : revision;
       if (at && compare(now, at) <= 0 && compare(end, at) > 0) {
-        return "将越过已约时辰。请停在决定点，或在 appointments 同名更新「" + item.matter_id + "」的实际进展，不替玩家赴约或判失约。";
+        return "将越过已约时辰。请停在决定点，或在 appointments 同名更新「" + item.matter_id + "」的实际进展，不替玩家赴约或判失约。" + JSON.stringify({ id: item.matter_id, stage:item.stage, now, at, appointments:changes.appointments ?? [] });
       }
       continue;
     }

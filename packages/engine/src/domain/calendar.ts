@@ -112,7 +112,7 @@ const legacySchedule: Partial<Record<CalendarMilestone, LegacySchedule>> = {
 };
 
 const planEvents = new Set<CalendarMilestone>(["pianpian_cost_taken", "pianpian_original_action_completed"]);
-function planPaused(calendar: CalendarState): boolean {
+export function planPaused(calendar: CalendarState): boolean {
   const paused = calendar.milestones.pianpian_plan_paused;
   const resumed = calendar.milestones.pianpian_plan_resumed;
   return !!paused && (!resumed || compareStoryMoments(resumed, paused) < 0);

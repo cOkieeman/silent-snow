@@ -329,15 +329,15 @@ it("does not turn a quoted charge into a paid expense in an OOC recap", () => {
   expect(answer("你已付了二十一文。")).not.toThrow();
 });
 
-it("keeps third-person stage directions out of dialogue without banning quotations", () => {
+it("B-143 permits a direction between spoken lines", () => {
   const ctx = context("我在一旁听。");
-  expect(() => checkAttribution(ctx, [speak("此话当真？」他转头朝你道，「你听到了吧？」")])).toThrow();
+  expect(() => checkAttribution(ctx, [speak("此话当真？」他转头朝你道，「你听到了吧？」")])).not.toThrow();
   expect(() => checkAttribution(ctx, [speak("「此话当真」和「谁告诉你的」这两句话，你听见了吧？")])).not.toThrow();
 });
 
-it("separates interleaved third-person stage directions from an actual quotation", () => {
+it("B-103 permits quoted dialogue with an interleaved action", () => {
   const ctx = context("我问守卫还有多远。");
-  expect(() => checkAttribution(ctx, [speak("「远？」他怔了一下，随即指向北边，「倒也不算。」")])).toThrow("INVALID_PROPOSAL");
+  expect(() => checkAttribution(ctx, [speak("「远？」他怔了一下，随即指向北边，「倒也不算。」")])).not.toThrow();
   expect(() => checkAttribution(ctx, [speak("他问「远吗？」我就回了句「还有三里。」")])).not.toThrow();
 });
 
@@ -358,7 +358,7 @@ it("projects only an explicit beat or a clearly framed reading for same-writer r
   }
 });
 
-it.each([true, false])("keeps current action evidence on the writer endpoint (separate extractor = %s)", async separate => {
+it.each([true, false])("shares public input but keeps ledger evidence on the writer endpoint (separate extractor = %s)", async separate => {
   const ctx = context("我收起雨伞，随即等候。");
   const models = createModelService(offlineHttp, memorySecrets());
   const settings = await models.save({ provider: "openai_compatible", base_url: "https://example.test",
@@ -374,14 +374,15 @@ it.each([true, false])("keeps current action evidence on the writer endpoint (se
   await createModelNarrator(models, createStoryIndex(storySource), async () => settings)
     .propose(ctx, new AbortController().signal);
   expect(requests).toHaveLength(1);
-  expect(requests[0]).not.toContain("随即等候");
-  expect(requests[0]!.includes("我收起雨伞")).toBe(!separate);
+  expect(requests[0]!.includes("随即等候")).toBe(separate);
+  expect(requests[0]).toContain("我收起雨伞");
+  if (separate) expect(JSON.parse(requests[0]!)).toMatchObject({ 玩家角色: "方知宥", 起始场景: expect.any(Object), blocks: [narrate("风停了。")] });
   expect(requests[0]).not.toMatch(/柜底私笺|private_plan|notes/);
   expect(requests[0]!.includes("拟入库记录")).toBe(!separate);
   expect(requests[0]!.includes("明日看雨")).toBe(!separate);
 });
 
-it("requires literal corroboration on both sides of all four types of record error", () => {
+it("requires literal corroboration on both sides of record errors and ignores legacy inventory", () => {
   expect(reviewInstruction.length).toBeLessThanOrEqual(550);
   expect(reviewInstruction).not.toContain("balances");
   const ctx = context("我提议去听戏。");
@@ -391,7 +392,7 @@ it("requires literal corroboration on both sides of all four types of record err
     memories: [{ npc: "guard", fact: "守卫带路进城", shared: true }, { npc: "guard", fact: "夜里秘密交接", shared: false }],
     appointments: [{ id: "hidden", stage: "agreed", note: "守卫提议听戏", proposer: "守卫" }],
     items_given: ["砚台"], items_received: ["笔筒", "暗账绝不可说"] });
-  expect(Object.keys(ledger).sort()).toEqual(["appointments", "items_given", "items_received", "memories"]);
+  expect(Object.keys(ledger).sort()).toEqual(["appointments", "memories"]);
   expect(JSON.stringify(ledger)).not.toMatch(/秘密交接|暗账|未公布|藏在|hidden/);
   const check = (ledger_issue: unknown) => ledgerConflict({ ledger_issue }, ledger, blocks, ["知宥·我提议去听戏。"]);
   const issue = { field: "appointments", kind: "proposal_marked_agreed", entry: "守卫提议听戏", against };
@@ -402,7 +403,7 @@ it("requires literal corroboration on both sides of all four types of record err
   expect(check({ ...issue, entry: '"proposer":"知宥"' })).toBeUndefined();
   expect(check({ ...issue, kind: "proposer_or_speaker_mismatch", against: "我提议去听戏" })).toBeTruthy();
   expect(check({ field: "memories", kind: "ungrounded_memory", entry: "守卫带路", against })).toBeTruthy();
-  expect(check({ field: "items", kind: "ungrounded_item_transfer", entry: "砚台", against: "砚台推回来" })).toBeTruthy();
+  expect(check({ field: "items", kind: "ungrounded_item_transfer", entry: "砚台", against: "砚台推回来" })).toBeUndefined();
   for (const bad of [null, {}, { ...issue, kind: "guess" }, { ...issue, field: "items" },
     { ...issue, against: "也许是他猜的" }, { ...issue, entry: "note" }, { ...issue, entry: "提议去听戏" },
     { ...issue, against: "我没答应" }, { ...issue, injected: true }]) expect(check(bad)).toBeUndefined();

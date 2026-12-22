@@ -25,11 +25,11 @@ function prompt(ctx: StoryContext, options: Partial<WriterPromptMaterial> = {}) 
 it("uses one inventory with stable keys across reordered and divergent branches", () => {
   const ctx = context([blue, red]);
   const original = prompt(ctx);
-  const [blueKey, redKey] = Object.keys(original.主持记录.随身物件) as [string, string];
+  const [blueKey, redKey] = [...inventoryReferences(ctx.state.inventory)!.keys()] as [string, string];
   expect(original.本轮交出对照).toBeUndefined();
   expect(JSON.stringify(original).split(blue)).toHaveLength(2);
   const fork = context([red, "手帕", blue], "fork");
-  expect(prompt(fork).主持记录.随身物件).toMatchObject({ [blueKey]: blue, [redKey]: red });
+  expect(prompt(fork).主持记录.旧档只读背景).toEqual([red, "手帕", blue]);
   expect(hostProposal(fork, blocks, { items_given: [blueKey] }).ruling?.items_given).toEqual([blue]);
   fork.state.inventory = [red];
   expect(hostProposal(fork, blocks, { items_given: [blueKey] }).ruling?.items_given).toEqual([]);
@@ -43,8 +43,8 @@ it("falls back to complete literal names on duplicate keys, reserved-looking old
   expect(inventoryReferences([b])!.get(same!)).toBe(b);
   for (const items of [[a, b], [blue, blue], ["物#123456", blue]]) {
     const ctx = context(items);
-    expect(prompt(ctx).主持记录.随身物件).toEqual(items);
-    expect(prompt(ctx).本轮存档核对).toContain("完整原名");
+    expect(prompt(ctx).主持记录.旧档只读背景).toEqual(items);
+    expect(prompt(ctx).本轮存档核对).not.toMatch(/物件编号|items_given/u);
     expect(hostProposal(ctx, blocks, { items_given: [items[0]!] }).ruling?.items_given).toEqual([items[0]]);
   }
   const collision = context([a, b]);
@@ -88,7 +88,7 @@ it("keeps the written name of a newly borrowed lamp without minting copies from 
   const lamp = "小油灯一盏（泰来店借得，退房前当面归还，油钱已付）";
   const incoming = ["物#771204 " + lamp, current + " " + blue, current!, "物#177012", "物#771204 物#991122"];
   expect(hostProposal(ctx, blocks, { items_received: incoming }).ruling?.items_received).toEqual([lamp]);
-  expect(prompt(ctx).本轮存档核对).toContain("借来或代管的物件，写物名和必要说明，不写编号");
+  expect(prompt(ctx).本轮存档核对).toContain("exchanges");
 });
 
 it("retains every attempted handoff for the existing wait authorization check", () => {
@@ -105,9 +105,9 @@ it("keeps the previous short-name format and decoder only with the switch off", 
   const ctx = context([blue, red, "荷包"]);
   ctx.stable_item_refs = false;
   const old = prompt(ctx);
-  expect(old.主持记录.随身物件).toEqual(ctx.state.inventory);
-  expect(old.本轮交出对照).toEqual({ "物1·纸船一只": blue, "物2·纸船一只": red });
-  expect(old.本轮存档核对).toContain("左侧短名");
+  expect(old.主持记录.旧档只读背景).toEqual(ctx.state.inventory);
+  expect(old.本轮交出对照).toBeUndefined();
+  expect(old.本轮存档核对).not.toContain("左侧短名");
   expect(hostProposal(ctx, blocks, { items_given: ["物2·纸船一只"] }).ruling?.items_given).toEqual([red]);
   expect(hostProposal(ctx, blocks, { items_given: ["物2·纸船一只（送人）"] }).ruling?.items_given).not.toContain(red);
   ctx.stable_item_refs = true;
@@ -116,13 +116,13 @@ it("keeps the previous short-name format and decoder only with the switch off", 
 
 it("uses raw names for short inventories and both prompt-budget fallbacks", () => {
   const short = context(["木牌", "旧手帕"]);
-  expect(prompt(short).主持记录.随身物件).toEqual(short.state.inventory);
+  expect(prompt(short).主持记录.旧档只读背景).toEqual(short.state.inventory);
   const ctx = context([blue, red]);
   for (const opts of [{ omitContinuityHints: true }, { omitItemReferences: true }]) {
     const reduced = prompt(ctx, opts);
-    expect(reduced.主持记录.随身物件).toEqual(ctx.state.inventory);
+    expect(reduced.主持记录.旧档只读背景).toEqual(ctx.state.inventory);
     expect(reduced.本轮交出对照).toBeUndefined();
-    expect(reduced.本轮存档核对).toContain("完整原名");
+    expect(reduced.本轮存档核对 ?? "").not.toMatch(/物件编号|items_given/u);
   }
 });
 

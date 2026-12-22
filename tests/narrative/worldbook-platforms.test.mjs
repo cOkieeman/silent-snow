@@ -58,7 +58,7 @@ it("uses the same baseline in preview, packaged Electron, media and the public d
   expect(["CG/01.png", "王府图/主持用/地图.html", "王府图/主持用/全图.png"].filter(filter)).toEqual([]);
   const source = createStoryIndex(createOverlayStoryLoader(root, () => ({ enabled: false })));
   expect([FIXED_INTRO_TITLE, ...FIXED_INTRO_PARAGRAPHS].join("\n\n")).toBe(await source.fixedIntro());
-  expect(S01_OPENING_PARAGRAPHS.join("\n\n")).toBe(gateOpening);
+  expect(S01_OPENING_PARAGRAPHS.join("\n\n")).toBe(gateOpening.replace("今年二十五岁", "今年二十七岁"));
   const resources = await mkdtemp(join(tmpdir(), "xueluo-story-paths-"));
   try {
     const chinese = join(resources, "哀鸿·雪落无声_" + STORY_VERSION);

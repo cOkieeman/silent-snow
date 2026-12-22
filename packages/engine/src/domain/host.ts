@@ -49,6 +49,21 @@ function recordMatters(host: Host, change: HostChange, clock: Dispatch["updated_
     }
     host.dispatches = bounded(rows, row => dispatchClosed(row.stage));
   }
+  if (change.key_items) host.key_items = { ...host.key_items, ...change.key_items };
+  if (change.exchanges?.length) {
+    const rows = new Map(host.exchanges?.map(e => [e.id, e]));
+    for (const entry of change.exchanges) {
+      const prior = rows.get(entry.id);
+      rows.delete(entry.id);
+      rows.set(entry.id, { ...prior, ...entry, at: prior?.at ?? clock, updated_clock: clock });
+    }
+    // Never evict an undelivered note to make room for a later gift.
+    for (const [id, entry] of rows) {
+      if (rows.size <= 64) break;
+      if (entry.stage === "received" || entry.stage === "declined") rows.delete(id);
+    }
+    host.exchanges = [...rows.values()];
+  }
   if (change.appointments?.length) {
     const rows = new Map((host.appointments ?? []).map(a => [a.id, a]));
     for (const entry of change.appointments) {
@@ -127,7 +142,11 @@ export function recordHostChange(state: WorldState, change: HostChange, sachetRe
     next.calendar = { ...calendar, milestones, recognized_pianpian: recognized,
       ...(change.inspection_result !== undefined ? { inspection_result: change.inspection_result } : {}) };
   }
-  if (sachetReceived) {
+  if (change.key_items?.sachet) {
+    const { held_by, intent } = change.key_items.sachet;
+    const current = next.calendar ?? calendar;
+    next.calendar = { ...current, sachet: { held_by, intent, last_handoff: current.clock } };
+  } else if (sachetReceived) {
     const current = next.calendar ?? calendar;
     next.calendar = { ...current, sachet: {
       held_by: "player", intent: "deliver_to_player", last_handoff: current.clock,

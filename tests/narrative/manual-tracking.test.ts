@@ -350,7 +350,7 @@ it("checks only exact, current appointments and refuses an unreported overrun wi
   wait(ctx, 51 * 60);
   const checks = (await inspect(ctx)).checks;
   expect(checks.filter(c => c.kind === "appointment")).toMatchObject([{ candidate_id: "c1", window: expect.stringContaining("辰正") }]);
-  expect(checks.map(c => c.kind)).toEqual(["calendar", "sunset", "theatre", "appointment", "farewell", "dance"]);
+  expect(checks.map(c => c.kind)).toEqual(["calendar", "sunset", "theatre", "appointment", "farewell", "dance", "illness"]);
   expect(checks[0]).toMatchObject({ source: "详本/14.md#ritual", window: expect.stringContaining("法事只办一次") });
   expect(checkEventAdvance(ctx, 15 * 60)).toBeUndefined();
   expect(checkEventAdvance(ctx, 15 * 60 + 1)).toContain("约见一");

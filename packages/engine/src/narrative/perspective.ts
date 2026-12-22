@@ -1,3 +1,4 @@
+import { addStoryMinutes, getStoryMoment } from "../domain/story-clock.js";
 import type { NarrativeProposal, StoryContext } from "@xueluo/contracts/internal";
 import { changeForEvent } from "../domain/host.js";
 import { checkEventAdvance, witnessedRelays } from "./event-tracking.js";
@@ -136,10 +137,42 @@ export function reportedKnowledge(proposal: NarrativeProposal, changes = propose
   ];
 }
 
+export function checkClockAlignment(ctx: StoryContext, proposal: NarrativeProposal, minutes: number) {
+  const anchors: [RegExp,number,number][] = [
+    [/午时到了|日影落到.*正中|晌午到了/u,660,810],
+    [/掌灯时分|掌了灯|上了灯|华灯初上|晚饭后|入夜了|夜幕降临/u,1050,1440],
+    [/日影偏西|日落|黄昏|傍晚|暮色四合/u,990,1440],
+    [/夜深了|三更|子时|夜半/u,1260,1440],
+  ];
+  let last: [string,number,number] | undefined;
+  for (const b of proposal.blocks) {
+    if (b.kind !== "narration") continue;
+    for (const s of unquoted(b.text).split(/[。！？；\n]/u)) {
+      if (/若|倘|如果|要是|打算|准备|约|等(?:到|至|着)|最迟|再来|再说|明日|明天|昨夜|昨晚|昨日|记得|想起|回忆|曾经|以前|仿佛|似乎|像|未到|还没到|尚早|听说|据说|传闻/u.test(s)) continue;
+      if (/天亮|清晨|翌日|次日|醒来/u.test(s)) last = undefined;
+      let pos = -1;
+      for (const [pattern,min,max] of anchors) {
+        const match = pattern.exec(s);
+        if (match && match.index > pos) {
+          last = [match[0],min,max];
+          pos = match.index;
+        }
+      }
+    }
+  }
+  if (!last) return;
+  const now = getStoryMoment(ctx.state);
+  const end = addStoryMinutes(now,minutes);
+  const m = end.minute_of_day;
+  if ((m < last[1]-120 || m > last[2]+120) && !(last[2] === 1440 && m <= 120))
+    throw new ProposalRejection("context boundary: clock alignment",
+      "起点"+JSON.stringify(now)+" 推算终点"+JSON.stringify(end)+" 与正文「"+last[0]+"」冲突，请对齐正文停点或校正 minutes。");
+}
+
 function guard(ctx: StoryContext, proposal: NarrativeProposal, scope: ReturnType<typeof intercuts>) {
   const { blocks } = proposal;
   if (!ctx.fact_edit && ctx.command.command_type !== "ooc_question") {
-    checkAttribution(ctx, blocks);
+    checkAttribution(ctx, blocks, proposal.ruling);
     checkPendingAnswer(ctx, proposal);
     if (scope.dark && blocks.some(b => b.kind === "narration" && seesInDarkness(b.text))) {
       throw new ProposalRejection("context boundary: darkness", darknessHint);
@@ -151,6 +184,7 @@ function guard(ctx: StoryContext, proposal: NarrativeProposal, scope: ReturnType
   }
   const changes = proposedChanges(proposal);
   const elapsed = changes.reduce((n, c) => n + (c.minutes ?? 0), 0);
+  if (!ctx.fact_edit && ctx.command.command_type !== "ooc_question") checkClockAlignment(ctx, proposal, elapsed);
   const issue = checkEventAdvance(ctx, elapsed, changes.flatMap(c => c.notes ?? []), blocks, {
     appointments: changes.flatMap(c => c.appointments ?? []), dispatches: changes.flatMap(c => c.dispatches ?? []),
   });

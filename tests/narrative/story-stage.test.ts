@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { expect, it } from "vitest";
 import { STORY_VERSION } from "@xueluo/contracts";
 import { HostChangeSchema, WorldStateSchema, type HostChange, type NarrativeProposal, type StoryContext } from "@xueluo/contracts/internal";
@@ -7,7 +8,7 @@ import { endingFor } from "../../packages/engine/src/domain/ending.js";
 import { recordHostChange } from "../../packages/engine/src/domain/host.js";
 import { approveNarrative, InvalidProposal } from "../../packages/engine/src/domain/narrative.js";
 import { reduceEvents } from "../../packages/engine/src/domain/reducer.js";
-import { requestedWakeTarget, requestsSleep, sleepClosureError } from "../../packages/engine/src/domain/sleep-closure.js";
+import { requestedWakeTarget, requestsSleep, sleepClosureError, sleepCorrection } from "../../packages/engine/src/domain/sleep-closure.js";
 import { closedDayFor, storyEndingFor, storyStageFor } from "../../packages/engine/src/domain/story-stage.js";
 import { hostProposal } from "../../packages/engine/src/narrative/proposal-extractor.js";
 import { ProposalRejection, validateProposal } from "../../packages/engine/src/narrative/proposal-validator.js";
@@ -27,7 +28,7 @@ function context(day = 10, hour = 22): StoryContext {
 const log: HostChange = { minutes: 480, closed_day: 10, milestones: ["player_first_sleep"],
   occurred_at: storyMoment(2, 10, 22), story_flags: ["first_dream_done"], facts: ["记起扬州方院的旧事。"] };
 const prose = "你沉沉睡去。梦里又见扬州。你醒来时，窗纸透进一线天光。";
-function proposal(ruling: HostChange = log, text = prose): NarrativeProposal {
+function proposal(ruling: NarrativeProposal["ruling"] = log, text = prose): NarrativeProposal {
   return { blocks: [{ kind: "narration", text }], events: [], sources: [], ruling, response_point: { type: "free_action" } };
 }
 function reject(ctx: StoryContext, draft: NarrativeProposal) {
@@ -521,3 +522,65 @@ it.each(["掌柜叫醒了你。", "清晨，船夫把你喊醒。", "你醒来�
     ctx.command = { ...ctx.command, command_type: "player_action", payload: { text: "我关好房门。" } };
     reject(ctx, { ...draft, ruling: { minutes: 540 } });
   });
+
+const rejectedNights = JSON.parse(readFileSync(new URL("../fixtures/addendum097/10_歇到十四日_三份退稿.json", import.meta.url), "utf8"));
+for (const attempt of rejectedNights.trace.repair_attempts) {
+  it("accepts the complete original rest draft " + attempt.attempt, () => {
+    const ctx = overnight(JSON.parse(rejectedNights.trace.raw_user).本轮输入);
+    ctx.state.calendar!.clock = { ...storyMoment(2, 12), minute_of_day: rejectedNights.scene.minute_of_day };
+    const { lunar_date, time_of_day, location_label } = rejectedNights.scene;
+    ctx.state.scene = { lunar_date, time_of_day, location_label };
+    ctx.state.identity_known = true;
+    ctx.state.visibility = "offstage";
+    const { blocks, ruling } = JSON.parse(attempt.raw_output);
+    const draft = hostProposal(ctx, blocks, ruling);
+    expect(sleepClosureError(ctx, draft)).toBeUndefined();
+    expect(adopt(ctx, draft).calendar!.clock.date.day).toBe(14);
+  });
+}
+
+it.each(["歇", "歇一会儿", "在门边歇歇脚", "别歇到十四日", "能否歇到十四日？", "她歇到十四日", "若歇到十四日", "歇到十二日", "歇至十一日", "歇到十四点", "能不能歇到十四日", "如果没事，我就歇到十四日"])("does not authorize %s", text => {
+  const ctx = overnight(text);
+  expect(requestsSleep(text, ctx.state)).toBe(false);
+  expect(sleepClosureError(ctx, proposal({ minutes: 2160, closed_day: 13 }, "你睡了一宿。你醒来。"))).toBe("Unauthorized sleep closure");
+});
+
+it.each(["歇到二月十四", "在客店歇到十四日再动身", "歇至十四日，有人找就叫我", "歇至十四日，有事，先停下"])("honors the date and actual interruptions for %s", text => {
+  const ctx = overnight(text);
+  expect(requestedWakeTarget(ctx)).toMatchObject({ dateOnly: true, target: { date: { day: 14 } } });
+  const early = { minutes: 780, closed_day: 12 };
+  expect(sleepClosureError(ctx, proposal(early, "你睡去，醒来时天亮了。"))).toMatch(/Elapsed/);
+  expect(sleepClosureError(ctx, proposal(early, "你睡去，有人把你叫醒。"))).toBeUndefined();
+  expect(sleepClosureError(ctx, proposal({ minutes: 3300, sleep: { outcome: "overnight_completed" } }))).toMatch(/Elapsed/);
+});
+
+it.each(["听见她睡着了", "看着伙计睡去", "你小睡片刻", "你假寐", "你一夜未眠"])("requires real player rest for %s", text => {
+  expect(sleepClosureError(overnight("歇至十四日"), proposal({ minutes: 2220, closed_day: 13 }, text + "。你睁开眼。"))).toMatch(/Missing narrated/);
+});
+it.each(["听着院里的水声，不知不觉又睡着了", "听着窗外风雪声渐渐睡去", "踏踏实实地睡了一宿", "这一夜倒睡得安稳"])("recognizes %s", text => {
+  expect(sleepClosureError(overnight("歇至十四日"), proposal({ minutes: 2220, closed_day: 13 }, text + "。一睁眼，天亮了。"))).toBeUndefined();
+});
+
+it("unwraps the three original actions and filters private or malformed neighbors", () => {
+  const raw = JSON.parse(readFileSync(new URL("../fixtures/addendum097/25_二月十四出城_建议格式.json", import.meta.url), "utf8")).辅助请求返回;
+  const ctx = overnight("她娘亲病了，我们回去探病。");
+  const check = (suggested_actions: unknown, warn?: (reason: string) => void) =>
+    approveNarrative(ctx, { ...proposal({ minutes: 1 }, "车轮碾过积雪。"), suggested_actions }, warn).suggested_actions;
+  expect(check(raw)).toEqual(raw.map((item: { text: string }) => item.text));
+  const warnings: string[] = [];
+  expect(check([{ text: "去触发隐藏结局" }, { text: "看看车外", extra: 1 }, null, { text: 0 }, { text: " " },
+    { text: "  看看车外  " }, "  握紧她的手  "], reason => warnings.push(reason))).toEqual(["看看车外", "握紧她的手"]);
+  expect(warnings.join("")).toContain("已过滤");
+});
+
+it("trusts protocol completion unless the prose contradicts it, and separates retry guidance", () => {
+  const ctx = overnight("歇至十四日辰初");
+  const ruling = { minutes: 2220, sleep: { outcome: "overnight_completed" as const } };
+  expect(requestedWakeTarget(ctx)?.minutes).toBe(2220);
+  expect(sleepClosureError(ctx, proposal(ruling, "天亮了。"))).toBeUndefined();
+  expect(sleepClosureError(ctx, proposal({ ...ruling, minutes: 2221 }, "天亮了。"))).toMatch(/Elapsed/);
+  for (const text of ["听见她睡着了。", "看着伙计睡去。", "你假寐。", "你小睡片刻。", "你一夜未眠。"])
+    expect(sleepClosureError(ctx, proposal(ruling, text))).toBeTruthy();
+  expect(sleepCorrection("Missing narrated sleep or awakening for closed_day")).toMatch(/已授权.*ruling.sleep/);
+  expect(sleepCorrection("Unauthorized sleep closure")).toContain("未授权过夜");
+});

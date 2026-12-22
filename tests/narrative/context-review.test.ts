@@ -212,3 +212,10 @@ it("keeps both editable books, checks the full fallback and skips OOC before rea
   const deny = createStoryIndex({ ...storySource, async readText() { throw new Error("OOC"); } });
   expect(await reviewStoryContext(deny, ctx)).toEqual({ status: "skipped" });
 });
+
+it("cuts the expanded HE and unnamed heading after the anchor", () => {
+  const revised = manual.replace("#### 只在 HE", "#### 只在 HE 与无名结局");
+  const parts = splitManual(revised)!;
+  expect(parts.some(p => p.id === "T6" && p.text.trimStart().startsWith("#### 只在 HE 与无名结局"))).toBe(true);
+  expect(parts.map(p => p.text).join("")).toBe(revised);
+});

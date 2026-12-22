@@ -9,7 +9,7 @@ import {
   NpcQuestionResponsePointSchema, PlayerMapAssetIdSchema, ResponsePointSchema, SceneMetaSchema, SpecialtySchema, StoryBlockKindSchema, StoryBlockSchema, VisibilitySchema,
 } from "./public.js";
 
-import { CalendarEventSchemas, CalendarMilestoneSchema, CalendarStateSchema, LocationSchema, StoryMomentSchema } from "./calendar.js";
+import { StoryDateSchema, HolderSchema, SachetIntentSchema, CalendarEventSchemas, CalendarMilestoneSchema, CalendarStateSchema, LocationSchema, StoryMomentSchema } from "./calendar.js";
 import { MansionStateSchema, mansionEvents } from "./mansion.js";
 import { BanquetCheckSchema, BanquetSceneSchema, banquetSceneEvents } from "./banquet.js";
 export * from "./banquet.js";
@@ -45,9 +45,30 @@ export const StoredDispatchSchema = DispatchSchema.extend({
   address_clock: StoryMomentSchema.optional(),
   updated_clock: StoryMomentSchema,
 });
+const itemNote = z.string().min(1).max(200).optional();
+export const KeyItemsSchema = z.strictObject({
+  arsenic: z.strictObject({ status: z.enum(["held","partial","depleted","given_away","none"]), note: itemNote }).optional(),
+  fan: z.strictObject({ held_by: z.enum(["zhiyou","pianpian","other","lost"]), returned: z.boolean().optional(), note: itemNote }).optional(),
+  sachet: z.strictObject({ held_by: HolderSchema, intent: SachetIntentSchema, note: itemNote }).optional(),
+});
+const party = z.enum(["zhiyou","pianpian"]);
+const exchange = z.strictObject({
+  id: matterId, item: z.string().min(1).max(120), from: party, to: party,
+  kind: z.enum(["gift","lend","entrust","return","handoff"]),
+  stage: z.enum(["proposed","entrusted","received","declined"]),
+  via: z.string().min(1).max(32).optional(), key_item: z.enum(["arsenic","fan","sachet"]).optional(),
+  note: z.string().min(1).max(240).optional(),
+});
+const distinct = (e: z.infer<typeof exchange>) => e.from !== e.to;
+export const PairExchangeSchema = exchange.refine(distinct);
+export const StoredPairExchangeSchema = exchange.extend({
+  at: StoryMomentSchema, updated_clock: StoryMomentSchema,
+}).refine(distinct);
+
 export const AppointmentSchema = z.strictObject({
   id: matterId,
   stage: z.enum(["proposed", "agreed", "cancelled", "met"]),
+  at_date: StoryDateSchema.optional(),
   proposer: z.string().min(1).max(32).optional(),
   place: z.string().min(1).max(64).optional(),
   at: StoryMomentSchema.optional(),
@@ -84,6 +105,7 @@ export const HostChangeSchema = z.strictObject({
   memories: z.array(z.strictObject({ npc: z.string().regex(/^[\p{Script=Han}a-zA-Z0-9_-]+$/u).max(128), fact: label, shared: z.boolean().optional() })).max(32).optional(),
   story_flags: z.array(StoryFlagSchema).max(8).optional(),
   dispatches: z.array(DispatchSchema).max(8).optional(),
+  key_items: KeyItemsSchema.optional(), exchanges: z.array(PairExchangeSchema).max(64).optional(),
   appointments: z.array(AppointmentSchema).max(8).optional(),
   episode_recap: EpisodeRecapSchema.optional(),
   reflection_notes: z.array(z.string().min(10).max(240)).max(4).optional(),
@@ -113,6 +135,7 @@ export const WorldStateSchema = z.strictObject({
     notes: stringList, maps, supplement_stage: SupplementStageSchema.optional(),
     story_flags: z.array(StoryFlagSchema).max(16).optional(),
     dispatches: z.array(StoredDispatchSchema).max(32).optional(),
+    key_items: KeyItemsSchema.optional(), exchanges: z.array(StoredPairExchangeSchema).max(64).optional(),
     appointments: z.array(StoredAppointmentSchema).max(32).optional(),
     episode_recaps: z.array(EpisodeRecapSchema).max(32).optional(),
     ...storyProgress,
@@ -176,6 +199,10 @@ const NarrativeResponsePointSchema = z.union([
 // Contact earlier in a turn can differ from the final, offstage view.
 // Normalize it to successive recorded changes before persisting the turn.
 const HostTurnSchema = HostChangeSchema.extend({
+  sleep: z.strictObject({
+    outcome: z.enum(["short_rest","fell_asleep","woke_midway","overnight_completed"]),
+    authorization_quote: z.string().trim().min(1).max(200).optional(),
+  }).optional(),
   earlier_contact: z.strictObject({
     visibility: VisibilitySchema.exclude(["offstage"]), identified: z.boolean().optional(),
   }).optional(),

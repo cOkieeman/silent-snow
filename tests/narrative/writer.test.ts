@@ -79,7 +79,7 @@ it("asks for actual custody and agreements without deriving a result from the pl
   const one = prompt("我想把寄下的衣裳取回，再约好碰头。");
   const check = JSON.parse(one.user).本轮存档核对;
   expect(check).toBe(JSON.parse(prompt("我在檐下看雪。").user).本轮存档核对);
-  const form = JSON.stringify({ items_given: [], items_received: [], facts: [], memories: [], appointments: [], notes: [] });
+  const form = JSON.stringify({ facts: [], memories: [], appointments: [], notes: [] });
   expect(one.system).toContain(form);
   expect(check).toContain(form);
   expect(check).toContain("shared:true");

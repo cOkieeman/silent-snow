@@ -84,6 +84,7 @@ export interface TurnSourceTrace {
   raw_system?: string;
   raw_user?: string;
   writer_raw_output?: string | null;
+  suggestions?: { source: "writer" | "auxiliary" | "none"; received: number; unwrapped: number; filtered?: number };
   extractor_raw_output?: string | null;
   assistant_blocks?: Array<{ kind: string; text: string; speaker?: string }>;
   repair_attempts?: TurnRepairAttempt[];

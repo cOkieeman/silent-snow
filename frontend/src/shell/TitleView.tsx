@@ -114,7 +114,7 @@ export function TitleView({ session, active = true }: TitleViewProps) {
 
   const handlePrimaryPlay = () => {
     if (!hasProgress) {
-      startAt('skip_intro');
+      startAt('read_intro');
       return;
     }
     triggerHaptic('medium');
@@ -161,7 +161,7 @@ export function TitleView({ session, active = true }: TitleViewProps) {
             disabled={busy}
             onClick={handlePrimaryPlay}
           >
-            {hasProgress ? '继续阅读' : '从永定门开始'}
+            {hasProgress ? '继续阅读' : '开始新游戏'}
             <svg viewBox="0 0 56 16" width="54" height="18" aria-hidden="true">
               <path d="M1 9h52L43 2M53 9l-7 5" stroke="currentColor" strokeWidth="1.5" fill="none" />
             </svg>
@@ -196,9 +196,6 @@ export function TitleView({ session, active = true }: TitleViewProps) {
                   <footer>
                     <Dialog.Close onClick={() => startAt('read_intro')} disabled={busy}>
                       读完整导语
-                    </Dialog.Close>
-                    <Dialog.Close onClick={() => startAt('skip_intro')} disabled={busy}>
-                      从永定门开始
                     </Dialog.Close>
                   </footer>
                 </Dialog.Content>
@@ -300,7 +297,7 @@ export function TitleView({ session, active = true }: TitleViewProps) {
                   disabled={busy}
                   onClick={() => {
                     setSavesOpen(false);
-                    startAt('skip_intro');
+                    startAt('read_intro');
                   }}
                 >
                   <IconBookOpen size={15} />
@@ -313,7 +310,7 @@ export function TitleView({ session, active = true }: TitleViewProps) {
                   <div className="mac-row">
                     <div className="mac-row-info">
                       <span className="mac-row-label">暂无本地手卷</span>
-                      <span className="mac-row-desc">点击上方「开始新游戏」，从永定门外开始。</span>
+                      <span className="mac-row-desc">点击上方「开始新游戏」，先读导语进入正篇。</span>
                     </div>
                   </div>
                 </div>

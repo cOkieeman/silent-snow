@@ -41,6 +41,7 @@ interface MobilePlayBarProps {
   onOpenModelSettings: () => void;
   onDismissError: () => void;
   showQuickPrompts?: boolean;
+  suppressQuickPrompts?: boolean;
 }
 
 /**
@@ -68,7 +69,8 @@ export function MobilePlayBar({
   onRetryOperation,
   onOpenModelSettings,
   onDismissError,
-  showQuickPrompts = false
+  showQuickPrompts = false,
+  suppressQuickPrompts = false
 }: MobilePlayBarProps) {
   const [composing, setComposing] = useState(false);
   const [toolsOpen, setToolsOpen] = useState(false);
@@ -114,7 +116,9 @@ export function MobilePlayBar({
     softRecoveryHint,
     isInputBlocked
   } = deriveComposerGateState(snapshot, composerMode, draft, true);
-  const quickPrompts = getSuggestedActions(snapshot, showQuickPrompts);
+  const quickPrompts = suppressQuickPrompts
+    ? []
+    : getSuggestedActions(snapshot, showQuickPrompts);
 
   const submitCustomFastForward = () => {
     const clean = ffUntil.trim();

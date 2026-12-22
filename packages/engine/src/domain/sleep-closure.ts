@@ -3,7 +3,11 @@ import { shouldRollFate } from "./ending.js";
 import { addStoryMinutes, compareStoryDates, compareStoryMoments, describeStoryMoment, getStoryMoment, storyMinuteForLabel } from "./story-clock.js";
 import { closedDayFor, firstDreamRecord, pendingFirstDream, stageForDate } from "./story-stage.js";
 
-export const sleepCorrection = "仅在知宥实际睡实过夜醒来、事实已入账且首梦及待决演出均已收妥时，才写早于醒来日的 closed_day（10 至 15）。若玩家确已授权过夜，旁白交代你睡着和醒来的实际经过，按当前时刻核算 minutes。玩家指定醒来时刻且无实际打断时，严格停在该时刻。子正后睡到卯正已是同一日，收束前一日。否则省略该字段，不补写睡眠。等候不能代为入睡或结束首梦。没有获得过夜授权就停在玩家指定的动作完成处。";
+export function sleepCorrection(reason: string) {
+  if (reason.includes("Missing narrated sleep")) return "玩家已授权本次休息。请通过 ruling.sleep 报告睡眠结果，或在旁白中写明知宥实际入睡与醒来的经过，按实际经过填 minutes。";
+  if (reason.includes("Unauthorized sleep closure")) return "玩家未授权过夜，请停在玩家指定动作完成处，不要代为睡到次日。";
+  return "仅在知宥实际睡实过夜醒来、事实已入账且首梦及待决演出均已收妥时，才写早于醒来日的 closed_day（10 至 15）。若玩家确已授权过夜，旁白交代你睡着和醒来的实际经过，按当前时刻核算 minutes。玩家指定醒来时刻且无实际打断时，严格停在该时刻。子正后睡到卯正已是同一日，收束前一日。否则省略该字段，不补写睡眠。等候不能代为入睡或结束首梦。没有获得过夜授权就停在玩家指定的动作完成处。";
+}
 
 // The ledger and the clock corroborate the narration. Dialogue, intentions
 // and other people's sleep are never evidence of the player's own rest.
@@ -14,7 +18,7 @@ const other = /[他她]|翩翩|姑娘|掌柜|伙计|守卫|老林头|旁人/u;
 const indirect = /听(?:见|到|着)|看(?:见|到|着)|瞧见|仿佛|好像|似乎|如同|差点|几乎|回想|回忆|记得|昨夜|昨晚|当年|当时|昏迷|昏倒|击昏|失去意识/u;
 // Only a time expression and adverbs can precede an omitted subject's
 // predicate. A new noun ("船夫睡去") must not inherit an earlier "你".
-const implicitSleep = /^(?:(?:这|当|整)?一?(?:夜|宿|晚)(?:里|间|上)?|入夜后)?(?:便|才|就(?:这样|这么|此)?|又|再|终于|渐渐|慢慢|沉沉|和衣|躺下|一直|地)*$/u;
+const implicitSleep = /^(?:(?:这|当|整)?一?(?:夜|宿|晚)(?:里|间|上)?|入夜后)?(?:踏踏实实|安安稳稳|倒|总算|一|不多时|这一觉|便|才|就(?:这样|这么|此)?|又|再|终于|渐渐|慢慢|沉沉|和衣|躺下|一直|地)*$/u;
 // Only immediately linked, subjectless actions may carry an explicit
 // sleeper across a preparation or a manner adverb. These never establish
 // sleep on their own, and a new actor cannot be swallowed by a wildcard.
@@ -28,7 +32,7 @@ const stillAwake = /醒着|睁着眼|无眠|未眠|睡不着|合不上眼|(?:未
 // established rest. Only a whole-night modifier counts as time passing.
 const quietInterval = /^(?:你)?(?:((?:这|整整?)?一(?:夜|宿|晚)(?:里|间)?)|中间|其间|中途)?(?:你)?(?:也|都|始终|并|再)*(?:没(?:有)?|未曾?|不曾|无)(?:听[到见]|人|动静|声响)/u;
 const playerSubject = /(?:你|知宥)(?!的|身[旁边后]|旁边|面前|眼前|对面|背后)/u;
-const playerAwakens = /(?:你|知宥)(?:终于|这才|才|又|再)?(?:醒来|醒转|醒了|睁开眼)/u;
+const playerAwakens = /(?:你|知宥)(?:终于|这才|才|又|再|一)?(?:醒来|醒转|醒了|睁开眼|睁眼)/u;
 const forcedWake = /(?:把|将)(?:你|知宥)[唤叫喊惊摇吵震拍弄]醒|[唤叫喊惊摇吵震拍弄]醒了?(?:你|知宥)|(?:你|知宥)(?:被|让).+[唤叫喊惊摇吵震拍弄]醒|(?:你|知宥)(?:突然|猛然|忽然|半夜|中途)醒/u;
 
 function withoutSpeech(text: string) {
@@ -65,7 +69,32 @@ function playerRest(before: string, after: string) {
 
 // Only direct instructions count. A posture by itself is not an
 // instruction to sleep, and a rest cannot override an explicit refusal.
-export function requestsSleep(action: string) {
+// A day without a month cannot roll over into next month.
+function datedRest(clause: string, state?: WorldState) {
+  const match = /歇[到至]((?:顺治六年)?(?:[正一二三四五六七八九十\d]+月)?(?:初?[一二三四五六七八九十廿]{1,3}|\d{1,2})日?)(?![一二三四五六七八九十\d月点时刻:])/u.exec(clause);
+  if (!state || !match || /若|倘|如果|要是|假如|能否|可否|是否|可不可以|吗|[?？]/u.test(clause)) return;
+  const before = clause.slice(0, match.index);
+  if (/不如|能不能|可不可以|是不是|想问|打算|希望|也许|假使|假设/u.test(before) || !playerRest(before, "") || negatedRest.test(before) || directedOrConditional.test(before) ||
+      other.test(before) || indirect.test(before) || /你|船夫|船家/u.test(before)) return;
+  const now = getStoryMoment(state);
+  for (let days = 1; days <= 31; days++) {
+    const minutes = days * 1440 - now.minute_of_day;
+    try {
+      const target = addStoryMinutes(now, minutes);
+      if (!match[1]!.includes("月") && target.date.month !== now.date.month) return;
+      if (!wakeDateMatches(match[1]!, target, true)) continue;
+      const clock = /^(?:清晨|凌晨|上午|早上)?([子丑寅卯辰巳午未申酉戌亥][初正](?:[一二三]刻)?|\d{1,2}:\d{2})/u.exec(clause.slice(match.index + match[0].length));
+      const minute = clock && storyMinuteForLabel(clock[1]!);
+      if (minute == null) return { target, minutes, dateOnly: true };
+      return { target: addStoryMinutes(target, minute), minutes: minutes + minute };
+    } catch (error) {
+      if (!(error instanceof RangeError)) throw error;
+      return;
+    }
+  }
+}
+
+export function requestsSleep(action: string, state?: WorldState) {
   // A reference to something done before bed is not a request to go to
   // bed. Keep a later explicit instruction in the same clause intact.
   const clauses = withoutSpeech(action).replace(/(?:入睡|睡觉|睡下|睡着|睡|就寝|歇息)(?:之|以)?前/gu, "")
@@ -74,6 +103,10 @@ export function requestsSleep(action: string) {
   for (const [index, clause] of clauses.entries()) {
     // A bare request to stay the night is different from checking in
     // and then doing something else in the room.
+    if (datedRest(clause, state) && !/^(?:如果|若|要是|假如|倘)/u.test(clauses[index - 1] ?? "")) {
+      intent = "overnight";
+      continue;
+    }
     const verb = restAction.exec(clause) ?? (index === clauses.length - 1 ?
       /(?:住下|留宿|投宿)(?:一晚|一夜|一宿)?[吧了]?$/u.exec(clause) : null);
     if (!verb) {
@@ -107,18 +140,21 @@ function wakeDateMatches(date: string, target: StoryMoment, nextDay: boolean) {
 
 /** A requested wake-up fixes the turn's end only when it is the last
  * action. Do not use an appointment, a rough time or a later errand. */
-export function requestedWakeTarget(ctx: StoryContext): { target: StoryMoment; minutes: number } | undefined {
+export function requestedWakeTarget(ctx: StoryContext): { target: StoryMoment; minutes: number; dateOnly?: boolean } | undefined {
   const { state, command } = ctx;
   if (command.command_type !== "player_action" || ctx.decision || ctx.fate || ctx.banquet_check ||
-      pendingFirstDream(state) || shouldRollFate(state) || !requestsSleep(command.payload.text)) return;
+      pendingFirstDream(state) || shouldRollFate(state) || !requestsSleep(command.payload.text, state)) return;
   const clauses = withoutSpeech(command.payload.text).normalize("NFKC").replace(/[ \t]+/gu, "")
     .split(/[,、。;!\n]/u).filter(Boolean);
   // A conditional instruction to stop on interruption is not another
   // planned action. Remove only an explicit stop at the end.
-  if (/^(?:若|如|倘|要是|万一)/u.test(clauses.at(-2) ?? "") && /^(?:便|就|则)?先?停(?:下|住)?$/u.test(clauses.at(-1) ?? "")) {
+  if (/^(?:若|如|倘|要是|万一|有事|有人找)/u.test(clauses.at(-2) ?? "") && /^(?:便|就|则)?先?(?:停(?:下|住)?|叫醒?我)$/u.test(clauses.at(-1) ?? "")) {
     clauses.splice(-2);
   } else if (/^(?:(?:若|如|倘|要是|万一).+停(?:下|住)?|先?停在(?:醒来|起身|起床)(?:的时候|时)?)$/u.test(clauses.at(-1) ?? "")) clauses.pop();
+  if (/^(?:若|如|倘|要是|万一)?(?:有事|有人找我?)(?:就|便)?(?:叫醒?我|先?停下)$/u.test(clauses.at(-1) ?? "")) clauses.pop();
   const last = clauses.pop() ?? "";
+  const dated = datedRest(last, state);
+  if (dated) return dated;
   const mark = /[子丑寅卯辰巳午未申酉戌亥][初正](?:[一二三]刻)?|(?<!\d)\d{1,2}:\d{2}/u.exec(last);
   if (!mark) return;
   const minute = storyMinuteForLabel(mark[0]);
@@ -186,10 +222,12 @@ export function witnessedSleep(proposal: NarrativeProposal, resumingDream = fals
   for (const block of proposal.blocks) {
     if (block.kind !== "narration") {
       unattributed = false;
+      if (mode === "requested" && !slept) player = false;
       bedtime = undefined;
       continue;
     }
-    const text = sleepNarration(block.text);
+    // Strip only an environmental sound, never a perceived sleeper.
+    const text = sleepNarration(block.text).replace(/听(?:着|见|到)(?:院里|窗外|屋外|外头)?的?(?:风雪|风|水|雨|流水)声/gu, "");
     let chain = false;
     for (const clause of text.split(/[，、,。；！\n]/u).map(c => c.trim()).filter(Boolean)) {
       const linked: boolean = chain;
@@ -258,8 +296,12 @@ export function witnessedSleep(proposal: NarrativeProposal, resumingDream = fals
         continue;
       }
       const explicit = playerSubject.exec(clause);
+      const continuedRest = mode === "requested" && player && (
+        (sleep?.[0] === "一觉" && /^(?:这|那)?$/u.test(prefix)) ||
+        (rest?.[0].startsWith("躺下") && /^(?:枕着|裹紧)[^，。]{1,6}$/u.test(prefix))
+      );
       if (explicit) player = true;
-      else if (rest && !implicitSleep.test(prefix)) {
+      else if (rest && !continuedRest && !implicitSleep.test(prefix)) {
         if (linked && bedtimePrefix.test(prefix) && !uncertain.test(clause)) {
           // An additional preparatory verb keeps the actor but does not
           // license the implicit overnight transition of a direct bedtime.
@@ -297,17 +339,18 @@ export function witnessedSleep(proposal: NarrativeProposal, resumingDream = fals
 export function sleepClosureError(ctx: StoryContext, proposal: NarrativeProposal): string | undefined {
   const { state, command } = ctx;
   const { ruling: change, response_point: point } = proposal;
-  const day = change?.closed_day;
+  const overnight = change?.sleep?.outcome === "overnight_completed";
+  const day = change?.sleep ? undefined : change?.closed_day;
   const finished = change?.story_flags?.includes("first_dream_done");
   const first = change?.milestones?.includes("player_first_sleep");
-  if (command.command_type === "fast_forward" && (day !== undefined || finished || first)) {
+  if (command.command_type === "fast_forward" && (change?.sleep || day !== undefined || finished || first)) {
     return "Waiting did not authorize sleep closure";
   }
   // Skipping a night changes the calendar even when the host omits
   // closed_day. Dream continuations and locked outcomes have their own rules.
   const minutes = change?.minutes ?? proposal.events.reduce((n, e) =>
     e.type === "time_elapsed" || e.type === "story_time_advanced" ? n + e.minutes : n, 0);
-  const requested = command.command_type === "player_action" && requestsSleep(command.payload.text);
+  const requested = command.command_type === "player_action" && requestsSleep(command.payload.text, state);
   if (command.command_type === "player_action" && !ctx.decision && !ctx.fate &&
       !pendingFirstDream(state) && !requested &&
       (minutes >= 180 || proposal.blocks.some(b => b.kind === "narration" &&
@@ -315,10 +358,23 @@ export function sleepClosureError(ctx: StoryContext, proposal: NarrativeProposal
       witnessedSleep(proposal)) {
     return "Unauthorized sleep closure";
   }
+  const quote = change?.sleep?.authorization_quote;
+  if ((quote && (command.command_type !== "player_action" || !command.payload.text.includes(quote))) ||
+      (overnight && !requested && !(pendingFirstDream(state) && finished))) return "Unauthorized sleep closure";
+  if (overnight) {
+    const prose = proposal.blocks.filter(b => b.kind === "narration").map(b => sleepNarration(b.text)).join("");
+    // A protocol result can stand alone, but cannot contradict an explicit short rest or another sleeper.
+    if (/(?:听见|看着|听到)?(?:他|她|伙计|掌柜|船夫|翩翩)(?:也|已经|早已|渐渐|沉沉)*睡(?:着|去|了|熟|得|到)/u.test(prose) &&
+        !witnessedSleep(proposal, false, "requested")) return "Missing narrated sleep or awakening for closed_day";
+    const contradiction = prose.split(/假寐|小睡|打了个盹|通宵|一[夜宿]未眠|合不上眼|守夜未睡|(?:你|知宥).{0,5}守夜/u);
+    if (minutes < 180 || (contradiction.length > 1 && !/(?:你|知宥|后来|终于|又|才).{0,6}(?:睡着|睡实|入睡|睡去)/u.test(contradiction.at(-1)!)))
+      return "Insufficient overnight interval for closed_day";
+  }
   const wake = requested && requestedWakeTarget(ctx);
-  if (wake && minutes !== wake.minutes && witnessedSleep(proposal, false, "requested") &&
+  if (wake && (wake.dateOnly ? minutes < wake.minutes || minutes >= wake.minutes + 1440 : minutes !== wake.minutes) &&
+      (overnight || day !== undefined || (!change?.sleep && witnessedSleep(proposal, false, "requested"))) &&
       !(minutes < wake.minutes && interruptedSleep(proposal))) return "Elapsed time differs from requested wake time";
-  if (!change || day === undefined) return;
+  if (!change || (!overnight && day === undefined)) return;
   const current = closedDayFor(state);
   const now = getStoryMoment(state);
   let end;
@@ -327,9 +383,10 @@ export function sleepClosureError(ctx: StoryContext, proposal: NarrativeProposal
     if (error instanceof RangeError) return "Time elapsed outside the authorized interval";
     throw error;
   }
-  if (day < current || day > Math.min(15, stageForDate(end.date) - 1)) return "Invalid closed_day interval";
+  const computed = Math.min(15, stageForDate(end.date) - 1);
+  if (day !== undefined && (day < current || day > computed)) return "Invalid closed_day interval";
   if (day === current) return;
-  if (point.type !== "free_action" || proposal.decision || ctx.decision || ctx.fate || ctx.banquet_check ||
+  if ((point.type !== "free_action" && !(overnight && computed <= current)) || proposal.decision || ctx.decision || ctx.fate || ctx.banquet_check ||
       change.request_fate || shouldRollFate(state)) return "Pending scene blocks closed_day";
   const dream = firstDreamRecord(change.notes);
   const pending = pendingFirstDream(state);
@@ -344,7 +401,8 @@ export function sleepClosureError(ctx: StoryContext, proposal: NarrativeProposal
   const crossesNight = compareStoryDates(end.date, start.date) > 0 ||
     (start.minute_of_day < 360 && compareStoryMoments(end, start) >= 180 && end.minute_of_day >= 360);
   if (!crossesNight || compareStoryMoments(end, start) < 180) return "Insufficient overnight interval for closed_day";
-  if (!witnessedSleep(proposal, !!resuming, requested ? "requested" : "overnight")) return "Missing narrated sleep or awakening for closed_day";
+  if (!overnight && !witnessedSleep(proposal, !!resuming, requested ? "requested" : "overnight"))
+    return requested || resuming ? "Missing narrated sleep or awakening for closed_day" : "Unauthorized sleep closure";
 }
 
 /** Once a new turn touches legacy evidence, preserve the previous counter

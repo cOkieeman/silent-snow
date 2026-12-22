@@ -3,6 +3,7 @@ import { ZodIssueCode, type ZodIssue } from "zod";
 // Zod record keys and unrecognized keys can be arbitrary model or player text.
 // Only field names declared by the engine may appear in a diagnostic path.
 const fields = new Set(`
+closed_day id episode_recap episode_recaps reflection_notes from_turn to_turn zhiyou_only anchors active_stage sleep authorization_quote at_date question_from_block key_items arsenic fan returned status exchanges key_item held_by sachet intent via
   ruling earlier_contact supplement_stage notes memories shared npc relationship items_received items_given maps request_fate gate_wine onset_day ice_rescue authored_passage
   dispatches appointments stage proposer place summary at
   host fate_requested fate_survived inspection_result suggested_actions

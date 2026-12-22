@@ -15,7 +15,7 @@ const proseFields = new Set([
 const proseLists = new Set(["facts", "notes"]);
 
 type RepairKind = "unescaped_quote" | "trailing_comma";
-export type ModelOutputRepair = RepairKind | "raw_line_break" | "empty_question_slots";
+export type ModelOutputRepair = RepairKind | "raw_line_break" | "empty_question_slots" | "missing_closing_brace" | "hoisted_presentation" | "deduped_waited_minutes" | "omitted_completed_closed_day" | "question_from_block" | "player_echo";
 type SyntaxKind = RepairKind | "empty_document" | "non_json_prose" | "truncated" | "trailing_content" |
   "invalid_escape" | "invalid_separator" | "invalid_syntax";
 
@@ -149,11 +149,11 @@ function repairFormatting(body: string, repairs: Set<ModelOutputRepair>): string
   return parts.join("");
 }
 
-function record(input: unknown): input is Record<string, unknown> {
+export function record(input: unknown): input is Record<string, unknown> {
   return input !== null && typeof input === "object" && !Array.isArray(input);
 }
 
-function normalizePresentation(value: unknown): unknown {
+export function normalizePresentation(value: unknown): unknown {
   if (!record(value)) return value;
   if (Object.hasOwn(value, "kind")) return [value];
   if (Object.keys(value).some(key => key !== "expression" && key !== "cg")) return value;
@@ -175,8 +175,27 @@ export function discardUnavailablePresentation(
   }
 }
 
+function closable(body: string) {
+  if (!body.startsWith("{") || !body.endsWith("}")) return false;
+  const stack: string[] = [];
+  let quoted = false, escaped = false;
+  for (const c of body) {
+    if (escaped) escaped = false;
+    else if (quoted && c === "\\") escaped = true;
+    else if (c === '"') quoted = !quoted;
+    else if (!quoted && (c === "{" || c === "[")) stack.push(c);
+    else if (!quoted && (c === "}" || c === "]") && stack.pop() !== (c === "}" ? "{" : "[")) return false;
+  }
+  if (quoted || escaped || stack.join("") !== "{") return false;
+  try {
+    const obj = JSON.parse(body + "}");
+    return Array.isArray(obj.blocks) && record(obj.ruling);
+  } catch { return false; }
+}
+
 export function decodeModelOutput(
   text: string, normalizeProposalFields = true, onRepair?: (kind: ModelOutputRepair) => void,
+  options: { allowOuterBraceClosure?: boolean } = {},
 ): unknown {
   // Remove only recognized wrapper text around the whole JSON document. Never select
   // one candidate from several objects, discard extra JSON keys, or infer missing content.
@@ -185,7 +204,9 @@ export function decodeModelOutput(
   const body = (wholeFence.exec(wrapped)?.[1] ?? wrapped).trim();
   let result: unknown;
   try {
-    result = JSON.parse(body);
+    const close = options.allowOuterBraceClosure && closable(body);
+    result = JSON.parse(close ? body + "}" : body);
+    if (close) onRepair?.("missing_closing_brace");
   } catch (error) {
     const repairs = new Set<ModelOutputRepair>();
     const repaired = repairFormatting(body, repairs);
@@ -211,7 +232,7 @@ export function decodeModelOutput(
         onRepair?.("empty_question_slots");
       }
       if (result.ruling.decision === null) delete result.ruling.decision;
-      if (result.ruling.presentation === null) delete result.ruling.presentation;
+      if (result.ruling.presentation === null && !Object.hasOwn(result, "presentation")) delete result.ruling.presentation;
       else if (Object.hasOwn(result.ruling, "presentation")) result.ruling.presentation = normalizePresentation(result.ruling.presentation);
     }
     if (normalizeProposalFields) {

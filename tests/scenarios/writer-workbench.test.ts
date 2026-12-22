@@ -665,7 +665,7 @@ it("filters advice at an anonymous wall and restores each branch's approved advi
   const secondActions = ["轻声问那人是否受了寒", "退开半步看门外积雪", "报上自己的姓名"];
   const { runtime, repo, http } = await boot([
     { ...quiet, blocks: [{ kind: "dialogue", speaker: "unknown", text: "外头有人么？墙砖里都透着风。" }],
-      suggested_actions: [...firstActions, "问林翩翩为何不出门", "试着 say 你好", "问问何时解锁插图",
+      suggested_actions: [...firstActions.map(text => ({ text })), { text: "问林翩翩为何不出门" }, "试着 say 你好", "问问何时解锁插图",
         "想知道".repeat(12)] },
     { ...quiet, blocks: [{ kind: "dialogue", speaker: "unknown", text: "不妨轻些说，莫叫旁人听见。" }],
       suggested_actions: secondActions },
@@ -676,6 +676,10 @@ it("filters advice at an anonymous wall and restores each branch's approved advi
   await waitTurn(runtime, cid, first.turn_id!, t => t.phase === "committed");
   const afterFirst = await runtime.getPlayerState(cid);
   expect(afterFirst.suggested_actions).toEqual(firstActions);
+  expect(afterFirst).not.toHaveProperty("suggestions");
+  expect((await runtime.getLastTurnTrace(cid))?.suggestions).toEqual({
+    source: "auxiliary", received: 6, unwrapped: 3, filtered: 4,
+  });
   expect(afterFirst.stage.visibility_mode).toBe("unknown_voice");
   expect(JSON.stringify(afterFirst)).not.toContain("林翩翩");
   const trace = await runtime.getLastTurnTrace(cid);

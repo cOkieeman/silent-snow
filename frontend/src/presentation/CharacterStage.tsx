@@ -24,8 +24,6 @@ interface CharacterStageProps {
   scene: SceneMeta;
   routeKey?: string;
   mode: 'desktop' | 'mobile-immersive';
-  mobileGaze?: boolean;
-  desktopGaze?: boolean;
   reducedMotion?: boolean;
   demoPreviewSpriteId?: string | null;
   onDemoPreviewSprite?: (assetId: string) => void;
@@ -135,8 +133,6 @@ export function CharacterStage({
   scene,
   routeKey = '',
   mode,
-  mobileGaze = false,
-  desktopGaze = false,
   reducedMotion = false,
   demoPreviewSpriteId,
   onDemoPreviewSprite,
@@ -286,7 +282,7 @@ export function CharacterStage({
 
   return (
     <div
-      className={`stage-root mode-${mode} mood-${timeMood} ${mobileGaze ? 'is-mobile-gaze' : ''} ${desktopGaze ? 'is-desktop-gaze' : ''}`}
+      className={`stage-root mode-${mode} mood-${timeMood}`}
       onClick={onStageClick}
       role={onStageClick ? 'button' : undefined}
       tabIndex={onStageClick ? 0 : undefined}
@@ -318,7 +314,7 @@ export function CharacterStage({
           key={`bg-shown-${shownBg.asset_id}`}
           className={`stage-bg-layer ${canShowCharacter ? 'is-dimmed' : ''}`}
           initial={{ opacity: prevBg ? 0.25 : 0 }}
-          animate={{ opacity: desktopGaze ? 0.92 : canShowCharacter ? 0.68 : 0.78 }}
+          animate={{ opacity: canShowCharacter ? 0.68 : 0.78 }}
           transition={TRANSITION_SCENE}
           style={backgroundStyle(shownBg, scene.location_label)}
         />

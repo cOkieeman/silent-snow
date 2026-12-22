@@ -308,6 +308,13 @@ describe("v27.0 author materials", () => {
     expect(writer.user).toContain("固定开场已经交付，从玩家当前行动接续");
     expect(writer.user).not.toContain("让高个实际开口抱怨");
   });
+  it.each([gateOpening, gateOpening.replace("二十五岁，", "二十七岁。"), "城门前。\r\n雪停了。", "永定门外又下雪了。"])("checks opening delivery %#", async text => {
+    const index = createStoryIndex({ readText });
+    index.gateNarration = async () => " 城门前。\n雪停了。 ";
+    const ctx = context("S01");
+    ctx.history = [{ block_id: "opening", turn_id: "t", candidate_id: "c", kind: "narration", seq: 0, text }];
+    expect((await buildStoryContext(index, ctx)).writer.user.includes("固定开场已经交付")).toBe(!text.startsWith("永定门外"));
+  });
   it("retains section references and retrieves neighboring entries including a chunk boundary", async () => {
     const index = createStoryIndex({ readText });
     const tutorial = await index.section("详本/10.md","第三段 偷听教学");

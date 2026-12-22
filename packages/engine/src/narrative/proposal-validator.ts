@@ -118,7 +118,7 @@ export function validateProposal(input: unknown, ctx: StoryContext): NarrativePr
   }
   if (p.ruling && p.events.length) reject("proposal mixes host ruling with legacy events", "ruling 与旧格式 events 不可混用。");
   const sleepError = sleepClosureError(ctx, p);
-  if (sleepError) reject(sleepError, sleepCorrection);
+  if (sleepError) reject(sleepError, sleepCorrection(sleepError));
   if (p.decision && (ctx.decision?.raw_roll != null || ctx.fate)) reject("proposal decision attempts to reopen locked roll", "骰值已经锁定，请删去 decision，按原成败后果写正文。");
   if (p.decision?.kind === "gate_eavesdropping") {
     if (!ctx.state.gate_queue) reject("proposal gate tutorial outside gate queue", "已经离开城门队伍，请删去偷听教学判定。");

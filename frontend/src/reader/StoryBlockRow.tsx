@@ -75,6 +75,7 @@ interface StoryBlockRowProps {
   isFresh: boolean;
   typewriterReveal?: boolean;
   revealPhase?: BlockRevealPhase;
+  visibleParagraphCount?: number;
   onRevealComplete?: (blockId: string) => void;
   busy: boolean;
   turnAction: TurnActionContext | null;
@@ -99,6 +100,7 @@ export const StoryBlockRow = memo(function StoryBlockRow({
   isFresh,
   typewriterReveal = false,
   revealPhase,
+  visibleParagraphCount,
   onRevealComplete,
   busy,
   turnAction,
@@ -242,16 +244,26 @@ export const StoryBlockRow = memo(function StoryBlockRow({
 
     if (block.kind === 'narration') {
       // Use the completed line's voice from the first character of the reveal.
-      const paras = hostLines ? splitVoiceLines(displayText) : displayText
+      const allParas = hostLines ? splitVoiceLines(displayText) : displayText
         .split(/\r?\n\s*\r?\n/)
         .map((p) => p.trim())
         .filter(Boolean);
+      const isSteppedOpening = visibleParagraphCount !== undefined;
+      const paras = isSteppedOpening
+        ? allParas.slice(0, Math.max(1, visibleParagraphCount))
+        : allParas;
       return (
         <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
           {paras.map((para, pIdx) => (
             <p
               key={`${block.block_id}_${pIdx}`}
-              className={hostLines?.has(pIdx) ? 'story-narration story-host-voice' : 'story-narration'}
+              className={[
+                'story-narration',
+                hostLines?.has(pIdx) ? 'story-host-voice' : '',
+                isSteppedOpening ? 'is-opening-step-para' : ''
+              ]
+                .filter(Boolean)
+                .join(' ')}
             >
               {para}
             </p>

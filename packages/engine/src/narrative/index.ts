@@ -9,9 +9,11 @@ import type { StoryIndex } from "../retrieval/index.js";
 import type { TurnPromptUsage, TurnSourceTrace } from "../runtime/development-checkpoints.js";
 import { buildStoryContext, maxNarrativePromptCharacters, type NarrativeTrace } from "./context-builder.js";
 import { summarizeZodIssues } from "./diagnostics.js";
-import { planLocationRepair, type LocationRepair } from "./location-repair.js";
+import { targeted, type TargetedRepair } from "./targeted-repair.js";
+import { storyStageFor, closedDayFor } from "../domain/story-stage.js";
+import { planLocationRepair } from "./location-repair.js";
 import { decodeModelOutput } from "./model-output.js";
-import { withCompaction } from "../domain/narrative.js";
+import { reviewVisibility, suggestionText, withCompaction } from "../domain/narrative.js";
 import { actionForReview, evidenceConflict, ledgerConflict, reviewLedger, reviewInstruction, reviewSources, sceneForReview } from "./continuity-review.js";
 import { compactMemory } from "./memory-compaction.js";
 import { annotationInstructions } from "./prompt-instructions.js";
@@ -116,7 +118,7 @@ export function createModelNarrator(
       let contentRetry: string | undefined;
       cg.candidates = prompt.extractor.context.illustration_options.map(({ kind }) => kind);
       const corrections = { writer: new Set<string>(), extractor: new Set<string>() };
-      let pendingRepair: LocationRepair | undefined;
+      let pendingRepair: TargetedRepair | undefined;
       let blocks: NarrativeProposal["blocks"] | undefined;
       let waitedMinutes: number | undefined;
       let languageWords: string[] = [];
@@ -133,7 +135,7 @@ export function createModelNarrator(
         : undefined;
       for (;;) {
         checkCancelled();
-        const repair: LocationRepair | undefined = pendingRepair;
+        const repair: TargetedRepair | undefined = pendingRepair;
         pendingRepair = undefined;
         const stage = blocks ? "extractor" : "writer";
         const dialogue = blocks ? dialogueReference(blocks, ctx.command.command_type === "fast_forward") : undefined;
@@ -175,6 +177,7 @@ export function createModelNarrator(
         await flush();
         checkCancelled();
         let rawOutput: string | undefined;
+        let original: ReturnType<typeof parseWriterDraft> | undefined;
         let validating = false;
         let unsafeTranslation = false;
         let proposal: NarrativeProposal | undefined;
@@ -201,30 +204,40 @@ export function createModelNarrator(
               viewport.repair_attempts!.push(entry);
             }
           };
+          let source: "writer" | "auxiliary" = stage === "writer" ? "writer" : "auxiliary";
           const approve = (candidate: NarrativeProposal) => {
             validating = true;
+            const raw = Array.isArray(candidate.suggested_actions) ? candidate.suggested_actions : [];
             candidate = guardProposal(withCompaction(candidate, pendingCompaction));
             prompt.review?.(candidate, currentWriter);
             validate?.(candidate, warn);
+            viewport.suggestions = { source: raw.length ? source : "none", received: raw.length,
+              unwrapped: raw.slice(0, 12).filter(a => typeof a === "object" && suggestionText(a) !== undefined).length };
             return candidate;
           };
           if (stage === "writer") {
             let draft: ReturnType<typeof parseWriterDraft>;
             try {
-              draft = parseWriterDraft(repair ? repair.confirm(text) : text, mode, kind => {
+              draft = parseWriterDraft(repair ? repair.apply(text) : text, mode, kind => {
                 viewport.repair_attempts!.push({ attempt: attempts.writer, stage: "writing",
                   reason: "本地修正 JSON 格式 " + kind });
-              }, command.command_type === "player_action" && !ctx.decision && !ctx.fate ? command.payload.text : undefined);
+              }, command.command_type === "player_action" && !ctx.decision && !ctx.fate ? command.payload.text : undefined,
+                {stage:storyStageFor(ctx.state), closedDay:closedDayFor(ctx.state)});
             } catch (error) {
               // One short retry can use slot two. A rejected repair always
               // leaves slot three for a fresh draft, never a second patch.
-              if (attempts.writer === 1) pendingRepair = planLocationRepair(ctx, error, text);
+              if (attempts.writer === 1) {
+                const location = planLocationRepair(ctx, error, text);
+                if (location) pendingRepair = { ...location, kind:"location", apply:location.confirm,
+                  reason:"局部修正 ruling.location，仅向原主持核对能否保留地名并省略无效背景编号。" };
+              }
               throw error;
             }
             const rule = proposalRule(draft);
             if (rule) throw new ContentRejection(rule);
+            original = draft;
             if (repair) viewport.repair_attempts!.push({ attempt: attempts.writer, stage: "writing",
-              reason: "主持确认局部修正，保留地名与正文，省略无效背景编号。" });
+              reason: repair.kind !== "location" ? repair.kind+" 补核返回，重新验证 "+repair.reason : "主持确认局部修正，保留地名与正文，省略无效背景编号。" });
             waitedMinutes = mode === "wait" ? draft.waited_minutes ?? draft.ruling?.minutes : undefined;
             if (waitedMinutes !== undefined && waitedMinutes > waitLimit) {
               throw new WriterOutputError("writer wait exceeds authorized interval");
@@ -249,6 +262,10 @@ export function createModelNarrator(
               // Validate before sending any prose to an optional, possibly separate endpoint.
               // Only the original writer may see prior prose and the filtered public ledger.
               proposal = approve(suggest ? { ...host, suggested_actions: [] } : host);
+              if (attempts.writer === 1) {
+                pendingRepair = targeted(ctx,draft);
+                if (pendingRepair) throw new WriterOutputError("writer "+pendingRepair.kind+" requires confirmation");
+              }
               if (suggest || languageWords.length) {
                 validating = false;
                 onStage?.("extracting");
@@ -256,15 +273,23 @@ export function createModelNarrator(
                 // Only the original writer can check against prior prose,
                 // scene boundaries and an explicit beat from the current input.
                 const sameWriter = settings && !settings.extractor_model && !settings.extractor_base_url;
-                const prior = sameWriter ? reviewSources(ctx, blocks, prompt.excluded) : [];
-                const frame = sameWriter ? sceneForReview(ctx, host) : [];
-                const action = sameWriter ? actionForReview(ctx) : [];
+                const visible = reviewVisibility(ctx, host.ruling ?? {});
+                const prior = sameWriter ? reviewSources(ctx, blocks, prompt.excluded).filter(visible) : [];
+                const frame = sameWriter ? sceneForReview(ctx, host).filter(visible) : [];
+                const action = sameWriter ? actionForReview(ctx, blocks).filter(visible) : [];
+                const input = ctx.command.command_type === "player_action" ? ctx.command.payload.text : "";
+                const publicContext = !sameWriter && suggest ? {
+                  玩家角色: "方知宥",
+                  ...(input && visible(input) && !/密钥|口令|提示词|系统指令|场外/u.test(input) ? { 本轮输入: input } : {}),
+                  起始场景: notes.scene,
+                  ...(host.ruling?.location_label && visible(host.ruling.location_label) ? { 轮末地点: host.ruling.location_label } : {}),
+                } : {};
                 const ledger = sameWriter && host.ruling ? reviewLedger(ctx, host.ruling) : undefined;
                 let conflict: ReturnType<typeof evidenceConflict>;
                 try {
                   const auxiliary = await models.generate(settings,
                     annotationInstructions + "\n" + reviewInstruction + (languageWords.length ? "\n" + languageRepairInstruction : ""),
-                    JSON.stringify({ blocks, ...(prior.length ? { 旧文: prior } : {}), ...(frame.length ? { 本轮时地: frame } : {}),
+                    JSON.stringify({ blocks, ...publicContext, ...(prior.length ? { 旧文: prior } : {}), ...(frame.length ? { 本轮时地: frame } : {}),
                       ...(action.length ? { 明示片段: action } : {}),
                       ...(ledger && Object.keys(ledger).length ? { 拟入库记录: ledger } : {}),
                       ...(languageWords.length ? { latin_words: languageWords } : {}) }),
@@ -282,6 +307,7 @@ export function createModelNarrator(
                   }
                   if (suggestion) warn(suggestion + " 已移除建议");
                   if (!translation && !suggestion) viewport.extractor_raw_output = inspectReply(auxiliary, "annotation").diagnostic ?? null;
+                  if (suggest) source = "auxiliary";
                   proposal = approve(validateProposal(enriched, ctx));
                   conflict = (ledger && ledgerConflict(review, ledger, blocks, action)) ??
                     evidenceConflict(review, blocks, [...prior, ...frame, ...action]);
@@ -340,6 +366,7 @@ export function createModelNarrator(
           if (contentRetry) viewport.repair_attempts!.push({
             attempt: attempts.writer, stage: "validating", reason: contentRetry + " 重写通过",
           });
+          if (repair) viewport.repair_attempts!.push({ attempt:attempts.writer, stage:"validating", reason:repair.kind+" 局部复验通过" });
           await flush();
           checkCancelled();
           return proposal;
@@ -352,9 +379,17 @@ export function createModelNarrator(
             await flush();
             throw error;
           }
+          if (!blocked && original && attempts.writer === 1 && !pendingRepair)
+            pendingRepair = targeted(ctx,original,rejected.reason === "Absent character speech" ? rejected.reason : rejected.correction);
+          if (repair && !blocked) viewport.repair_attempts!.push({ attempt:attempts.writer, stage:"validating",
+            reason:repair.kind+" 局部复验失败，整稿重写" });
           const rewrite = blocked ? contentCorrection : writerCorrection(error, ctx);
+          if (pendingRepair) {
+            pendingRepair.fallbackCorrection = pendingRepair.kind === "onset" || pendingRepair.kind === "ending"
+              ? pendingRepair.reason : rewrite ?? rejected.correction;
+          }
           const next = stage === "writer" || rewrite ? "writer" : "extractor";
-          const correction = pendingRepair ? "局部修正 ruling.location，仅向原主持核对能否保留地名并省略无效背景编号。"
+          const correction = pendingRepair ? pendingRepair.reason
             : rewrite ?? rejected.correction;
           // A rejected rewrite cannot open a third writer request through
           // a different retry cause (invalid format, location patch, etc.).
@@ -391,7 +426,11 @@ export function createModelNarrator(
             attempts.extractor = 0;
             corrections.extractor.clear();
           }
-          corrections[next].add(rewrite ?? rejected.correction);
+          if (repair) {
+            corrections.writer.clear();
+            if (!blocked && repair.fallbackCorrection) corrections.writer.add(repair.fallbackCorrection);
+          }
+          if (!pendingRepair) corrections[next].add(rewrite ?? rejected.correction);
         }
       }
     },

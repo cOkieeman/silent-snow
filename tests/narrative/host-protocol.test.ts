@@ -29,6 +29,7 @@ const ruling = { minutes: 17, gate_queue: false, location: "city_street", locati
   facts: ["有人留了线。"], notes: ["掌柜另有约定。"], items_received: ["丝线"],
   memories: [{ npc: "dyer", fact: "客人来过。" }] };
 const index = createStoryIndex(storySource);
+const publicFrame = { 玩家角色: "方知宥", 本轮输入: "我去一趟染坊。", 起始场景: expect.any(Object), 轮末地点: "西巷染坊" };
 
 function run(draft: unknown, annotation?: unknown, context = ctx, controller = new AbortController()) {
   const calls: { role: string; user: string }[] = [];
@@ -114,7 +115,7 @@ describe("host-owned rulings", () => {
     });
     expect(roles).toEqual(["writer", "writer", "validate", "extractor", "validate"]);
     expect(JSON.parse(requests[1]!)).toEqual({ location: ruling.location_label, location_label: ruling.location_label });
-    expect(JSON.parse(requests[2]!)).toEqual({ blocks });
+    expect(JSON.parse(requests[2]!)).toEqual({ blocks, ...publicFrame });
     expect(errors).toEqual(["writer schema: $.ruling.location=invalid_enum_value"]);
     expect(traces.at(-1)?.writer_raw_output).toBe(raw);
     expect(result.blocks).toEqual(blocks);
@@ -186,7 +187,7 @@ describe("host-owned rulings", () => {
     const writer = JSON.parse(calls[0]!.user);
     expect(writer.近期经过).toEqual([{ 内容: "巷口有一座染坊。" }]);
     expect(writer.主持记录).toMatchObject({ ...ctx.state.host, 专长: "social" });
-    expect(JSON.parse(calls[1]!.user)).toEqual({ blocks });
+    expect(JSON.parse(calls[1]!.user)).toEqual({ blocks, ...publicFrame });
     expect(approveNarrative(ctx, approved).events[0]).toEqual({ type: "host_recorded", change: ruling });
   });
 
@@ -207,7 +208,7 @@ describe("host-owned rulings", () => {
     const original = [{ kind: "narration", text: "染坊里还有半 morning 的活。" }];
     const { calls, proposal } = run({ blocks: original, ruling }, { language_repairs: { morning: "晌", 活: "命" } });
     expect(await proposal).toMatchObject({ blocks: [{ text: "染坊里还有半晌的活。" }], ruling });
-    expect(JSON.parse(calls[1]!.user)).toEqual({ blocks: original, latin_words: ["morning"] });
+    expect(JSON.parse(calls[1]!.user)).toEqual({ blocks: original, ...publicFrame, latin_words: ["morning"] });
   });
 
   it("asks for a clean draft if the optional translator omits the word", async () => {
@@ -255,4 +256,12 @@ describe("host-owned rulings", () => {
     expect(() => parseWriterDraft(JSON.stringify({ blocks, ruling, waited_minutes: 9 }), "wait")).toThrow(WriterOutputError);
     expect(() => parseWriterDraft(JSON.stringify({ blocks, ruling: { raw_roll: 20 } }))).toThrow(WriterOutputError);
   });
+});
+
+it.each(["writer", "auxiliary", "none"])("traces suggested actions from %s", async source => {
+  const actions = { suggested_actions: source === "none" ? [] : [{ text: "再看看那捆线。" }] };
+  const result = run({ blocks, ruling: { ...ruling, ...(source === "writer" && actions) } }, actions);
+  const accepted = approveNarrative(ctx, await result.proposal);
+  expect(accepted.suggested_actions).toEqual(source === "none" ? [] : ["再看看那捆线。"]);
+  expect(result.traces.at(-1)?.suggestions).toEqual({ source, received: actions.suggested_actions.length, unwrapped: actions.suggested_actions.length });
 });

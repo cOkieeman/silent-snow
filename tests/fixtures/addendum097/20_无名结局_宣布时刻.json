@@ -1,0 +1,39 @@
+{
+  "说明": "只到宣布结局。此时不出 PE 提醒正常。新增规则在后日谈结束时检验。",
+  "turn_id": "turn_8dfcc9dce1de7d1563016cf5ca154e14",
+  "status": "completed",
+  "本轮输入": "她娘亲病了，我们回去探病。",
+  "最后场景": {
+    "lunar_date": "顺治六年二月十四",
+    "time_of_day": "午后",
+    "location_label": "永定门外·南下的骡车上",
+    "traditional_time": "申初",
+    "minute_of_day": 908
+  },
+  "末三段": [
+    {
+      "kind": "narration",
+      "text": "《哀鸿·雪落无声》到此结团。"
+    },
+    {
+      "kind": "narration",
+      "text": "【无名结局】"
+    },
+    {
+      "kind": "narration",
+      "text": "多铎仍活着。翩翩放下了刺杀他的打算，平安离开了王府。你们带上春杏，一道出了北京。"
+    }
+  ],
+  "ruling": {
+    "ending": {
+      "outcome": "UNNAMED",
+      "phase": "announced",
+      "together": true
+    },
+    "response_point": {
+      "type": "continue_allowed"
+    },
+    "location_label": "永定门外·南下的骡车上",
+    "minutes": 8
+  }
+}

@@ -264,7 +264,7 @@ function unfinishedReceipt(proposal: NarrativeProposal, received: Set<string>) {
         // A different, named subject after the comma need not refer to
         // the same item ("甲还了，乙却没交给你").
         const linked = named.length || /^(?:[他她]也?)?(?:却|仍|尚|还|没|未|不|并不|并未)/u.test(clause);
-        const denied = /(?:没(?:有)?|未|不肯)(?:[把将].{1,18})?(?:交给|递给|还给|交到|递到)你/u.test(clause) ||
+        const denied = /(?:还|尚|仍|并)?(?:未|没(?:有)?)松(?:开)?手|仅展示|只是展示|只给.{0,4}看|婉拒|拒收/u.test(clause) || /(?:没(?:有)?|未|不肯)(?:[把将].{1,18})?(?:交给|递给|还给|交到|递到)你/u.test(clause) ||
           /你(?:也|却|仍|还|并)?(?:没(?:有)?|尚未|未|不肯)(?:接过|接下|收到|收下|拿到|取回)/u.test(clause);
         if (linked && (denied || (conditional && /(?:不肯|不|未|没(?:有)?)松手/u.test(clause)))) {
           for (const name of mentioned) pending.add(name);
@@ -303,8 +303,12 @@ export function validityConflict(ctx: StoryContext, proposal: NarrativeProposal)
   const book = factWindows(ctx);
   const updates = changes(proposal);
   const received = new Set(updates.flatMap(c => c.items_received ?? []));
+  for (const c of updates) {
+    if (c.key_items?.sachet?.held_by === "player") received.add("香囊");
+    for (const e of c.exchanges ?? []) if (e.stage === "received") received.add(e.item);
+  }
   if (received.size && unfinishedReceipt(proposal, received)) {
-    return "正文还在核验或明确尚未交接，物品却已记为收到。按实际进展核对每件物品，尚未交付的从 items_received 中去掉。若玩家已授权办妥且条件满足，写清实际交接。";
+    return "正文还在核验或明确尚未交接，物品却已记为收到。按实际进展核对每件物品，未交付的保留原持有人，不记 received。若玩家已授权办妥且条件满足，写清实际交接。";
   }
   const revised = new Set(updates.flatMap(c => c.appointments?.map(a => a.id) ?? []));
   const names = itemNames(book, received);

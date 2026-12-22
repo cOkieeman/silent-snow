@@ -366,9 +366,9 @@ export class JobRunner {
           throw new InvalidProposal("Unavailable authored passage");
         }
         const blocks = projectBlocks(planned.proposal, claim.context, candidateId, resultState, planned.events);
-        const closingHE = command.command_type !== "ooc_question" && claim.context.state.ending?.phase !== "finished" &&
-          resultState.ending?.outcome === "HE" && resultState.ending.phase === "finished";
-        return { proposal, planned, blocks, closingHE, resultState };
+        const closingReopenInvitation = command.command_type !== "ooc_question" && claim.context.state.ending?.phase !== "finished" &&
+          (resultState.ending?.outcome === "HE" || resultState.ending?.outcome === "UNNAMED") && resultState.ending.phase === "finished";
+        return { proposal, planned, blocks, closingReopenInvitation, resultState };
       };
       const checked: { result?: ReturnType<typeof prepare> } = {};
       let accepted: ReturnType<typeof prepare>;
@@ -386,7 +386,7 @@ export class JobRunner {
           const ruling = paragraphs.some(text => text.includes("桂林")) && !proposed.ruling.location_label?.includes("桂林")
             ? { ...proposed.ruling, location_label: "桂林" } : proposed.ruling;
           accepted = prepare({ ...proposed, ruling, blocks: paragraphs.map(text => ({ kind: "narration", text })) });
-        } else if (accepted.closingHE) {
+        } else if (accepted.closingReopenInvitation) {
           const invitation = await this.story.heInvitation();
           if (invitation.length) {
             const combined = withInvitation(accepted.planned.proposal, invitation);
@@ -416,6 +416,8 @@ export class JobRunner {
       await this.withClaim(claim, async (tx, campaign, branch, turn, job, attempt) => {
         amendTrace(attempt, {
           status: "completed", error_message: null,
+          ...(attempt.prompt_trace?.suggestions && { suggestions: { ...attempt.prompt_trace.suggestions,
+            filtered: attempt.prompt_trace.suggestions.received - (planned.suggested_actions?.length ?? 0) } }),
           assistant_blocks: blocks.filter(block => !["player_action", "ooc_question"].includes(block.kind)).map(({ kind, text, speaker }) => ({
             kind, text, ...(speaker ? { speaker: speaker.display_name } : {}),
           })),

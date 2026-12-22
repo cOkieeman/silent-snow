@@ -40,8 +40,8 @@ export const SceneMethodSchema = z.enum([
   ...EntryMethodSchema.options, "travel", "shelter_transfer", "residence_authorized", "residence_disguise",
   "courtyard_authorized", "city_departure",
 ]);
-const HolderSchema = z.enum(["pianpian", "chunxing", "laolintou", "player"]);
-const SachetIntentSchema = z.enum(["retain", "hold", "return_to_pianpian", "deliver_to_player", "deliver_if_lost"]);
+export const HolderSchema = z.enum(["pianpian", "chunxing", "laolintou", "player"]);
+export const SachetIntentSchema = z.enum(["retain", "hold", "return_to_pianpian", "deliver_to_player", "deliver_if_lost"]);
 
 const InquiryWitnessSchema = z.enum(["chunxing", "physician", "steward", "summons_attendant"]);
 const InquiryFactSchema = z.string().trim().min(1).max(1000);

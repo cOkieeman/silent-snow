@@ -281,9 +281,18 @@ const gateOpeningV22 = [
   "你就在他俩身后，你要不要偷听？",
 ].join("\n\n");
 
-export function isGateOpening(text: string): boolean {
-  if (text === gateOpening || text === gateOpeningV245 || text === gateOpeningV24 || text === gateOpeningV22) return true;
-  // v19.0 and v20.0 saved the engine's rendition of the six opening beats.
-  return text.startsWith("顺治六年二月初十，傍晚。你叫方知宥，今年二十五岁，头一回来北京。城南永定门外，你随着队伍往前挪了一步。\n\n") &&
-    text.endsWith("你前头还有几个人，尚未轮到你。你想怎么做？");
+function openingSignature(text: string) {
+  return text.replace(/今年[一二三四五六七八九十廿〇零\d]+岁/u, "今年岁").replace(/[\p{P}\s]/gu, "");
+}
+
+const openingSignatures = new Set([gateOpening, gateOpeningV245, gateOpeningV24, gateOpeningV22].map(openingSignature));
+
+export function isGateOpening(text: string, loadedOpening?: string): boolean {
+  const normalize = (value: string) => value.trim().replace(/\r\n?/gu, "\n");
+  if (loadedOpening?.trim() && normalize(text) === normalize(loadedOpening)) return true;
+  if (!text.includes("方知宥")) return false;
+  const signature = openingSignature(text);
+  return openingSignatures.has(signature) ||
+    (signature.startsWith("顺治六年二月初十傍晚你叫方知宥今年岁头一回来北京城南永定门外你随着队伍往前挪了一步") &&
+      signature.endsWith("你前头还有几个人尚未轮到你你想怎么做"));
 }

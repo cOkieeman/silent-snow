@@ -27,6 +27,7 @@ const writerCorrections = new Map([
   ["Absent character speech", "林翩翩此刻没有可见可闻的接触。不要替她说话，也不要假定已经相见。若是别人代传，speaker 写实际传话人的公开称谓，不能写 pianpian。"],
   ["Ambiguous contact order", "保留正文。visibility 只写结尾的接触状态；仅本轮新接触又分别时才在 offstage 之外填 earlier_contact。"],
   ["Conflicting identity and visibility", "核对接触字段。未辨声源用 unknown_voice，已辨的隔墙接触用 behind_wall。未辨或已离场时不填 identified:true。"],
+  ["Ice rescue skipped before landing", "联手双人过湖第三险未完，不得直接上岸。继续过湖须一气演完落水相救，停在冰面相拥，记 ruling.ice_rescue:true。"],
   ["Ice rescue performance missing ruling", "冰窟演出须同步记入 ruling.ice_rescue:true。若此前已演完，从上次停处接续，不得重复演出。"],
   ["Ice rescue needs narration bonuses ending in +10 and the correct 加值合计", "保留 ruling.ice_rescue:true。按表检查旁白，逐笔 +3、+2、+2、+3、+3、+10，合计 23。仅第五笔允许据实略去，略去后合计 20。末笔之后才报「你的加值合计 数字。」"],
 ]);
@@ -46,6 +47,7 @@ const invalidBlockShape = /\$\.blocks\[\d+\](?:=unrecognized_keys|\.kind=invalid
 function writerSchemaCorrection(summary: string, ctx: StoryContext): string {
   // Only summarizeZodIssues output reaches this path. Never interpolate unknown
   // keys or the value that failed validation into the next request.
+  if (summary.includes("$.ruling.closed_day")) return "ruling.closed_day 仅用于二月分册收束进度（整数 10 至 15），不是日历日期；已收至十五请省略，实际经过时长仍填 ruling.minutes（或改用 ruling.sleep 报告本轮睡眠结果）。";
   const hints = ["请修正 " + summary + "。"];
   if (ctx.command.command_type === "ooc_question") return hints.join("") + "每个答复块只留 kind、text。";
   if (summary.includes("=unrecognized_keys")) hints.push("删除标出对象的多余字段。");
@@ -117,7 +119,7 @@ export function retryableRejection(error: unknown, ctx: StoryContext,
   }
   if (!(error instanceof InvalidProposal)) return;
   const correction = privateMetadata(error) ? metadata :
-    /closed_day|sleep closure/u.test(error.message) ? sleepCorrection :
+    /closed_day|sleep closure/u.test(error.message) ? sleepCorrection(error.message) :
     error.message === "Time elapsed outside the authorized interval" ? "核对时间字段，不得超过本轮授权时长。" :
     error.message === "Unexpected decision" ? "已锁定的检定不能重开。若本轮提出新检定，ruling 只保留 decision，删去 minutes、location、gate_queue、notes 等全部其他字段，不提前结算。" : fallback;
   return { reason: error.internalReason, correction };
@@ -125,7 +127,7 @@ export function retryableRejection(error: unknown, ctx: StoryContext,
 
 export function writerCorrection(error: unknown, ctx: StoryContext): string | undefined {
   if ((error instanceof ProposalRejection || error instanceof InvalidProposal) &&
-      /closed_day|sleep closure/u.test(error.internalReason ?? "")) return sleepCorrection;
+      /closed_day|sleep closure/u.test(error.internalReason ?? "")) return sleepCorrection(error.internalReason ?? "");
   if (error instanceof ProposalRejection && error.internalReason?.startsWith("context boundary:")) return error.correction;
   if (error instanceof InvalidProposal && error.message === "Narrator spoke for the player" && isOrdinaryPlayerAction(ctx)) {
     return actionSpeaker;

@@ -3,8 +3,6 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   IconChevronLeft,
   IconClose,
-  IconEye,
-  IconEyeOff,
   IconMenu,
   IconMinus,
   IconMoon,
@@ -48,7 +46,7 @@ export function DesktopShell({ session }: DesktopShellProps) {
   const [statusOpen, setStatusOpen] = useState(false);
   const [escMenuOpen, setEscMenuOpen] = useState(false);
   const [escPane, setEscPane] = useState<'saves' | 'quick'>('saves');
-  const [desktopGaze, setDesktopGaze] = useState(false);
+  const [openingStepping, setOpeningStepping] = useState(false);
   const [demoPreviewSprite, setDemoPreviewSprite] = useState<string | null>(null);
   const [isDraggingSplit, setIsDraggingSplit] = useState(false);
   const [liveStageWidth, setLiveStageWidth] = useState<number | null>(null);
@@ -103,7 +101,6 @@ export function DesktopShell({ session }: DesktopShellProps) {
   useEffect(() => {
     if (section !== 'play') {
       setEscMenuOpen(false);
-      setDesktopGaze(false);
     }
   }, [section]);
 
@@ -124,23 +121,19 @@ export function DesktopShell({ session }: DesktopShellProps) {
     return [...filtered].sort((a, b) => (b.updated_at || '').localeCompare(a.updated_at || ''));
   }, [campaigns, prefs.developerMode]);
 
-  // Standard desktop keyboard shortcuts: Esc pause scroll, H pure gaze, Ctrl+\ sidebar, Ctrl+1..4 tabs, Ctrl+B stage, Ctrl+I status, Ctrl+T theme
+  // Standard desktop keyboard shortcuts: Esc pause scroll, Ctrl+1..4 tabs, Ctrl+B stage, Ctrl+I status, Ctrl+T theme
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement | null;
       const inEditable = Boolean(target?.closest('input, textarea, [contenteditable="true"]'));
 
-      // Bare keys outside inputs: Escape toggles Pause Scroll on Play or returns cleanly from Archive/Settings; H toggles Pure Gaze
+      // Bare keys outside inputs: Escape toggles Pause Scroll on Play or returns cleanly from Archive/Settings
       if (!e.metaKey && !e.ctrlKey && !e.altKey) {
         if (e.key === 'Escape') {
           if (session.activeCgCue || session.galleryCgAssetId) return;
           if (section === 'play') {
             if (statusOpen) {
               setStatusOpen(false);
-              return;
-            }
-            if (desktopGaze) {
-              setDesktopGaze(false);
               return;
             }
             if (!inEditable) {
@@ -155,20 +148,6 @@ export function DesktopShell({ session }: DesktopShellProps) {
             setSection(snapshot ? 'play' : 'title');
             return;
           }
-        }
-        if (
-          (e.key === 'h' || e.key === 'H') &&
-          !inEditable &&
-          section === 'play' &&
-          !escMenuOpen &&
-          !statusOpen &&
-          !session.activeCgCue &&
-          !session.galleryCgAssetId
-        ) {
-          e.preventDefault();
-          audioEngine.playUiSfx('paper');
-          setDesktopGaze((g) => !g);
-          return;
         }
       }
 
@@ -214,7 +193,6 @@ export function DesktopShell({ session }: DesktopShellProps) {
     prefs.stageVisibleDesktop,
     updatePrefs,
     escMenuOpen,
-    desktopGaze,
     statusOpen,
     session.activeCgCue,
     session.galleryCgAssetId
@@ -319,20 +297,6 @@ export function DesktopShell({ session }: DesktopShellProps) {
                 <span>菜单</span>
                 <kbd className="tb-craft-kbd">ESC</kbd>
               </button>
-              <button
-                type="button"
-                className={`tb-craft-btn ${desktopGaze ? 'is-active' : ''}`}
-                onClick={() => {
-                  audioEngine.playUiSfx('paper');
-                  setDesktopGaze((g) => !g);
-                }}
-                aria-label={desktopGaze ? '返回书卷' : '纯赏画模式'}
-                title={desktopGaze ? '返回书卷（H）' : '隐藏文字纯赏画卷（H）'}
-              >
-                {desktopGaze ? <IconEyeOff size={14} /> : <IconEye size={14} />}
-                <span>{desktopGaze ? '返回书卷' : '纯赏画'}</span>
-                <kbd className="tb-craft-kbd">H</kbd>
-              </button>
             </>
           ) : (
             !isTitleFullscreen && (
@@ -419,7 +383,7 @@ export function DesktopShell({ session }: DesktopShellProps) {
             onTogglePlay={(tid, url) => void session.toggleAudioPlayback(tid, url)}
           />
 
-          {!isTitleFullscreen && section === 'play' && snapshot && !desktopGaze && (
+          {!isTitleFullscreen && section === 'play' && snapshot && (
             <button
               type="button"
               className={`icon-btn ${statusOpen ? 'is-active' : ''}`}
@@ -431,7 +395,7 @@ export function DesktopShell({ session }: DesktopShellProps) {
             </button>
           )}
 
-          {!isTitleFullscreen && section === 'play' && !desktopGaze && (
+          {!isTitleFullscreen && section === 'play' && (
             <button
               type="button"
               className={`icon-btn ${prefs.stageVisibleDesktop ? 'is-active' : ''}`}
@@ -511,13 +475,13 @@ export function DesktopShell({ session }: DesktopShellProps) {
           {snapshot && (
             <div
               ref={splitContainerRef}
-              className={`desktop-play-split ${section === 'play' ? '' : 'is-hidden-pane'} ${isPromptDocked ? 'is-prompt-docked' : ''} ${desktopGaze ? 'is-desktop-gaze' : ''}`}
+              className={`desktop-play-split ${section === 'play' ? '' : 'is-hidden-pane'} ${isPromptDocked ? 'is-prompt-docked' : ''}`}
             >
               <div
                 ref={stagePaneRef}
-                className={`desktop-stage-pane ${prefs.stageVisibleDesktop || desktopGaze ? '' : 'is-hidden'} ${isDraggingSplit ? 'is-resizing' : ''}`}
+                className={`desktop-stage-pane ${prefs.stageVisibleDesktop ? '' : 'is-hidden'} ${isDraggingSplit ? 'is-resizing' : ''}`}
                 style={
-                  !desktopGaze && prefs.stageVisibleDesktop && effectiveStageWidthPx
+                  prefs.stageVisibleDesktop && effectiveStageWidthPx
                     ? { width: `${effectiveStageWidthPx}px`, maxWidth: 'none' }
                     : undefined
                 }
@@ -528,7 +492,6 @@ export function DesktopShell({ session }: DesktopShellProps) {
                   scene={snapshot.scene}
                   routeKey={routeKey}
                   mode="desktop"
-                  desktopGaze={desktopGaze}
                   reducedMotion={session.effectiveReducedMotion || section !== 'play'}
                   demoPreviewSpriteId={demoPreviewSprite}
                   onDemoPreviewSprite={setDemoPreviewSprite}
@@ -536,10 +499,10 @@ export function DesktopShell({ session }: DesktopShellProps) {
                     prefs.developerMode && snapshot.checkpoint_tag === 'S02'
                   }
                 />
-                {!desktopGaze && <div className="desktop-stage-feather" aria-hidden="true" />}
+                <div className="desktop-stage-feather" aria-hidden="true" />
               </div>
 
-              {prefs.stageVisibleDesktop && !desktopGaze && (
+              {prefs.stageVisibleDesktop && (
                 <div
                   className={`desktop-split-handle ${isDraggingSplit ? 'is-dragging' : ''}`}
                   role="separator"
@@ -616,6 +579,7 @@ export function DesktopShell({ session }: DesktopShellProps) {
                   onBacktrackTurn={(tid, seedText) => void session.backtrackFromTurn(tid, seedText)}
                   onReadingBlockChange={(bid) => session.saveReadingPosition(bid)}
                   onReadingSignal={session.handleReadingSignal}
+                  onOpeningSteppingChange={setOpeningStepping}
                 />
 
                 <PlayComposer
@@ -637,6 +601,7 @@ export function DesktopShell({ session }: DesktopShellProps) {
                   onOpenModelSettings={() => setSection('settings')}
                   onDismissError={() => session.setErrorBanner(null)}
                   showQuickPrompts={prefs.developerMode}
+                  suppressQuickPrompts={openingStepping}
                 />
               </div>
 
@@ -780,8 +745,6 @@ export function DesktopShell({ session }: DesktopShellProps) {
                 </div>
                 <div className="esc-scroll-hint">
                   按 ESC 收放卷轴
-                  <br />
-                  按 H 切换纯赏画
                 </div>
               </nav>
 

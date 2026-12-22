@@ -81,6 +81,7 @@ interface NovelReaderProps {
   onReadingBlockChange?: (blockId: string) => void;
   onReadingSignal?: (signal: ReadingProgressSignal) => void;
   onUserScrollDirection?: (scrollingUp: boolean) => void;
+  onOpeningSteppingChange?: (stepping: boolean) => void;
 }
 
 export function NovelReader({
@@ -113,7 +114,8 @@ export function NovelReader({
   onBacktrackTurn,
   onReadingBlockChange,
   onReadingSignal,
-  onUserScrollDirection
+  onUserScrollDirection,
+  onOpeningSteppingChange
 }: NovelReaderProps) {
   const viewportRef = useRef<HTMLDivElement | null>(null);
   const endRef = useRef<HTMLDivElement | null>(null);
@@ -159,6 +161,90 @@ export function NovelReader({
   const opening = firstStoryBlock?.kind === 'narration' &&
     firstStoryBlock.turn_id === blocks[blocks.length - 1]?.turn_id &&
     history.some((b) => b.kind === 'intro_fixed') ? firstStoryBlock : null;
+  const openingParagraphCount = useMemo(() => {
+    if (!opening) return 0;
+    return opening.text
+      .split(/\r?\n\s*\r?\n/)
+      .map((p) => p.trim())
+      .filter(Boolean).length;
+  }, [opening]);
+  const hasSteppedOpening = Boolean(opening && openingParagraphCount >= 2);
+  const openingStorageKey = hasSteppedOpening && opening
+    ? `xueluo_opening_reveal:${routeKey}:${opening.block_id}`
+    : null;
+  const [openingVisibleCount, setOpeningVisibleCount] = useState<number>(() => {
+    if (!openingStorageKey) return 1;
+    try {
+      const saved = Number(window.localStorage.getItem(openingStorageKey));
+      if (Number.isInteger(saved) && saved >= 1) {
+        return Math.min(saved, openingParagraphCount);
+      }
+    } catch {
+      // ignore storage errors
+    }
+    return 1;
+  });
+
+  useEffect(() => {
+    if (!openingStorageKey) {
+      setOpeningVisibleCount(1);
+      return;
+    }
+    let next = 1;
+    try {
+      const saved = Number(window.localStorage.getItem(openingStorageKey));
+      if (Number.isInteger(saved) && saved >= 1) {
+        next = Math.min(saved, openingParagraphCount);
+      }
+    } catch {
+      // ignore storage errors
+    }
+    setOpeningVisibleCount(next);
+  }, [openingStorageKey, openingParagraphCount]);
+
+  const isOpeningStepping = hasSteppedOpening && openingVisibleCount < openingParagraphCount;
+
+  useEffect(() => {
+    onOpeningSteppingChange?.(isOpeningStepping);
+    return () => {
+      onOpeningSteppingChange?.(false);
+    };
+  }, [isOpeningStepping, onOpeningSteppingChange]);
+
+  const advanceOpeningParagraph = useCallback(() => {
+    if (!hasSteppedOpening || !openingStorageKey) return;
+    setOpeningVisibleCount((prev) => {
+      if (prev >= openingParagraphCount) return prev;
+      const next = Math.min(openingParagraphCount, prev + 1);
+      try {
+        window.localStorage.setItem(openingStorageKey, String(next));
+      } catch {
+        // ignore storage errors
+      }
+      return next;
+    });
+    window.requestAnimationFrame(() => {
+      endRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    });
+  }, [hasSteppedOpening, openingStorageKey, openingParagraphCount]);
+
+  useEffect(() => {
+    if (!isOpeningStepping || !isVisible) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.metaKey || e.ctrlKey || e.altKey) return;
+      const target = e.target as HTMLElement | null;
+      if (target?.closest('input, textarea, button, a, [contenteditable="true"], [role="dialog"]')) {
+        return;
+      }
+      if (e.key === ' ' || e.key === 'Enter') {
+        e.preventDefault();
+        advanceOpeningParagraph();
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [isOpeningStepping, isVisible, advanceOpeningParagraph]);
+
   const lastBlockId = blocks[blocks.length - 1]?.block_id ?? '';
   const tailSig = [
     lastBlockId,
@@ -184,9 +270,14 @@ export function NovelReader({
   const freshProseBlockIds = useMemo(() => {
     if (!effectiveFreshTurnId || !typewriterReveal) return [] as string[];
     return blocks
-      .filter((b) => b.turn_id === effectiveFreshTurnId && isTypewriterProseBlock(b))
+      .filter(
+        (b) =>
+          b.turn_id === effectiveFreshTurnId &&
+          isTypewriterProseBlock(b) &&
+          !(hasSteppedOpening && opening && b.block_id === opening.block_id)
+      )
       .map((b) => b.block_id);
-  }, [blocks, effectiveFreshTurnId, typewriterReveal]);
+  }, [blocks, effectiveFreshTurnId, typewriterReveal, hasSteppedOpening, opening]);
 
   const emitReadingSignal = useCallback(
     (overrideHistory?: boolean) => {
@@ -652,14 +743,26 @@ export function NovelReader({
   return (
     <div
       ref={viewportRef}
-      className="reader-viewport mac-scroll"
+      className={`reader-viewport mac-scroll ${isOpeningStepping ? 'is-opening-stepping' : ''}`}
       onScroll={handleScroll}
+      onClick={(e) => {
+        if (!isOpeningStepping) return;
+        const target = e.target as HTMLElement | null;
+        if (target?.closest('button, textarea, input, a')) return;
+        const selection = window.getSelection?.();
+        if (selection && selection.toString().length > 0) return;
+        advanceOpeningParagraph();
+      }}
       aria-label="正文阅读流"
     >
       <div className="reader-column">
         {blocks.map((block, index) => {
+          const isSteppedOpeningBlock = Boolean(
+            hasSteppedOpening && opening && block.block_id === opening.block_id
+          );
           let revealPhase: BlockRevealPhase = 'immediate';
           if (
+            !isSteppedOpeningBlock &&
             typewriterReveal &&
             effectiveFreshTurnId !== null &&
             block.turn_id === effectiveFreshTurnId &&
@@ -686,12 +789,13 @@ export function NovelReader({
               hostLines={hostLines.get(block.block_id)}
               isFirstIntro={index === 0}
               isFresh={effectiveFreshTurnId !== null && block.turn_id === effectiveFreshTurnId}
-              typewriterReveal={typewriterReveal}
+              typewriterReveal={isSteppedOpeningBlock ? false : typewriterReveal}
               revealPhase={revealPhase}
+              visibleParagraphCount={isSteppedOpeningBlock ? openingVisibleCount : undefined}
               onRevealComplete={handleBlockRevealComplete}
               busy={busy}
               turnAction={
-                !isIntroMode && !showThinking
+                !isIntroMode && !showThinking && !(isSteppedOpeningBlock && isOpeningStepping)
                   ? (turnActionByBlockId.get(block.block_id) ?? null)
                   : null
               }
@@ -701,6 +805,24 @@ export function NovelReader({
             />
           );
         })}
+
+        {isOpeningStepping && (
+          <div className="opening-step-bar">
+            <button
+              type="button"
+              className="opening-step-btn"
+              onClick={(e) => {
+                e.stopPropagation();
+                advanceOpeningParagraph();
+              }}
+            >
+              <span>轻触继续</span>
+              <span className="opening-step-progress tabular">
+                {openingVisibleCount} / {openingParagraphCount}
+              </span>
+            </button>
+          </div>
+        )}
 
         {/* Optimistic player beat while real LLM turn is generating */}
         {pendingUserInput && !pendingAlreadyInBlocks && (

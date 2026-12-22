@@ -55,7 +55,7 @@ async function session(progressReminders?: boolean, separate = true) {
     expect(requests.length - index).toBe(ruling ? 2 : 1);
     if (ruling) {
       const actual = JSON.parse(requests[index + 1]!);
-      expect(actual).toEqual({ blocks, ...(evidence && { 旧文: evidence,
+      expect(actual).toEqual({ blocks, ...(separate && { 玩家角色: "方知宥", 本轮输入: text, 起始场景: expect.any(Object) }), ...(evidence && { 旧文: evidence,
         本轮时地: [expect.stringMatching(/^本轮起止时刻（按刻显示）.{1,28}至.{1,28}，实际经过0分钟$/u), "轮末公开地点为桥头茶铺"] }) });
     }
     snapshot = await game.getPlayerState(cid);
@@ -86,10 +86,10 @@ it("keeps a premise-only handoff, exchanged receipt and final settlement across 
   const pickup = await run.turn("我照说好的办法取回东西。", narration("掌柜接过木牌，原封把青布交还给你。"), {
     items_given: ["木牌"], items_received: ["青布"], notes: [settled],
   });
-  expect(pickup.主持记录).toMatchObject({ 随身物件: ["木牌"], notes: [privateNote(stored)] });
+  expect(pickup.主持记录).toMatchObject({ 旧档只读背景: ["木牌"], notes: [privateNote(stored)] });
   await run.reopen();
   const again = await run.turn("我还能再取一回么？", narration("掌柜指了指你怀里的布，摇摇头。"), {});
-  expect(again.主持记录).toMatchObject({ 随身物件: ["青布"], notes: [privateNote(stored), privateNote(settled)] });
+  expect(again.主持记录).toMatchObject({ 旧档只读背景: ["青布"], notes: [privateNote(stored), privateNote(settled)] });
   expect(again.主持记录摘记).toBeUndefined();
   expect(await run.state()).toMatchObject({ inventory: ["青布"], host: { notes: [stored, settled] } });
 });

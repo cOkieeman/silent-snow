@@ -560,12 +560,6 @@
   border-bottom: 1px solid var(--hairline);
 }
 
-.mobile-topbar.is-hidden-hud {
-  opacity: 0;
-  transform: translateY(-8px);
-  pointer-events: none;
-}
-
 .mobile-topbar-actions {
   display: inline-flex;
   align-items: center;
@@ -633,27 +627,6 @@
   z-index: 1;
 }
 
-.mobile-restore-ui-pill {
-  position: absolute;
-  left: 50%;
-  bottom: calc(20px + var(--safe-bottom));
-  transform: translateX(-50%);
-  z-index: 25;
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  height: 34px;
-  padding: 0 14px;
-  border-radius: var(--radius-pill);
-  border: 1px solid rgba(223, 196, 146, 0.34);
-  background: rgba(14, 24, 18, 0.68);
-  backdrop-filter: blur(14px);
-  color: var(--stage-ink-text);
-  font-size: 12px;
-  letter-spacing: 0.04em;
-  animation: fadeInSoft 220ms var(--ease-mac);
-}
-
 /* Lower Feathered Translucent Text Flow (default) OR Expanded Full-Screen History Sheet */
 .mobile-immersive-dock {
   position: absolute;
@@ -667,12 +640,6 @@
     bottom 180ms var(--ease-mac),
     opacity 220ms var(--ease-mac),
     transform 220ms var(--ease-mac);
-}
-
-.mobile-immersive-dock.is-hidden-ui {
-  opacity: 0;
-  transform: translateY(14px);
-  pointer-events: none;
 }
 
 /* Default Scheme A Overlay: soft feathered ink-pine mist covering ONLY the bottom ~47% */
@@ -1300,17 +1267,6 @@
   transform: rotate(45deg);
   opacity: 0.72;
   flex-shrink: 0;
-}
-
-.desktop-play-split.is-desktop-gaze .desktop-stage-pane {
-  width: 100% !important;
-  max-width: none !important;
-  border-right: none;
-}
-
-.desktop-play-split.is-desktop-gaze .desktop-reader-pane,
-.desktop-play-split.is-desktop-gaze .desktop-prompt-pane {
-  display: none;
 }
 
 /* Commercial Esc Pause Scroll Overlay */

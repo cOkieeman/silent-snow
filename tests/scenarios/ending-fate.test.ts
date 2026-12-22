@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { afterEach, beforeEach, expect, it } from "vitest";
 import type { GameRuntimePort, PlayerSnapshot } from "@xueluo/contracts";
 import type { EndingState, HostChange, NarrativeProposal, StoryContext, WorldState } from "@xueluo/contracts/internal";
@@ -515,4 +516,32 @@ it("separates an unescaped NE from an escaped survivor whose pursuer died by an 
   expect(settled.ending).toEqual({outcome:"OTHER",phase:"afterword"});
   expect(settled.scene_meta.location_label).toBe(solo.first.scene_meta.location_label);
   expect(settled.cues.map(c => c.asset_id)).not.toContain("cg_07");
+});
+
+it.each([true, undefined])("invites once after the unnamed afterword (together=%s)", async together => {
+  const raw = JSON.parse(readFileSync(new URL("../fixtures/addendum097/20_无名结局_宣布时刻.json", import.meta.url), "utf8"));
+  const { response_point, ...ruling } = raw.ruling;
+  if (!together) delete ruling.ending.together;
+  const announced = { ...proposal("", ruling), blocks: raw.末三段, response_point };
+  const after = { ...proposal("车轮缓缓转动。", { ending: { phase: "afterword" } }), response_point };
+  const final = proposal("雪停了。", { ending: { phase: "finished" } });
+  const { runtime, first } = await boot([leave, announced, after, final,
+    { events: [], sources: [], response_point: { type: "free_action" }, blocks: [{ kind: "ooc_answer", text: "故事已经结束。" }] }],
+    { health: "no_symptoms", duoduo: "alive_confirmed", duoduo_news_known: true });
+  const start = await action(runtime, first, "我陪她出城。");
+  const shown = await action(runtime, start, raw.本轮输入);
+  expect(shown.ending?.phase).toBe("announced");
+  expect(shown.latest_blocks.map(b => b.text)).not.toContain("欢迎回到永定门外。");
+  const middle = await advance(runtime, shown);
+  expect(middle.ending?.phase).toBe("afterword");
+  expect(middle.latest_blocks.map(b => b.text)).not.toContain("欢迎回到永定门外。");
+  const end = await advance(runtime, middle);
+  expect(end.ending?.phase).toBe("finished");
+  expect(end.latest_blocks.filter(b => b.text === "欢迎回到永定门外。")).toHaveLength(1);
+  expect(end.allowed_commands).not.toContain("continue_narration");
+  const ooc = await submit(runtime, end, { command_type: "ooc_question", payload: { text: "结束了吗？" } });
+  const turn = await waitTurn(runtime, end.campaign_id, ooc.turn_id!, t => ["committed", "failed"].includes(t.phase));
+  expect(turn.phase).toBe("committed");
+  const again = await runtime.getPlayerState(end.campaign_id);
+  expect(again.latest_blocks.map(b => b.text)).not.toContain("欢迎回到永定门外。");
 });

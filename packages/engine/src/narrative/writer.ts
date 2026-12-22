@@ -10,17 +10,20 @@ import { fastForwardBudget, maxPlayerActionMinutes } from "../domain/fast-forwar
 import { narratedMinutes } from "../domain/fast-forward-boundary.js";
 import { isGateOpening } from "../retrieval/index.js";
 import { systemText } from "../providers/index.js";
-import { continuityInstructions, hostProtocol } from "./prompt-instructions.js";
+import { continuityInstructions, compactHostProtocol, hostProtocol } from "./prompt-instructions.js";
 import { recentNotes, memoryWindows } from "./progress.js";
 import { labelRecords } from "./record-sources.js";
 import { privateJournal } from "./private-journal.js";
-import { inventoryReferences } from "./inventory-references.js";
+import { closedDayFor } from "../domain/story-stage.js";
+import { record, normalizePresentation } from "./model-output.js";
+import { PresentationSuggestionSchema } from "@xueluo/contracts/internal";
 import { isStoryBlock, type RecentHistoryPlan } from "./recent-history.js";
 import type { EventCheck } from "./event-review.js";
 import { summarizeZodIssues } from "./diagnostics.js";
 import { decodeModelOutput, ModelOutputSyntaxError, type ModelOutputRepair } from "./model-output.js";
 
 export interface WriterPromptMaterial {
+  loadedOpening?: string;
   history: readonly { kind: string; text: string; speaker?: string; end?: string }[];
   standing?: readonly { ref: string; text: string }[];
   excerpts: readonly { ref: string; text: string }[];
@@ -98,9 +101,10 @@ export function isOrdinaryPlayerAction(ctx: StoryContext) {
   return ctx.command.command_type === "player_action" && !ctx.decision && !ctx.fate;
 }
 
-function sceneGuidance(ctx: StoryContext, omitHints = false): string[] {
+function sceneGuidance(ctx: StoryContext, omitHints = false, loadedOpening?: string): string[] {
   const { command, state } = ctx;
-  const guidance: string[] = [];
+  const guidance: string[] = [closedDayFor(state) >= 15 ? "已收至十五，省略 closed_day，睡眠用 ruling.sleep。" :
+    "closed_day 上限15，过夜只报 ruling.sleep 与实际 minutes。"];
   if (command.command_type === "player_action") {
     if (!omitHints && state.location === "yongding_gate" && state.gate_queue && !state.gate_tutorial_used && !ctx.decision && !ctx.fate) {
       guidance.push("若按原稿进入偷听教学，此轮须交付 ruling.decision（kind 为 gate_eavesdropping，difficulty_dc 为 10，specialty_key 为 cunning）。正文只写到将要听清的那一刻。选本事、讲解规则和选择掷骰方式由界面展示，不在正文中列选项、问玩家掷骰或提前揭晓结果。只看守卫、不想偷听或离队等其他行动照常裁定。");
@@ -129,15 +133,15 @@ function sceneGuidance(ctx: StoryContext, omitHints = false): string[] {
         guidance.push("获授权可简叙照办，只写对方反应，不替知宥添话。");
       }
     }
-    if (requestsSleep(command.payload.text)) {
+    if (requestsSleep(command.payload.text, state)) {
       const now = getStoryMoment(state);
       const wake = requestedWakeTarget(ctx);
       const dawn = (now.minute_of_day < 360 ? 360 : 1800) - now.minute_of_day;
-      const timing = wake ? "本轮目标醒来时刻为" + describeTraditionalMoment(wake.target) +
+      const timing = wake?.dateOnly ? "未被打断时醒来日期为" + describeStoryMoment(wake.target).lunar_date + "，按实际醒来时刻算 minutes。" : wake ? "本轮目标醒来时刻为" + describeTraditionalMoment(wake.target) +
         "。未被提前打断时，连同睡前经过，整轮 ruling.minutes 应为 " + wake.minutes + "。"
         : "距下一个卯正（清晨六时）还有" + dawn + "分钟，按实际醒来时刻算 minutes。";
       guidance.push("只在玩家授权且实际睡实过夜时，旁白写清你睡着和醒来的经过。" + timing +
-        "若无待决且已收好当日记录，在 ruling.closed_day 填收束日。" +
+        "过夜完成填 ruling.sleep.outcome=overnight_completed。" +
         "子正以后才入睡，睡到当天清晨也只收束前一日。未睡、小睡或仍在梦中都不收束。");
     }
     guidance.push("按玩家本轮授权记录实际经过，条件未满足不结算，不擅自过夜。改变局面的选择留给玩家。");
@@ -168,15 +172,15 @@ function sceneGuidance(ctx: StoryContext, omitHints = false): string[] {
       guidance.push("只按本轮实际答话接守卫查验，不借旁白或未知声源替知宥辩解。查验确有身热而未出痘，须向知宥交代去痘神庙留观的安排。嘱咐留观写到守卫指路即停，等玩家决定是否过去。");
     }
   }
-  if (state.ending?.outcome === "PE" || (!state.ending?.outcome && state.ending?.left_estate &&
-      state.location === "outside_beijing" && state.visibility === "face_to_face")) {
+  if (state.ending?.outcome === "PE" || (!state.ending?.outcome && (state.host?.story_flags?.includes("joint_deaths") || state.banquet_wine?.joint_deaths) &&
+      (["outside_beijing","road"].includes(state.location) || /城外|永定门外|官道/u.test(state.scene.location_label)))) {
     if (!state.ending?.outcome) {
-      guidance.push('先按本局事实核对结局表。条件未齐继续正戏。若已达 PE 并开始车上余话，须明确向玩家报结局，在 ruling 写 "ending":{"outcome":"PE","phase":"afterword","together":true}。下条仅适用于 PE。');
+      guidance.push('分头出城再会合同车结伴也算共同离京，当轮宣布 PE，余话未完勿填 finished。仅碰面不报，各走各路按 HE。条件未齐继续正戏。若已达 PE 并开始车上余话，须明确向玩家报结局，在 ruling 写 "ending":{"outcome":"PE","phase":"afterword","together":true}。下条仅适用于 PE。');
     }
     guidance.push('PE 马车上「你还记得么」和「他们会聊些什么呀」各留一次 npc_question_pending。' +
       '听完玩家末句再写到「你们还在说扬州」，留 continue_allowed。下一轮以 finished 和 authored_passage:"banquet_afterword" 单独展示桂林原文（会替换本轮正文）。' +
       '上半部已印、下半部在写改用 "banquet_afterword_part_one"。书稿另有去向则依本局写，不填该字段。');
-    if (state.ending.outcome === "PE" && command.command_type === "continue_narration") {
+    if (state.ending?.outcome === "PE" && command.command_type === "continue_narration") {
       guidance.push('车上问答已结束且应接桂林原文时，blocks 只写一句过渡，不用复述全文。' +
         '示例 "ruling":{"ending":{"phase":"finished","together":true},"authored_passage":"banquet_afterword","location_label":"桂林"}。' +
         '按实际刊印情况选版本。authored_passage 与 ending 同级，不能放进 ending 或 presentation。');
@@ -193,7 +197,7 @@ function sceneGuidance(ctx: StoryContext, omitHints = false): string[] {
       '按表依次报提灯 +3、夜谈 +2、影子戏 +2、重逢 +3、本局小事 +3、同行 +10。六笔合计 23，唯独第五笔可省，省后五笔合计 20。' +
       '全程免骰，不填 decision 或 request_fate。停在冰上相拥，ruling 中写 "ice_rescue":true,"visibility":"face_to_face","identified":true,"response_point":{"type":"free_action"}。私记姿势、湿衣和病情，救人与后续照护分记。');
   }
-  if (ctx.history.some(block => block.kind === "narration" && isGateOpening(block.text))) {
+  if (ctx.history.some(block => block.kind === "narration" && isGateOpening(block.text, loadedOpening))) {
     guidance.push("固定开场已经交付，从玩家当前行动接续。");
   }
   return guidance;
@@ -299,7 +303,7 @@ export function buildWriterPrompt(ctx: StoryContext, material: WriterPromptMater
     return { system: oocRules, systemParts: undefined, user: JSON.stringify({ ...loreFields, ...fields, 玩家问题: command.payload.text }), segments };
   }
 
-  const rules = [writerRules, hostProtocol, writerWaitFormat].join("\n\n");
+  const rules = [writerRules, material.omitContinuityHints ? compactHostProtocol : hostProtocol, material.omitContinuityHints && command.command_type !== "fast_forward" ? "" : writerWaitFormat].join("\n\n");
   segment("rules", "system_rules", "系统契约", "system", rules);
   const [manual, people] = material.standing ?? [];
   const stable = [rules];
@@ -330,9 +334,7 @@ export function buildWriterPrompt(ctx: StoryContext, material: WriterPromptMater
   // Never imply the rest is shared when the two windows only partly overlap.
   const sameAccount = shared.length === witnessed.length && shared.every((s, i) => s === witnessed[i]) &&
     shared.join("").length >= 320;
-  const itemRefs = material.omitContinuityHints || material.omitItemReferences
-    ? undefined : inventoryReferences(state.inventory, ctx.stable_item_refs);
-  const itemFormat = itemRefs && (ctx.stable_item_refs === false ? "legacy" : "stable");
+
   const memory = {
     她已听到或见到: witnessed,
     她的心境: recentNotes(state.reflection, 2200),
@@ -348,7 +350,7 @@ export function buildWriterPrompt(ctx: StoryContext, material: WriterPromptMater
     guard: memory.当值守卫所知, others: memory.其他人物所知,
   }, material.recordBudget ?? 0);
   const journal = privateJournal(state.host?.notes ?? [], rawNotes, hostNotes, material.matterBudget ?? 0, material.onMatterOmitted);
-  const { episode_recaps, dispatches, appointments, ...host } = state.host ?? {};
+  const { episode_recaps, dispatches, appointments, exchanges, key_items, ...host } = state.host ?? {};
   // Only editable fields belong in the writer's ledger. Evidence times
   // still drive the event checks and are never accepted in a ruling.
   const activeDispatches = dispatches?.filter(row => !["delivered", "missed", "cancelled"].includes(row.stage))
@@ -370,7 +372,9 @@ export function buildWriterPrompt(ctx: StoryContext, material: WriterPromptMater
         : "仅据已发生的事接续。旧档记录只代表当时经过，若有后续发展以本分支较新记录为准。私下行止与未送达的消息不向玩家透露。",
       在队: state.gate_queue, 已用教学骰: state.gate_tutorial_used, 专长: state.player_specialty,
       已相认: hasRecognizedPianpian(state),
-      随身物件: itemRefs && itemFormat === "stable" ? Object.fromEntries(itemRefs) : state.inventory,
+      关键物件: { ...key_items, sachet: state.calendar ? { ...key_items?.sachet, ...state.calendar.sachet } : key_items?.sachet },
+      两人彼此经手之物: exchanges?.map(({ at, updated_clock, ...row }) => row),
+      旧档只读背景: !key_items && state.inventory.length ? state.inventory : undefined,
       ...(state.visibility === "face_to_face" && state.identity_known ? { 当前表情: state.active_stage } : {}),
       ...(state.calendar ? { 历次记载: calendar } : {}),
       王府: state.mansion, 夜宴: state.banquet_scene, 宴酒: state.banquet_wine, 结局: state.ending,
@@ -400,10 +404,9 @@ export function buildWriterPrompt(ctx: StoryContext, material: WriterPromptMater
     ...(selected?.checks.length && { 本轮事件核对: selected.checks }),
     ...(selected?.evidence?.length && { 旧事原文: selected.evidence }),
     ...(selected?.continuity?.length && !material.omitContinuityHints ? { 本轮叙事核对: selected.continuity } : {}),
-    这一幕的注意处: [...sceneGuidance(ctx, material.omitContinuityHints), ...selected?.guidance ?? []],
-    ...(!material.omitContinuityHints ? { 本轮存档核对: continuityInstructions(itemFormat) } :
-      state.inventory.length ? { 本轮存档核对: "交出物件用完整原名。" } : {}),
-    ...(itemRefs && itemFormat === "legacy" ? { 本轮交出对照: Object.fromEntries(itemRefs) } : {}),
+    这一幕的注意处: [...sceneGuidance(ctx, material.omitContinuityHints, material.loadedOpening), ...selected?.guidance ?? []],
+    ...(!material.omitContinuityHints ? { 本轮存档核对: continuityInstructions() } : {}),
+
     ...(material.progress?.length && !material.omitContinuityHints ? {
       主持记录摘记: {
         用途: material.semantic ? "可能相关的共同见闻，尚未确认所指。所标为当轮结束时刻。" : "两人旧日见闻，所标为当轮结束时刻。",
@@ -474,16 +477,13 @@ export function echoesSpokenLine(action: string, line: string): boolean {
   // Decline reported speech, fragments, multiple quotations and unclear framing.
   if (/[「」“”『』"]/u.test(before + after)) return false;
   const actionBeat = /^我[^。！？：:\n]+。$/u;
-  // A direct speech tag establishes ownership even when the player follows
-  // the quotation with another first-person action. A bare quotation lacks
-  // that evidence, so only accept the narrower framing below for that case.
-  const tag = /^我(?:[^。！？：:\n]+，)?(?:(?:向|对|跟|朝|同)\p{Script=Han}{1,8})?(?:轻声|低声|小声|笑着|开口)?(?:说|问|答|回|应|道)(\p{Script=Han}{1,6})?[：:]$/u.exec(before);
+  const tag = /^我(?:[^，。！？：:\n]+，)*(?:等.{1,8}(?:看见|看到|望见|瞧见|转过头|回头|过来|停下|走近).{0,4}(?:便|就|再|才))?(?:(?:向|对|跟|朝|同)\p{Script=Han}{1,8})?(?:轻声|低声|小声|笑着|开口)?(?:说|问|答复|答|回应|回|应|道|唤|喊|叫|招呼|叮嘱|嘱咐|劝|谢|告诉|解释|开口)(\p{Script=Han}{1,6})?[：:]$/u.exec(before);
   const target = tag?.[1];
   const direct = !!tag && (!target || /^(?:道|她|他)$/u.test(target) || !!writerSpeaker.safeParse(target).data);
   if (before && !actionBeat.test(before) && !direct) return false;
-  if (after && !(direct && actionBeat.test(after)) &&
+  if (after && !((direct || !before) && /^我[^：:]+$/u.test(after)) &&
       !/^(?:随即|随后|说完|我把|我将|把|将)[^。！？：:\n]+。$/u.test(after)) return false;
-  const uncertain = /心想|心里|心中|默念|自言|[问朝向跟对]自己|没.{0,4}(?:说|开口)|不说|假如|如果|假设|原话|听见|听到|回想|想起|转述|复述|重复|复诵|跟读|写信|写[下在]|咽[了回]|并未/u;
+  const uncertain = /心想|心里|心中|默念|自言|[问朝向跟对]自己|倘若|要是|才[喊叫说唤]|没.{0,4}(?:说|开口|喊|唤)|不说|假如|如果|假设|原话|听见|听到|回想|想起|转述|复述|重复|复诵|跟读|写信|写[下在]|咽[了回]|并未/u;
   if (uncertain.test(before) || uncertain.test(after)) return false;
   const words = utterance[1] ?? utterance[2] ?? utterance[3] ?? utterance[4]!;
   const spoken = line.trim();
@@ -498,6 +498,8 @@ function withoutPlayerEcho(input: unknown, index: number, action: string): unkno
   if (!input || typeof input !== "object" || !("blocks" in input) || !Array.isArray(input.blocks)) return;
   const { blocks } = input;
   const block = blocks[index];
+  if (/等.{1,8}(?:看见|看到|望见|瞧见|转过头|回头|过来|停下|走近).{0,4}(?:便|就|再|才)/u.test(action.split(/[「“"『]/u)[0]!) &&
+      !blocks.slice(0,index).some(b => b?.kind === "narration" && /(?:她|翩翩|对方)(?![^。]*[没未])[^。]{0,10}(?:看见|看到|望见|瞧见|转过头|回头|走近)/u.test(b.text))) return;
   if (blocks.length > maxStoryBlocks || blocks.findIndex(b => b?.kind === "dialogue") !== index ||
       !blocks.slice(index + 1).some(b => b?.kind === "dialogue") ||
       !echoesSpokenLine(action, block.text)) return;
@@ -591,15 +593,52 @@ function trimOrphanDialogueQuote(blocks: NarrativeProposal["blocks"]): void {
 }
 
 export function parseWriterDraft(value: string, mode: "story" | "ooc" | "wait" = "story",
-  onRepair?: (kind: ModelOutputRepair) => void, playerAction?: string): {
+  onRepair?: (kind: ModelOutputRepair) => void, playerAction?: string, branch?: { stage?: number; closedDay?: number }): {
   blocks: NarrativeProposal["blocks"]; ruling?: HostRuling; waited_minutes?: number; latin_words?: string[];
 } {
   let input: unknown;
   try {
-    input = decodeModelOutput(value, false, onRepair);
+    input = decodeModelOutput(value, false, onRepair, { allowOuterBraceClosure: mode !== "ooc" });
   } catch (error) {
     if (!(error instanceof ModelOutputSyntaxError)) throw error;
     throw new WriterOutputError(error.message.replace(/^proposal /u, "writer "), error.kind);
+  }
+  // Decoding owns this fresh object. Resolve references before removing any block.
+  if (mode !== "ooc" && record(input) && record(input.ruling)) {
+    const rule = input.ruling;
+    const point = rule.response_point;
+    if (mode === "story" && record(point) && "question_from_block" in point) {
+      const n = point.question_from_block;
+      const block = Array.isArray(input.blocks) && typeof n === "number" && Number.isInteger(n) && input.blocks[n-1];
+      if (point.type !== "npc_question_pending" || Object.keys(point).some(k => !["type","question_from_block","asker_display_name"].includes(k)) ||
+          block?.kind !== "dialogue" || !writerSpeaker.safeParse(block.speaker).success ||
+          typeof block.text !== "string" || !block.text.trim() || block.text.trim().length > 4096)
+        throw new WriterOutputError("writer schema: $.ruling.response_point.question_from_block 必须单独指向从1起的非玩家对白，最多4096字");
+      point.question = block.text.trim();
+      delete point.question_from_block;
+      onRepair?.("question_from_block");
+    }
+    if ("presentation" in input && !("presentation" in rule) &&
+        Object.keys(input).every(k => ["blocks","ruling","presentation"].includes(k) || (mode === "wait" && k === "waited_minutes"))) {
+      const p = z.array(PresentationSuggestionSchema).safeParse(normalizePresentation(input.presentation));
+      if (p.success) {
+        rule.presentation = p.data;
+        delete input.presentation;
+        onRepair?.("hoisted_presentation");
+      }
+    }
+    const wait = rule.waited_minutes;
+    if (mode === "wait" && typeof wait === "number" && Number.isInteger(wait) && wait >= 0 &&
+        (rule.minutes === undefined || rule.minutes === wait)) {
+      rule.minutes = wait;
+      delete rule.waited_minutes;
+      onRepair?.("deduped_waited_minutes");
+    }
+    if (mode === "story" && branch?.stage === 16 && (branch.closedDay ?? 0) >= 15 &&
+        typeof rule.closed_day === "number" && Number.isInteger(rule.closed_day) && rule.closed_day > 15) {
+      delete rule.closed_day;
+      onRepair?.("omitted_completed_closed_day");
+    }
   }
   let parsed = (mode === "ooc" ? oocOutput : mode === "wait" ? waitOutput : storyOutput).safeParse(input);
   if (!parsed.success && mode === "story" && playerAction && parsed.error.issues.length === 1) {
@@ -608,7 +647,10 @@ export function parseWriterDraft(value: string, mode: "story" | "ooc" | "wait" =
     if (issue.code === "invalid_enum_value" && issue.received === "player" &&
         field === "blocks" && typeof index === "number" && key === "speaker") {
       const clean = withoutPlayerEcho(input, index, playerAction);
-      if (clean) parsed = storyOutput.safeParse(clean);
+      if (clean) {
+        parsed = storyOutput.safeParse(clean);
+        if (parsed.success) onRepair?.("player_echo");
+      }
     }
   }
   if (!parsed.success) {

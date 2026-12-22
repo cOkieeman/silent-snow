@@ -32,6 +32,7 @@ interface PlayComposerProps {
   focusSeq?: number;
   compactReading?: boolean;
   showQuickPrompts?: boolean;
+  suppressQuickPrompts?: boolean;
 }
 
 export function PlayComposer({
@@ -54,7 +55,8 @@ export function PlayComposer({
   onInputFocus,
   focusSeq = 0,
   compactReading = false,
-  showQuickPrompts = false
+  showQuickPrompts = false,
+  suppressQuickPrompts = false
 }: PlayComposerProps) {
   const [composing, setComposing] = useState(false);
   const [moreOpen, setMoreOpen] = useState(false);
@@ -106,7 +108,9 @@ export function PlayComposer({
     el.setSelectionRange(el.value.length, el.value.length);
   }, [focusSeq]);
 
-  const quickPrompts = getSuggestedActions(snapshot, showQuickPrompts);
+  const quickPrompts = suppressQuickPrompts
+    ? []
+    : getSuggestedActions(snapshot, showQuickPrompts);
   const {
     isIntroBlocked,
     canContinue,

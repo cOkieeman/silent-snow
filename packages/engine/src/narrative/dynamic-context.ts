@@ -151,7 +151,7 @@ export async function prepareDynamicWriter(ctx: StoryContext, options: Options) 
     others: memory.others, history: [],
     checks: checks.map(({ candidate_id: _source, ...entry }) => entry),
     guidance: [...guidance, ...scope.instructions],
-    continuity: [continuityGuide, witnessBrief(ctx), validityBrief(ctx, !material.omitItemReferences), prosePatterns(ctx)].filter(Boolean),
+    continuity: [continuityGuide, witnessBrief(ctx), validityBrief(ctx, false), prosePatterns(ctx)].filter(Boolean),
   };
   const audience = candidates?.audience;
   const listener = audience === "pianpian" ? "翩翩" : audience === "guard" ? "守卫" : audience;

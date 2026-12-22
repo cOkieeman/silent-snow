@@ -1512,10 +1512,6 @@ export function SettingsView({ session, active = true }: SettingsViewProps) {
                 <kbd className="shortcut-kbd">Esc</kbd>
               </div>
               <div className="shortcut-item">
-                <span>纯赏画模式</span>
-                <kbd className="shortcut-kbd">H</kbd>
-              </div>
-              <div className="shortcut-item">
                 <span>快捷择意（点选建议）</span>
                 <kbd className="shortcut-kbd">1 – 3</kbd>
               </div>

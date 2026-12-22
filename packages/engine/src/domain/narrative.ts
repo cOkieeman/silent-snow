@@ -1,3 +1,5 @@
+import { closedDayFor, stageForDate } from "./story-stage.js";
+import { addStoryMinutes } from "./story-clock.js";
 import { StoryBlockSchema, SuggestedActionSchema } from "@xueluo/contracts";
 import type { ResponsePoint, StoryBlock } from "@xueluo/contracts";
 import { CalendarMilestoneSchema, HostChangeSchema, NarrativeProposalSchema, PublicNpcRoleSchema, WorldStateSchema } from "@xueluo/contracts/internal";
@@ -22,6 +24,7 @@ export class InvalidProposal extends Error {
 }
 
 const internalTerms = [
+  "sleep", "authorization_quote", "at_date", "question_from_block", "key_items", "arsenic", "returned", "status", "exchanges", "key_item", "held_by", "sachet", "intent",
   "sachet_received", "closed_day", "story_flags", "dispatches", "appointments", "episode_recaps", "episode_recap", "reflection_note", "reflection_notes",
   "分日情节纪要", "active_packs", "omitted_packs", "recalled_packs", "static_core_characters",
   "first_dream_done", "gate_settled", "theatre_done", "dance_done", "address_clock", "updated_clock", "since_clock",
@@ -120,7 +123,21 @@ function publicEvidence(context: StoryContext) {
   return { known, shared };
 }
 
-function assertVisible(text: string, context: StoryContext & { recovered?: string[]; pendingDispatches?: string[] },
+function entrusted(rows: HostChange["exchanges"]) {
+  return rows?.flatMap(e => e.stage === "entrusted" && e.note ? [e.note] : []) ?? [];
+}
+
+// A delivery releases only the matching branch-local exchange, never another pending note.
+function privateExchanges(state: WorldState, updates: HostChange["exchanges"] = []) {
+  const rows = new Map(state.host?.exchanges?.map(e => [e.id,e]));
+  for (const e of updates) {
+    const old = rows.get(e.id);
+    if (e.stage === "received" && old?.from === e.from && old.to === e.to && old.item === e.item) rows.delete(e.id);
+  }
+  return [...entrusted([...rows.values()]), ...entrusted(updates)];
+}
+
+function assertVisible(text: string, context: StoryContext & { recovered?: string[]; pendingDispatches?: string[]; pendingItems?: string[] },
   scope?: PublicScope, existingFact = false): void {
   if (context.fate && reportsFateRoll(text)) throw new InvalidProposal("Fate narration must omit the roll");
   const { state } = context;
@@ -130,7 +147,9 @@ function assertVisible(text: string, context: StoryContext & { recovered?: strin
   }
   const { shared, known } = publicEvidence(context);
   const undisclosed = Object.values(state.knowledge).flat().filter(value => !shared.has(value) && !known.includes(value));
-  if (revealsMessage(text, state, shared, known, context.pendingDispatches)) rejectPrivate(scope);
+  const items = context.pendingItems ?? entrusted(state.host?.exchanges);
+  const pending = [...items, ...context.pendingDispatches ?? []];
+  if (items.some(note => text.includes(note)) || revealsMessage(text, state, shared, known, pending)) rejectPrivate(scope);
   // A private reminder can repeat a fact the player already had. Only an
   // exact match in the parent state can authorize recording that fact again.
   // This turn's proposed disclosures cannot authorize themselves.
@@ -143,7 +162,7 @@ function assertVisible(text: string, context: StoryContext & { recovered?: strin
 // Reuse the public disclosure boundary for optional, same-writer review.
 // Proposed facts never authorize their own disclosure.
 export function reviewVisibility(parent: StoryContext, change: HostChange) {
-  const ctx = { ...parent, recovered: archivedMatters(parent), pendingDispatches: undelivered(change.dispatches) };
+  const ctx = { ...parent, recovered: archivedMatters(parent), pendingDispatches: undelivered(change.dispatches), pendingItems: privateExchanges(parent.state, change.exchanges) };
   const privateLines = [...(change.notes ?? []).map(noteBody), ...change.reflection_notes ?? [],
     ...change.memories?.filter(m => !m.shared).map(m => m.fact) ?? []];
   return (text: string) => {
@@ -163,7 +182,7 @@ export function canShowSuggestedAction(text: string, state: WorldState): boolean
       (pianpianName.test(text) && (state.visibility === "unknown_voice" || !hasRecognizedPianpian(state)))) return false;
   if ((state.visibility === "unknown_voice" || state.visibility === "behind_wall") && describesUnseenFace(text)) return false;
   try {
-    if (revealsMessage(text, state, new Set([...state.facts, ...state.shared_knowledge ?? []]))) return false;
+    if (entrusted(state.host?.exchanges).some(note => text.includes(note)) || revealsMessage(text, state, new Set([...state.facts, ...state.shared_knowledge ?? []]), "", entrusted(state.host?.exchanges))) return false;
     assertPublicPhrases(text, [...reservedPhrases, ...state.reflection.filter(substantialPhrase),
       ...(state.host?.notes ?? []).map(noteBody).filter(substantialPhrase)]);
     return true;
@@ -171,6 +190,13 @@ export function canShowSuggestedAction(text: string, state: WorldState): boolean
     if (!(error instanceof InvalidProposal)) throw error;
     return false;
   }
+}
+
+export function suggestionText(item: unknown) {
+  if (typeof item === "string") return item.trim();
+  if (!item || typeof item !== "object" || Array.isArray(item) || Object.keys(item).length !== 1 ||
+      !Object.hasOwn(item, "text") || !("text" in item) || typeof item.text !== "string") return;
+  return item.text.trim();
 }
 
 function approveSuggestedActions(raw: unknown, context: StoryContext, state: WorldState, warn?: (reason: string) => void): string[] {
@@ -181,7 +207,7 @@ function approveSuggestedActions(raw: unknown, context: StoryContext, state: Wor
   const actions = new Set<string>();
   let discarded = false;
   for (const item of raw.slice(0, 12)) {
-    const parsed = SuggestedActionSchema.safeParse(typeof item === "string" ? item.trim() : item);
+    const parsed = SuggestedActionSchema.safeParse(suggestionText(item));
     if (!parsed.success || actions.has(parsed.data) || !canShowSuggestedAction(parsed.data, state) || actions.size === 3) {
       discarded = true;
       continue;
@@ -250,9 +276,16 @@ export function withCompaction(proposal: NarrativeProposal, pending?: Pick<HostC
 
 function changesFor(proposal: NarrativeProposal, state: WorldState): HostChange[] {
   if (proposal.ruling && !proposal.events.length) {
-    const { earlier_contact: earlier, ...raw } = proposal.ruling;
+    const { earlier_contact: earlier, sleep, ...raw } = proposal.ruling;
     const earlier_contact = earlier && anonymousContact(earlier);
     const change = anonymousContact(raw);
+    if (sleep) {
+      delete change.closed_day;
+      if (sleep.outcome === "overnight_completed") {
+        const computed = Math.min(15, stageForDate(addStoryMinutes(getStoryMoment(state), change.minutes ?? 0).date) - 1);
+        if (computed > closedDayFor(state)) change.closed_day = computed;
+      }
+    }
     const { visibility, identified, moved } = hostContact(state, change);
     // Recognition survives departure in the calendar. There is no current
     // speaker to identify offstage, and this flag cannot establish a meeting.
@@ -314,7 +347,18 @@ function validateIceRescue(context: StoryContext, proposal: NarrativeProposal) {
   const { state, command } = context;
   const change = proposal.ruling;
   const narration = proposal.blocks.filter(b => b.kind === "narration").map(b => b.text).join("\n").replace(/\*/gu, "");
+  const ice = /冰面|冰上|湖面|湖心/u;
+  const leaves = (change?.location && change.location !== "qianhai_shore") ||
+    (change?.location_label && !ice.test(change.location_label)) ||
+    narration.split(/[。！？]/u).some(s => !/还没|尚未|离岸还有|未曾|不曾|若|打算/u.test(s) &&
+      /(?:两人|二人|你们|一道|一同).{0,24}(?:(?:踏上|走上|上了|登上)了?(?:对岸|岸边|岸上|岸)|上岸了?)/u.test(s));
   if (!change?.ice_rescue) {
+    const { date, minute_of_day: m } = getStoryMoment(state);
+    if (leaves && !state.host?.ice_rescue && command.command_type === "player_action" && !context.decision && !context.fate &&
+        state.location === "qianhai_shore" && state.visibility === "face_to_face" && state.identity_known &&
+        ice.test(state.scene.location_label) && date.month === 2 && ((date.day === 15 && m >= 1080) || (date.day === 16 && m < 720)) &&
+        !/折返|退回|原路|回宴|回台|绕岸|改道|不上冰|下冰回/u.test(command.payload.text))
+      throw new InvalidProposal("Ice rescue skipped before landing");
     // Reject a performed but unrecorded rescue. Never infer a state change from prose.
     if (/[+＋]\s*10(?!\d)/u.test(narration) && /加值合计\s*\d/u.test(narration) && narration.includes("把骰子收起来")) {
       throw new InvalidProposal("Ice rescue performance missing ruling");
@@ -322,7 +366,7 @@ function validateIceRescue(context: StoryContext, proposal: NarrativeProposal) {
     return;
   }
   const contact = hostContact(state, change);
-  if (state.host?.ice_rescue || context.decision || context.fate || change.request_fate || change.ending ||
+  if (leaves || state.host?.ice_rescue || context.decision || context.fate || change.request_fate || change.ending ||
       command.command_type === "fast_forward" || contact.visibility !== "face_to_face" || !contact.identified ||
       proposal.response_point.type !== "free_action") {
     throw new InvalidProposal("Ice rescue must end once on the ice without a roll or ending");
@@ -360,6 +404,17 @@ function recordInventory(change: HostChange, state: WorldState): WorldEvent {
 }
 
 function validateChange(change: HostChange, state: WorldState, context: StoryContext) {
+  if (change.exchanges?.length) {
+    const entries = new Map<string, NonNullable<HostChange["exchanges"]>[number]>(
+      state.host?.exchanges?.map(e => [e.id,e]));
+    for (const e of change.exchanges) {
+      const old = entries.get(e.id);
+      if (old && (e.from !== old.from || e.to !== old.to || e.item !== old.item ||
+          (["received","declined"].includes(old.stage) && old.stage !== e.stage)))
+        throw new InvalidProposal("Conflicting exchange history");
+      entries.set(e.id,e);
+    }
+  }
   if (change.dispatches?.length) {
     const current = new Map(state.host?.dispatches?.map(d => [d.id, { kind: d.kind, stage: d.stage }]));
     for (const entry of change.dispatches) {
@@ -416,7 +471,7 @@ function validateChange(change: HostChange, state: WorldState, context: StoryCon
   if (context.command.command_type === "fast_forward" &&
       (change.location && change.location !== state.location ||
        change.location_label && change.location_label !== currentScene(state).location_label ||
-       change.items_given?.length || change.milestones?.includes("player_first_sleep") || change.relationship || change.gate_queue !== undefined)) {
+       change.items_given?.length || change.exchanges?.some(e => e.from === "zhiyou") || change.milestones?.includes("player_first_sleep") || change.relationship || change.gate_queue !== undefined)) {
     throw new InvalidProposal("Waiting does not authorize another action");
   }
 }
@@ -508,14 +563,15 @@ export function approveNarrative(parent: StoryContext, raw: unknown, warn?: (rea
     ...(change.facts ?? []), ...(change.memories ?? []).filter(memory => memory.shared).map(memory => memory.fact),
   ]);
   const updates = changes.flatMap(change => change.dispatches ?? []);
-  const pendingDispatches = [...undelivered(updates), ...proposal.events.flatMap(event =>
+  const pendingItems = privateExchanges(state, changes.flatMap(c => c.exchanges ?? []));
+  const pendingDispatches = [...pendingItems, ...undelivered(updates), ...proposal.events.flatMap(event =>
     event.type === "mansion_message" && event.outcome !== "delivered" ? [event.word] : [])];
   const mentionsMessage = phraseMatcher(messagePhrases(state, pendingDispatches));
   const accepted = disclosed.filter(value => !mentionsMessage(value));
   const relays = witnessedRelays(context, changes, proposal);
   if (!relays) rejectPrivate();
   accepted.push(...relays);
-  const visible = { ...context, pendingDispatches, previously_disclosed: [...(context.previously_disclosed ?? []), ...accepted] };
+  const visible = { ...context, pendingItems, pendingDispatches, previously_disclosed: [...(context.previously_disclosed ?? []), ...accepted] };
   assertVisible(text, visible);
   // New shared memories must not silently publish a private relay for later turns.
   if (disclosed.length > 1 && mentionsMessage(disclosed.join("\n"))) {
@@ -523,7 +579,7 @@ export function approveNarrative(parent: StoryContext, raw: unknown, warn?: (rea
     if (revealsMessage(disclosed.join("\n"), state, shared, known, pendingDispatches)) rejectPrivate("fact");
   }
   for (const value of disclosed) {
-    if (context.fate || mentionsMessage(value)) assertVisible(value, visible, "fact");
+    if (context.fate || pendingItems.some(note => value.includes(note)) || mentionsMessage(value)) assertVisible(value, visible, "fact");
   }
   const privateNotes = changes.flatMap(change => [...change.notes ?? [], ...change.reflection_notes ?? []])
     .map(noteBody).filter(substantialPhrase);
