@@ -170,6 +170,36 @@
       "changelog": "docs/story-releases/v28.1/changelog.md",
       "diff_report": null,
       "patches": []
+    },
+    {
+      "version": "v28.2",
+      "base_version": "v28.1",
+      "archived_at": "2026-12-23",
+      "directory": "哀鸿·雪落无声_v28.2",
+      "migration": "016",
+      "manifest_sha256": "051c8e1242fd555b086e63e8f863dcff4f55715b43560df151074cfbce7a7211",
+      "file_count": 54,
+      "changed_files": [
+        "00_开团与主持手册.md",
+        "01_人物.md",
+        "03_编剧补充规则.md",
+        "CG/04.png",
+        "CG/13.png",
+        "CG/14.png",
+        "CG/15.png",
+        "常驻/1_主持与判定.md",
+        "常驻/7_存档与插图.md",
+        "索引/按事件查阅.md",
+        "索引/装载.json",
+        "索引/装载.py",
+        "详本/14.md",
+        "详本/15.md",
+        "详本/16.md",
+        "详本/赴宴前.md"
+      ],
+      "changelog": "docs/story-releases/v28.2/changelog.md",
+      "diff_report": null,
+      "patches": []
     }
   ]
 }

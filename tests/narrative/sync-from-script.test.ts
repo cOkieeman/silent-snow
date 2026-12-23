@@ -13,15 +13,15 @@ function runSync(args: string[], status = 0) {
 }
 
 it("validates the modular release recursively, retaining the single-book reader and comparing the actual opening", () => {
-  const current = runSync(["validate", "--source", "dir:哀鸿·雪落无声_v28.1"]);
-  expect(current.validation.files).toHaveLength(51);
+  const current = runSync(["validate", "--source", "dir:哀鸿·雪落无声_v28.2"]);
+  expect(current.validation.files).toHaveLength(54);
   expect(current.validation.files).toEqual(expect.arrayContaining([
     expect.objectContaining({ path: "详本/15.md" }), expect.objectContaining({ path: "简本/15.md" }),
     expect.objectContaining({ path: "王府图/玩家用/豫王府平面图_初入前院.png" }),
   ]));
   const legacy = runSync(["validate", "--source", "git:script-v26.5"]);
   expect(legacy.validation.ok).toBe(true);
-  const diff = runSync(["diff", "--from", "v26.5", "--to", "v28.1"]);
+  const diff = runSync(["diff", "--from", "v26.5", "--to", "v28.2"]);
   expect(diff.gateOpeningChanged).toBe(true);
   expect(diff.changedFiles).toEqual(expect.arrayContaining([
     expect.objectContaining({ path: "索引/装载.json", status: "added" }),
@@ -32,7 +32,7 @@ it("validates the modular release recursively, retaining the single-book reader 
 it("rejects malformed manifests, missing modules, wrong-book anchors and broken internal links", async () => {
   const root = await mkdtemp(join(tmpdir(), "xueluo-sync-"));
   try {
-    await cp("哀鸿·雪落无声_v28.1", root, { recursive: true });
+    await cp("哀鸿·雪落无声_v28.2", root, { recursive: true });
     const manifest = join(root, "索引/装载.json");
     const doc = JSON.parse(await readFile(manifest, "utf8"));
     doc.stages["10/9"].push("../other.md");

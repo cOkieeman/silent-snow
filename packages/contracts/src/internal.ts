@@ -184,11 +184,12 @@ const ProposalBlockSchema = z.strictObject({
   speaker: z.enum(["pianpian", "player", "guard", "unknown", ...PublicNpcRoleSchema.options]).optional(),
 });
 export const PresentationSuggestionSchema = z.strictObject({
-  kind: z.enum(["pianpian_expression", "cg01", "cg02", "cg03", "cg04", "cg05", "cg06", "cg07", "cg08", "cg09", "cg10", "cg11", "cg12"]),
+  kind: z.enum(["pianpian_expression", "cg01", "cg02", "cg03", "cg04", "cg05", "cg06", "cg07", "cg08", "cg09", "cg10", "cg11", "cg12", "cg13", "cg14", "cg15"]),
   expression: z.number().int().min(1).max(15).optional(),
   observed: z.enum(["laundry_mutual_glance", "temple_prayer_distant_back", "temple_prayer_near_profile",
     "disguised_crowd_sighting", "grooming_before_dance", "low_and_thoughtful", "shared_life_outside",
-    "butterfly_confided", "snow_dance", "veil_greeting", "banquet_debut", "shared_carriage_escape", "other"]).optional(),
+    "butterfly_confided", "snow_dance", "veil_greeting", "banquet_debut", "shared_carriage_escape",
+    "secret_chess_game", "embrace_on_ice", "sickbed_visit", "other"]).optional(),
   // Quote the supporting public narration in this turn. Never render the suggestion itself.
   evidence: z.string().trim().min(1).max(480).optional(),
 });

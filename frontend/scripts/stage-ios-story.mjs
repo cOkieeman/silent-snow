@@ -1,8 +1,8 @@
 /**
- * Stages read-only v28.1 story source files into Capacitor iOS private bundle assets
+ * Stages read-only v28.2 story source files into Capacitor iOS private bundle assets
  * (`frontend/ios/App/App/public/xueluo-story/`) and removes source maps from the app bundle.
  *
- * STRICT RULE: NEVER modifies, renames, or writes inside `哀鸿·雪落无声_v28.1/`.
+ * STRICT RULE: NEVER modifies, renames, or writes inside `哀鸿·雪落无声_v28.2/`.
  * Run right after `npx cap sync ios` when preparing or compiling the iOS app.
  */
 import fs from 'node:fs';
@@ -12,7 +12,7 @@ import { fileURLToPath } from 'node:url';
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const frontendRoot = path.resolve(__dirname, '..');
 const repoRoot = path.resolve(frontendRoot, '..');
-const storySourceRoot = path.join(repoRoot, '哀鸿·雪落无声_v28.1');
+const storySourceRoot = path.join(repoRoot, '哀鸿·雪落无声_v28.2');
 const iosPublicRoot = path.join(frontendRoot, 'ios', 'App', 'App', 'public');
 const iosStoryTarget = path.join(iosPublicRoot, 'xueluo-story');
 

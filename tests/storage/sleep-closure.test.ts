@@ -21,7 +21,7 @@ it("rolls back sleep, inventory and private records together, retries once and r
     const repo = new SqliteRepository(sqlite);
     const index = createStoryIndex(storySource);
     const manifest = await index.loadManifest();
-    if (!manifest) throw new Error("Expected the modular v28.1 manuscript");
+    if (!manifest) throw new Error("Expected the modular v28.2 manuscript");
     const active = async (state: WorldState) => (await loadManifestPacks(index, manifest, state)).packs.activePacks;
     const seed: WorldState = {
       ...advanceStoryClock(openingState(), (5 * 24 + 3) * 60), intro_pending: false, gate_queue: false,

@@ -150,7 +150,7 @@ it.each([
     expect(await readFile(join(output, filename), "utf8")).toBe(official);
     // A second staging pass uses the whole official set, including 02, and removes stale assets.
     for (const name of books) await copyFile(join(root, name), join(manuscript, name));
-    // Exercise the actual recursive copier with same-name v28.1 files under
+    // Exercise the actual recursive copier with same-name v28.2 files under
     // its currently configured input root, without changing the client.
     const nested = ["详本/15.md", "简本/15.md", "常驻/7_存档与插图.md", "后日谈/PE.md", "索引/装载.json", "索引/装载.py"];
     for (const name of nested) {

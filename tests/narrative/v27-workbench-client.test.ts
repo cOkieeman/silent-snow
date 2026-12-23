@@ -13,7 +13,7 @@ vi.spyOn(mobile, "isCapacitorNativeHostReady").mockReturnValue(true);
 const viewport = await import(client + "play/WriterPromptViewport.tsx");
 const manifest = "索引/装载.json";
 const manual = "00_开团与主持手册.md";
-const story = (name: string) => readFile(join("哀鸿·雪落无声_v28.1", name), "utf8");
+const story = (name: string) => readFile(join("哀鸿·雪落无声_v28.2", name), "utf8");
 const manifestText = await story(manifest);
 const legacy = '<a id="fixed-intro"></a>\n## 导语\n> 欢迎\n<a id="cg"></a>\n## 插图\n文字';
 const upload = (path: string, value: string) => ({
@@ -41,7 +41,7 @@ beforeEach(() => {
 });
 afterEach(() => { vi.unstubAllGlobals(); });
 
-describe("v28.1 workbench imports", () => {
+describe("v28.2 workbench imports", () => {
   it("retains both same-named volumes, accepts the manifest and skips non-writer files without reading them", async () => {
     const ignored = upload("稿件/02_替身.md", "private placeholder");
     const detailed = (await story("详本/15.md")) + "\n详本修改";
@@ -52,7 +52,7 @@ describe("v28.1 workbench imports", () => {
     expect(writer.summarizeWriterImport(items).rejected).toHaveLength(1);
     const result = await writer.importWriterSelection(items);
     expect(result.count).toBe(3);
-    await expect(createStoryIndex(mobile.createMobileStorySourceLoader()).loadManifest()).resolves.toMatchObject({ version: "28.1" });
+    await expect(createStoryIndex(mobile.createMobileStorySourceLoader()).loadManifest()).resolves.toMatchObject({ version: "28.2" });
     expect(result.status.health.ok).toBe(true);
     expect(new Set(result.status.editableBooks)).toEqual(new Set(OFFICIAL_BOOKS));
     expect(mobile.getMobileStoryOverrideFiles()).toEqual({
@@ -130,7 +130,7 @@ describe("native story checks", () => {
   });
 });
 
-describe("v28.1 volume editing and diagnostics", () => {
+describe("v28.2 volume editing and diagnostics", () => {
   it("opens every official book including volumes with only a top-level heading", async () => {
     const status = await writer.fetchStoryOverrideStatus();
     expect(status.health.ok).toBe(true);

@@ -12,6 +12,10 @@ function afterFeastDay(state: WorldState) {
   return month > 2 || (month === 2 && day > 15);
 }
 
+export function pursuerFallsThroughIce(narration: string): boolean {
+  return /(?:追兵|追来的人|追赶的人|侍卫).{0,18}(?:坠湖|落水|掉进冰窟|跌入湖)/u.test(narration);
+}
+
 export function isJointIceCrossing(state: WorldState): boolean {
   if (state.location !== "qianhai_shore" && state.location !== "qianhai_banquet") return false;
   const wine = state.banquet_wine;

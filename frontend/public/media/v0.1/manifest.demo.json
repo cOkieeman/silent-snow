@@ -1,6 +1,6 @@
 {
-  "manifest_version": "0.6.1",
-  "story_version": "v28.1",
+  "manifest_version": "0.6.2",
+  "story_version": "v28.2",
   "note": "Public technical asset manifest. Contains no private trigger conditions, GM notes, or source paths.",
   "assets": {
     "char_pianpian_exp_01": {
@@ -292,14 +292,14 @@
       "asset_id": "cg_04",
       "kind": "cg",
       "url": "./media/v0.1/cg_04.webp",
-      "width": 1672,
-      "height": 941,
+      "width": 1344,
+      "height": 896,
       "orientation": "landscape",
       "focal_x": 0.5,
       "focal_y": 0.42,
       "label_hidden": true,
       "is_temporary_demo": false,
-      "version": "v28.1"
+      "version": "v28.2"
     },
     "cg_05": {
       "asset_id": "cg_05",
@@ -612,6 +612,45 @@
       "label_hidden": true,
       "is_temporary_demo": false,
       "version": "v28.1"
+    },
+    "cg_13": {
+      "asset_id": "cg_13",
+      "kind": "cg",
+      "url": "./media/v0.1/cg_13.webp",
+      "width": 1344,
+      "height": 896,
+      "orientation": "landscape",
+      "focal_x": 0.5,
+      "focal_y": 0.42,
+      "label_hidden": true,
+      "is_temporary_demo": false,
+      "version": "v28.2"
+    },
+    "cg_14": {
+      "asset_id": "cg_14",
+      "kind": "cg",
+      "url": "./media/v0.1/cg_14.webp",
+      "width": 1344,
+      "height": 896,
+      "orientation": "landscape",
+      "focal_x": 0.5,
+      "focal_y": 0.42,
+      "label_hidden": true,
+      "is_temporary_demo": false,
+      "version": "v28.2"
+    },
+    "cg_15": {
+      "asset_id": "cg_15",
+      "kind": "cg",
+      "url": "./media/v0.1/cg_15.webp",
+      "width": 960,
+      "height": 1200,
+      "orientation": "portrait",
+      "focal_x": 0.5,
+      "focal_y": 0.42,
+      "label_hidden": true,
+      "is_temporary_demo": false,
+      "version": "v28.2"
     }
   }
 }

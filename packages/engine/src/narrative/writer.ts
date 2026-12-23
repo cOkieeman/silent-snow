@@ -191,11 +191,11 @@ function sceneGuidance(ctx: StoryContext, omitHints = false, loadedOpening?: str
     guidance.push("冰窟救援已经演完，从上次停处接续，不重演。");
   }
   if (!state.host?.ice_rescue && isJointIceCrossing(state)) {
-    guidance.push('仅宴酒联手事成后知宥落水获救才记。双人过湖前两险分别留给玩家。仅在第三险填 ice_rescue:true，一轮写完，' +
+    guidance.push('仅宴酒联手事成后知宥落水获救才记。仅席间会合从台后相扶过湖。落水前固定停两次：湖心翩翩崴脚，停给知宥想办法；离岸前冰缝骤开，问跳不跳，再停。答后无论怎么选都顺着他的动作写到落水，同轮一气演完难度二十救援与收骰，' +
       '主持人报难度、逐笔 +数字（末笔 +10）、「你的加值合计 数字。」和收骰两句各自独立成一个 narration，翩翩对白另列。' +
       '只回扣她确知的事。本局小事确有其事才写该笔 +3。例稿的「托人问你」仅适用于明确有旁人传话的局。她亲口相约就写她当面问你，勿写成托人、捎话。' +
       '按表依次报提灯 +3、夜谈 +2、影子戏 +2、重逢 +3、本局小事 +3、同行 +10。六笔合计 23，唯独第五笔可省，省后五笔合计 20。' +
-      '全程免骰，不填 decision 或 request_fate。停在冰上相拥，ruling 中写 "ice_rescue":true,"visibility":"face_to_face","identified":true,"response_point":{"type":"free_action"}。私记姿势、湿衣和病情，救人与后续照护分记。');
+      '全程免骰，不填 decision 或 request_fate。停在冰上相拥，末尾附 cg14。追兵坠湖不填 ice_rescue，不出 cg14。联手救援 ruling 中写 "ice_rescue":true,"visibility":"face_to_face","identified":true,"response_point":{"type":"free_action"}。私记姿势、湿衣和病情，救人与后续照护分记。');
   }
   if (ctx.history.some(block => block.kind === "narration" && isGateOpening(block.text, loadedOpening))) {
     guidance.push("固定开场已经交付，从玩家当前行动接续。");
@@ -265,7 +265,7 @@ export function buildWriterPrompt(ctx: StoryContext, material: WriterPromptMater
     segments.push({ id, kind, label, role, text, characters: text.length, est_tokens: estimatePromptTokens(text), truncated });
   const corrections = material.corrections?.length ? { 上一份回复未通过校验: material.corrections } : {};
   const { state, command, decision } = ctx;
-  const excerpts = material.excerpts.filter(({ ref }) => !/#cg(?:0[1-9]|1[0-2])$/iu.test(ref));
+  const excerpts = material.excerpts.filter(({ ref }) => !/#cg(?:0[1-9]|1[0-5])$/iu.test(ref));
   const sources = excerpts.map(({ ref, text }) => ({ 篇目: ref, 摘录: text }));
   const { selected } = material;
   const history = selected?.history ?? material.history.filter(({ kind }) => kind !== "ooc_answer" && kind !== "ooc_question").map(({ kind, text, speaker, end }) => ({

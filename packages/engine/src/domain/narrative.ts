@@ -1,4 +1,4 @@
-import { isJointIceCrossing } from "./banquet-wine.js";
+import { isJointIceCrossing, pursuerFallsThroughIce } from "./banquet-wine.js";
 import { closedDayFor, stageForDate } from "./story-stage.js";
 import { addStoryMinutes } from "./story-clock.js";
 import { StoryBlockSchema, SuggestedActionSchema } from "@xueluo/contracts";
@@ -351,7 +351,7 @@ function validateIceRescue(context: StoryContext, proposal: NarrativeProposal) {
   const ice = /冰面|冰上|湖面|湖心/u;
   // After a failed public attack it is a pursuer, not Zhiyou, who falls through the ice.
   const jointCrossing = isJointIceCrossing(state);
-  const pursuerFalls = /(?:追兵|追来的人|追赶的人|侍卫).{0,18}(?:坠湖|落水|掉进冰窟|跌入湖)/u.test(narration);
+  const pursuerFalls = pursuerFallsThroughIce(narration);
   if (change?.ice_rescue && (!jointCrossing || pursuerFalls)) throw new InvalidProposal("Ice rescue requires a joint banquet crossing");
   const leaves = (change?.location && change.location !== "qianhai_shore") ||
     (change?.location_label && !ice.test(change.location_label)) ||
@@ -374,6 +374,9 @@ function validateIceRescue(context: StoryContext, proposal: NarrativeProposal) {
       command.command_type === "fast_forward" || contact.visibility !== "face_to_face" || !contact.identified ||
       proposal.response_point.type !== "free_action") {
     throw new InvalidProposal("Ice rescue must end once on the ice without a roll or ending");
+  }
+  if (!/难度(?:二十|20)[\s\S]*加值合计[\s\S]*把骰子收起来[\s\S]*你已经成功了[\s\S]*(?:抱|拥)/u.test(narration)) {
+    throw new InvalidProposal("Ice rescue must finish the difficulty twenty performance and embrace");
   }
   const scores = [...narration.matchAll(/[+＋]\s*(\d{1,2})(?!\d)/gu)];
   const totals = [...narration.matchAll(/加值合计\s*(\d+)/gu)];
@@ -551,6 +554,10 @@ export function approveNarrative(parent: StoryContext, raw: unknown, warn?: (rea
   }
   const sleepError = sleepClosureError(context, proposal);
   if (sleepError) throw new InvalidProposal(sleepError);
+  if ((proposal.decision || proposal.ruling?.request_fate) && !state.host?.ice_rescue && isJointIceCrossing(state) &&
+      (/冰面|冰上|湖面|湖心/u.test(state.scene.location_label) || /崴脚|冰缝|冰窟/u.test(text))) {
+    throw new InvalidProposal("Joint ice crossing requires no roll");
+  }
   if (proposal.decision) {
     assertVisible(text, context);
     checkDecision(context, proposal);

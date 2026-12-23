@@ -91,7 +91,7 @@ export const PUBLIC_CG_CATALOG: readonly PublicCgCatalogEntry[] = [
     poeticLabel: '霜台初上弦',
     eraLocation: '顺治六年 · 什刹海夜宴',
     moodBgmId: 'bgm_winter_snow',
-    atmosphereExcerpt: '灯火倒映在冰湖之上，青衣身影缓缓步上高台，四下万籁俱寂。'
+    atmosphereExcerpt: '灯火倒映在冰湖之上，青衣身影缓缓步下木台，四下万籁俱寂。'
   },
   {
     assetId: 'cg_12',
@@ -99,6 +99,27 @@ export const PUBLIC_CG_CATALOG: readonly PublicCgCatalogEntry[] = [
     eraLocation: '顺治六年 · 京郊官道',
     moodBgmId: 'bgm_elopement_promise',
     atmosphereExcerpt: '车轮碾过早春微融的积雪，城门渐远，帘外风声里终于透出几分松快。'
+  },
+  {
+    assetId: 'cg_13',
+    poeticLabel: '窗影落子声',
+    eraLocation: '顺治六年 · 府中静室',
+    moodBgmId: 'bgm_courtyard_whisper',
+    atmosphereExcerpt: '暖阁窗棂半掩，黑白棋子轻落枰上，偶有低声浅笑隔着寒风飘出。'
+  },
+  {
+    assetId: 'cg_14',
+    poeticLabel: '寒冰生死拥',
+    eraLocation: '顺治六年 · 什刹海冰面',
+    moodBgmId: 'bgm_elopement_promise',
+    atmosphereExcerpt: '冰湖夜色苍茫，寒水浸透衣襟，却被那一双死死攥紧的手拉回人间。'
+  },
+  {
+    assetId: 'cg_15',
+    poeticLabel: '病榻雪霁时',
+    eraLocation: '顺治六年 · 病榻窗前',
+    moodBgmId: 'bgm_courtyard_whisper',
+    atmosphereExcerpt: '药香漫过静室，雪光透窗落在素被一角，她轻轻抬眼望向床前的人。'
   }
 ] as const;
 
