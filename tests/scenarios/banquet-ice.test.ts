@@ -19,7 +19,7 @@ import { createSqliteSandbox } from "../support/sqlite-sandbox.js";
 const index = createStoryIndex(storySource);
 const base = internalFixtures.S02.initial_state;
 const ice: WorldState = {
-  ...base, location: "qianhai_shore", visibility: "face_to_face", identity_known: true,
+  ...base, banquet_wine: { joint_deaths: true }, location: "qianhai_shore", visibility: "face_to_face", identity_known: true,
   scene: { ...base.scene, location_label: "什刹海冰面" },
   calendar: { ...calendarFor(base), clock: storyMoment(2, 15, 22), recognized_pianpian: true },
   response_point: { type: "free_action" },
@@ -126,4 +126,40 @@ it.each(["qianhai_shore", "qianhai_banquet"] as const)("keeps the temple glance 
   const state = { ...ice, location };
   expect(possibleIllustrations(state)).not.toContain("cg01");
   expect(illustrationBlockReason("cg01", state, new Set())).toBe("story_phase");
+});
+
+it("guides and accepts the third ice rescue before the deaths are confirmed", async () => {
+  const draft = parseWriterDraft((await performance("none")).wire);
+  const states: WorldState[] = [{ ...ice, banquet_wine: { plan_completed: true } }];
+  for (const status of ["partial", "depleted"] as const) {
+    states.push({ ...ice, banquet_wine: {}, host: { notes: [], maps: [], key_items: { arsenic: { status } } } });
+  }
+  for (const state of states) {
+    const crossing = { ...ctx, state };
+    expect((await buildStoryContext(index, crossing)).writer.user).toContain("双人过湖前两险分别留给玩家。仅在第三险填 ice_rescue:true");
+    expect(() => approveNarrative(crossing, hostProposal(crossing, draft.blocks, draft.ruling!))).not.toThrow();
+  }
+});
+
+it("limits the rescue instructions and mandatory landing check to a joint crossing", async () => {
+  const landing = hostProposal(ctx, [{ kind: "narration", text: "你们一道上岸。" }], { response_point: { type: "free_action" } });
+  expect(() => approveNarrative(ctx, landing)).toThrow("Ice rescue skipped before landing");
+  expect((await buildStoryContext(index, ctx)).writer.user).toContain("六笔合计 23");
+  const ordinary = { ...ice, banquet_wine: {} };
+  const daytime = { ...ordinary, calendar: { ...calendarFor(ice), clock: storyMoment(2, 15, 12) } };
+  const breakout: WorldState = { ...ice, banquet_scene: { confrontation: { approach: "direct", succeeded: false } } };
+  const draft = parseWriterDraft((await performance("none")).wire);
+  for (const state of [ordinary, daytime, breakout]) {
+    const other = { ...ctx, state };
+    expect((await buildStoryContext(index, other)).writer.user).not.toContain("六笔合计 23");
+    expect(() => approveNarrative(other, landing)).not.toThrow();
+    expect(() => approveNarrative(other, hostProposal(other, draft.blocks, draft.ruling!))).toThrow("Ice rescue requires");
+  }
+});
+
+it.each([
+  ["常驻/4_春杏捎话.md", "medicine-visit"], ["常驻/4_春杏捎话.md", "next-meeting"],
+  ["详本/15.md", "banquet-breakout"], ["详本/16.md", "butterfly-night"], ["01_人物.md", "ref-butterfly"],
+])("indexes %s#%s", async (path, anchor) => {
+  expect((await index.section(path, anchor)).anchor).toBe(anchor);
 });

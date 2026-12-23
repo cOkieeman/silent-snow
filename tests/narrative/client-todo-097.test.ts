@@ -109,6 +109,7 @@ it("#03 separates schedule, actual onset and joint deaths",()=>{
 
 it("#04 joint ice crossing must finish rescue before landing",()=>{
   const ctx=context(storyMoment(2,15,22));
+  ctx.state.host!.story_flags=["joint_deaths"];
   Object.assign(ctx.state,{location:"qianhai_shore",visibility:"face_to_face",identity_known:true});
   ctx.state.scene.location_label="前海冰面";
   const land=()=>approveNarrative(ctx,draft({location_label:"前海岸边"}));

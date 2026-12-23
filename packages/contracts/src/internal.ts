@@ -172,7 +172,7 @@ export const WorldEventSchema = z.discriminatedUnion("type", [
 export const DecisionProposalSchema = z.strictObject({
   banquet_check: BanquetCheckSchema.optional(),
   kind: z.enum(["ordinary", "gate_eavesdropping"]),
-  action_summary: label, difficulty_dc: z.number().int().min(2).max(22), specialty_key: SpecialtySchema.nullable(),
+  action_summary: label, difficulty_dc: z.number().int().min(2).max(20), specialty_key: SpecialtySchema.nullable(),
   success_stakes: label, failure_stakes: label,
 });
 export const PublicNpcRoleSchema = z.enum([

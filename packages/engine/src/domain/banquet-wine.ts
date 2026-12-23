@@ -12,6 +12,21 @@ function afterFeastDay(state: WorldState) {
   return month > 2 || (month === 2 && day > 15);
 }
 
+export function isJointIceCrossing(state: WorldState): boolean {
+  if (state.location !== "qianhai_shore" && state.location !== "qianhai_banquet") return false;
+  const wine = state.banquet_wine;
+  const arsenic = state.host?.key_items?.arsenic?.status;
+  // The crossing can precede confirmation of both deaths.
+  const jointPlan = (wine?.plan_completed && !wine.plan_exposed && !wine.plan_blocked) ||
+    arsenic === "partial" || arsenic === "depleted" ||
+    wine?.joint_deaths || state.host?.story_flags?.includes("joint_deaths");
+  if (!jointPlan) return false;
+  const confrontation = state.banquet_scene?.confrontation;
+  if (confrontation?.approach === "direct" && !confrontation.succeeded) return false;
+  const { date, minute_of_day: minute } = getStoryMoment(state);
+  return date.month === 2 && ((date.day === 15 && minute >= 1080) || (date.day === 16 && minute < 720));
+}
+
 function winePlanEffective(state: WorldState) {
   const wine = state.banquet_wine;
   const outcome = endingFor(state).duoduo;

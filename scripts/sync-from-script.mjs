@@ -84,7 +84,7 @@ const MODULAR_TARGETS = {
   "常驻/1_主持与判定.md": ["npc-evidence", "2.2 一颗骰子，两种结果", "0.3 车卡"],
   "常驻/2_世界与人物.md": ["4.1 方知宥"],
   "常驻/3_城内外.md": ["temple-night", "水关与城门人情"],
-  "常驻/4_春杏捎话.md": ["gate-visits", "theatre-14"],
+  "常驻/4_春杏捎话.md": ["gate-visits", "theatre-14", "medicine-visit", "next-meeting"],
   "常驻/5_王府.md": ["palace-house", "palace-visit", "palace-prince", "palace-chase", "meeting-plan"],
   "常驻/6_离京与结局.md": ["banquet-departure", "6.2 人物意愿与外部可行性", "endings"],
   "常驻/7_存档与插图.md": ["cg", "log"],
@@ -93,7 +93,8 @@ const MODULAR_TARGETS = {
   "详本/12.md": ["fan-12", "十二日下午遇见顾福"],
   "详本/14.md": ["ritual", "theatre-show", "火德观与二月十三或十四的法事"],
   "详本/赴宴前.md": ["banquet-wine-kitchen", "palace-days"],
-  "详本/15.md": ["banquet-15", "banquet-player", "dance-15", "banquet-gaze", "banquet-wine-aftermath", "banquet-exit", "banquet-ice"],
+  "详本/15.md": ["banquet-15", "banquet-player", "dance-15", "banquet-gaze", "banquet-wine-aftermath", "banquet-exit", "banquet-ice", "banquet-breakout"],
+  "详本/16.md": ["butterfly-night"],
   "详本/离席以后.md": ["banquet-after"],
   "后日谈/二周目.md": ["he-again"],
   "后日谈/PE.md": ["pe-yangzhou", "banquet-pe-epilogue"],
@@ -616,7 +617,7 @@ function validateStoryDirectory(dir, baselineDir, allowShrink = false) {
   if (modular) {
     for (const [rel, targets] of Object.entries(MODULAR_TARGETS)) checkBook(rel, targets);
     checkBook("01_人物.md", [...REQUIRED_CHARACTER_TARGETS, "ref-1649", "ref-r43", "ref-r44", "ref-r8",
-      "ref-pe", "ref-pe-together", "lin", "ref-meet"]);
+      "ref-pe", "ref-pe-together", "lin", "ref-meet", "ref-butterfly"]);
   } else {
     checkBook("00_开团与主持手册.md", REQUIRED_MANUAL_TARGETS);
     checkBook("01_人物.md", REQUIRED_CHARACTER_TARGETS);

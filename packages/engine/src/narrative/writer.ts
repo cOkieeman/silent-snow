@@ -1,3 +1,4 @@
+import { isJointIceCrossing } from "../domain/banquet-wine.js";
 import type { EpisodeRecap, HostRuling, NarrativeProposal, StoryContext } from "@xueluo/contracts/internal";
 import { HostRulingSchema, maxStoryBlocks, PublicNpcRoleSchema } from "@xueluo/contracts/internal";
 import type { PromptSegment, PromptSegmentKind } from "../runtime/development-checkpoints.js";
@@ -189,9 +190,8 @@ function sceneGuidance(ctx: StoryContext, omitHints = false, loadedOpening?: str
   if (state.host?.ice_rescue && state.location === "qianhai_shore") {
     guidance.push("冰窟救援已经演完，从上次停处接续，不重演。");
   }
-  if (!state.host?.ice_rescue && (state.location === "qianhai_shore" || state.location === "qianhai_banquet" ||
-      (state.visibility === "face_to_face" && month === 2 && day === 15))) {
-    guidance.push('「知宥，快走呀！」双人突围后追兵坠湖，两人免骰上岸，不演三险，不填 ice_rescue。仅宴酒联手事成后知宥落水获救才记。双人过湖前两险分别留给玩家。仅在第三险填 ice_rescue:true，一轮写完，' +
+  if (!state.host?.ice_rescue && isJointIceCrossing(state)) {
+    guidance.push('仅宴酒联手事成后知宥落水获救才记。双人过湖前两险分别留给玩家。仅在第三险填 ice_rescue:true，一轮写完，' +
       '主持人报难度、逐笔 +数字（末笔 +10）、「你的加值合计 数字。」和收骰两句各自独立成一个 narration，翩翩对白另列。' +
       '只回扣她确知的事。本局小事确有其事才写该笔 +3。例稿的「托人问你」仅适用于明确有旁人传话的局。她亲口相约就写她当面问你，勿写成托人、捎话。' +
       '按表依次报提灯 +3、夜谈 +2、影子戏 +2、重逢 +3、本局小事 +3、同行 +10。六笔合计 23，唯独第五笔可省，省后五笔合计 20。' +

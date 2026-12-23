@@ -359,7 +359,7 @@ describe("S01 Yongding Gate entry and deterministic rolls", () => {
 
 describe("ordinary decision feasibility and candidate failures", () => {
   it.each([
-    { dc: 22, specialty: "writing" },
+    { dc: 20, specialty: "writing" },
     { dc: 2, specialty: "cunning" },
   ] as const)("honors the host's DC $dc and keeps confirmation even if the specialty makes the result certain", async ({ dc, specialty }) => {
     const forced = {

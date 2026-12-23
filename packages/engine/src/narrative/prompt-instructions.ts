@@ -34,7 +34,7 @@ export const compactHostProtocol = [
   'milestones 可列本轮已发生的标记 ' + CalendarMilestoneSchema.options.join("、") + '。早于轮末用 occurred_at 指定共用时刻 {"date":{"year":1649,"month":2,"day":10},"minute_of_day":1080}。晨检结果用 inspection_result（fever_only/rash/recovered/null）。原线选定二月起病日即填 onset_day（18 至 25 的整数），实际起病才记 doduo_onset。旧档保留已发生的事，越界日期先说明再校正。',
   '仅旧版分段补充允许跨夜绕路用 supplement_stage 指定下轮编剧补充，进度不变。可选 ' + SupplementStageSchema.options.join("、") + '。',
   'response_point.type 用 free_action、continue_allowed 或 npc_question_pending；待答用 question_from_block 或 question，可填公开 asker_display_name。',
-  '确需新检定时停在结果出现之前。ruling 仅填 decision，含 kind（ordinary；原稿明确的偷听教学才用 gate_eavesdropping，固定 difficulty_dc 10 与 specialty_key cunning）、action_summary、difficulty_dc（2–22 整数）、specialty_key（writing/social/physique/cunning 或 null）、success_stakes、failure_stakes。不得给骰值。结果已锁时按指定成败与约定后果续写，不能重判。',
+  '确需新检定时停在结果出现之前。ruling 仅填 decision，含 kind（ordinary；原稿明确的偷听教学才用 gate_eavesdropping，固定 difficulty_dc 10 与 specialty_key cunning）、action_summary、difficulty_dc（2–20 整数）、specialty_key（writing/social/physique/cunning 或 null）、success_stakes、failure_stakes。不得给骰值。结果已锁时按指定成败与约定后果续写，不能重判。',
   '原稿需要命运骰才填 request_fate:true，停下等玩家掷骰，收到结果再依此续写。结局成立或阶段变化填 ending，outcome 用 BE/NE/HE/PE/UNNAMED/OTHER，phase 用 announced/reconciliation/afterword/finished。共同离京且后日谈仍在一起填 ending.together:true，分开填 false。等答时勿 finished。HE 与 UNNAMED 后日谈结束前均不得展示二周目提示，后日谈演完即设 finished，程序在 finished 时附重开邀请。',
   '「知宥，快走呀！」双人突围后追兵坠湖不填 ice_rescue。宴酒联手事成双人过湖仅第三险记 ice_rescue:true，整幕免骰。PE 桂林原文另用 authored_passage:"banquet_afterword"。',
   'presentation 数组仅列本轮可见演出。已相认当面时可填 {"kind":"pianpian_expression","expression":10}（1–15）。cg08 亲口讲蝶（含隔墙）优先，cg11 隔湖亲见登台也算，cg07、cg12 按各自结局条件。其余本轮亲眼目睹才从插图候选选择最贴近的一幅，例如 {"kind":"cg03"}；提及、回忆、想象、隔墙听闻或将来打算不选。',
