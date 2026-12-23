@@ -323,7 +323,10 @@ export function MobileShell({ session }: MobileShellProps) {
                   !session.modelConfig?.has_api_key
                 }
                 turnError={session.errorBanner}
-                onOpenModelSettings={() => navigate('settings')}
+                onOpenModelSettings={() => {
+                  session.openModelSettings();
+                  navigate('settings');
+                }}
                 pendingUserInput={session.pendingUserInput}
                 onConfirmIntro={() => void session.dispatchCommand('confirm_intro')}
                 onSelectSpecialty={(key) => void session.selectSpecialty(key)}

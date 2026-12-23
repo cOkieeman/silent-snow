@@ -12,7 +12,7 @@ import {
   watchStoryFolder, listBookChapters, readSectionBody, writeSectionBody, writeStageDirectorNote, MANUAL_FILE, LOAD_MANIFEST_FILE,
 } from "../../frontend/server/storyOverrideLoader.mjs";
 
-const current = resolve("哀鸿·雪落无声_v28.1");
+const current = resolve("哀鸿·雪落无声_v28.2");
 const detailed = await readFile(join(current, "详本/15.md"), "utf8");
 function readScriptV265(file) {
   return execFileSync("git", ["cat-file", "blob", `script-v26.5:${file}`], {
@@ -34,7 +34,7 @@ afterEach(async () => {
   await Promise.all(isolated.splice(0).map(dir => rm(dir, { recursive: true, force: true })));
 });
 
-it("keeps legacy manual and folder overrides single-book while partial contemporary overlays use v28.1", async () => {
+it("keeps legacy manual and folder overrides single-book while partial contemporary overlays use v28.2", async () => {
   const old = await sandbox();
   for (const name of [MANUAL_FILE, "01_人物.md", "03_编剧补充规则.md", "04_原文世界书.json"]) {
     await writeFile(join(old, name), readScriptV265(name), "utf8");
@@ -47,7 +47,7 @@ it("keeps legacy manual and folder overrides single-book while partial contempor
     expect((await exportEditableStoryCopy(current, await sandbox(), config)).length).toBe(4);
   }
   const currentConfig = inline({ "03_编剧补充规则.md": "只改一处", "简本/15.md": "# 替换简本" });
-  expect((await createStoryIndex(overlay(currentConfig)).loadManifest()).version).toBe("28.1");
+  expect((await createStoryIndex(overlay(currentConfig)).loadManifest()).version).toBe("28.2");
   const status = await inspectStoryOverrideStatus(current, currentConfig);
   expect(status.health.ok).toBe(true);
   expect(status.editableBooks).toContain("简本/15.md");
@@ -143,7 +143,7 @@ it("keeps the previous Web mount after bad imports and accepts both qualified 15
 
 it("uses the same writer-only allowlist for single-book exports and the chapter editor", async () => {
   const dataDir = await sandbox();
-  const root = join(dataDir, "哀鸿·雪落无声_v28.1");
+  const root = join(dataDir, "哀鸿·雪落无声_v28.2");
   await mkdir(root);
   await writeFile(join(root, "02_原作文本.md"), "# 测试占位\n## 不属于编辑器\n");
   const host = createLocalEngineRequestHandler({ repoRoot: dataDir, dataDir });

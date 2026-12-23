@@ -27,19 +27,19 @@ function context(fixture: keyof typeof internalFixtures): StoryContext {
     state_version: 0, session_revision: 0, state: f.initial_state, command: f.commands[0]!, history: [] };
 }
 
-describe("v28.1 author materials", () => {
-  it("verifies the 44 runtime source files byte-for-byte", async () => {
+describe("v28.2 author materials", () => {
+  it("verifies the 47 runtime source files byte-for-byte", async () => {
     const index = createStoryIndex({ readText, readBytes: p => readFile(resolve(root, p)) });
-    expect(sourceInventory).toHaveLength(44);
+    expect(sourceInventory).toHaveLength(47);
     expect(await index.verifySourceFiles()).toEqual(sourceInventory.map(s => ({ path: s.path, matches: true })));
     expect(createHash("sha256").update(JSON.stringify(sourceInventory.map(s => [s.path, s.size, s.sha256]))).digest("hex"))
-      .toBe("3cf72a6e06b1da7e4eb22fb7441a18b77095007bbab235ccaf1df16f54662b71");
+      .toBe("051c8e1242fd555b086e63e8f863dcff4f55715b43560df151074cfbce7a7211");
   });
-  it.each(["v19.0", "v20.0", "v22.0", "v22.8", "v23.3", "v23.4", "v24.1", "v24.5", "v25.1", "v26.5", "v27.0"] as const)("matches the legacy %s fingerprint", async version => {
+  it.each(["v19.0", "v20.0", "v22.0", "v22.8", "v23.3", "v23.4", "v24.1", "v24.5", "v25.1", "v26.5", "v27.0", "v28.1"] as const)("matches the legacy %s fingerprint", async version => {
     expect(legacyStoryReleases[version]).toMatch(/^[0-9a-f]{64}$/u);
     const release = resolve(`哀鸿·雪落无声_${version}`);
     const tag = `script-${version}`;
-    const hasScriptTag = (version === "v24.5" || version === "v25.1" || version === "v26.5" || version === "v27.0") && (() => {
+    const hasScriptTag = (version === "v24.5" || version === "v25.1" || version === "v26.5" || version === "v27.0" || version === "v28.1") && (() => {
       try {
         execFileSync("git", ["rev-parse", "--verify", "--quiet", `refs/tags/${tag}`], { stdio: "ignore", windowsHide: true });
         return true;
@@ -60,7 +60,7 @@ describe("v28.1 author materials", () => {
       ? [loadManifestPath, ...["常驻", "详本", "简本", "后日谈"].flatMap(folder =>
         files.filter(path => path.startsWith(folder + "/") && path.endsWith(".md"))), "索引/按事件查阅.md"] : [];
     const legacyFiles = [manualPath, version === "v19.0" ? "01_人物与CG.md" : charactersPath, originalPath,
-      ...books, ...sourceInventory.filter(source => source.path.startsWith("CG/") && source.path <= "CG/07.png").map(source => source.path)];
+      ...books, ...sourceInventory.filter(source => source.path.startsWith("CG/") && source.path <= (version === "v28.1" ? "CG/12.png" : "CG/07.png")).map(source => source.path)];
     const inventory = await Promise.all(legacyFiles.map(async path => {
       const bytes = existsSync(release) ? await readFile(resolve(release, path)) : readGitBlob(tag, path);
       const digest = createHash("sha256").update(bytes).digest("hex");

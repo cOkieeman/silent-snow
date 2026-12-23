@@ -8,9 +8,9 @@ import { sourceInventory } from "../../packages/engine/src/retrieval/manifest.js
 
 // Editor assets and the optional index tool stay outside the save fingerprint.
 const additionalFiles = [
-  ["03_编剧补充规则.md", 9104, "87fc7f878b73c08bda6856dc44e2b4effb79e99c82539493905fb0479adacd4a"],
+  ["03_编剧补充规则.md", 9430, "43afef3147991c879c075d7f503b8ace09aee183cde0a4acff5b94143702ec4a"],
   ["04_原文世界书.json", 25010, "7cd702cb9a92c226507514b7cce5a5e20eea2dc08e32b4e1ac597c11ce2bfbec"],
-  ["索引/装载.py", 3736, "02d0ee883651a46b732f587d5f4f734f56ae43fd8d78721944e3bafe825b0726"],
+  ["索引/装载.py", 3736, "ec3ea922e5fc0ac394081befce1f2ead42d81dcc01f82aa7f86a559e4e325531"],
   ["王府图/主持用/豫王府平面图_主持全图.png", 480731, "3c86ea536b9eb369ba2ad4292764a1ab80ce31e96db8e9d0cd7c46dbdfd44608"],
   ["王府图/主持用/豫王府平面图_按需显图.html", 297538, "085e510f07e25b6a6ce4d1b45fbd0300a599df4f5a571079351d3cb24d508cf0"],
   ["王府图/玩家用/豫王府平面图_初入前院.png", 257337, "b947024e68d190de8b932bbac622419e28d8d1106c4d42bf7b97fe629731f98f"],

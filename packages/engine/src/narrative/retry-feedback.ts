@@ -27,6 +27,8 @@ const writerCorrections = new Map([
   ["Absent character speech", "林翩翩此刻没有可见可闻的接触。不要替她说话，也不要假定已经相见。若是别人代传，speaker 写实际传话人的公开称谓，不能写 pianpian。"],
   ["Ambiguous contact order", "保留正文。visibility 只写结尾的接触状态；仅本轮新接触又分别时才在 offstage 之外填 earlier_contact。"],
   ["Conflicting identity and visibility", "核对接触字段。未辨声源用 unknown_voice，已辨的隔墙接触用 behind_wall。未辨或已离场时不填 identified:true。"],
+  ["Joint ice crossing requires no roll", "联手过湖全程免掷。崴脚和冰缝处分别停给知宥回应，不要发起判定或命运骰。"],
+  ["Ice rescue must finish the difficulty twenty performance and embrace", "同轮依次写难度二十、逐笔加值、加值合计、把骰子收起来吧、你已经成功了，最后停在冰上相拥。"],
   ["Ice rescue skipped before landing", "联手双人过湖第三险未完，不得直接上岸。继续过湖须一气演完落水相救，停在冰面相拥，记 ruling.ice_rescue:true。"],
   ["Ice rescue performance missing ruling", "冰窟演出须同步记入 ruling.ice_rescue:true。若此前已演完，从上次停处接续，不得重复演出。"],
   ["Ice rescue needs narration bonuses ending in +10 and the correct 加值合计", "保留 ruling.ice_rescue:true。按表检查旁白，逐笔 +3、+2、+2、+3、+3、+10，合计 23。仅第五笔允许据实略去，略去后合计 20。末笔之后才报「你的加值合计 数字。」"],

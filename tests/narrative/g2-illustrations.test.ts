@@ -53,7 +53,12 @@ const samples: Record<IllustrationId, { state: WorldState; text: string; evidenc
     evidence: "她首次隔墙讲蝶。", alternate: at("courtyard", 17) },
   cg09: { state: at("prince_residence", 13), text: "她在中庭雪上练着舞步。", evidence: "亲见雪中练舞。", alternate: palace },
   cg10: { state: at("theater", 14), text: "薄纱后，她向你招了招手。", evidence: "亲见隔纱招手。", alternate: at("theater", 14, 16) },
-  cg11: { state: lake, text: "隔湖望去，她已登台，笛声未起。", evidence: "亲见登台。", alternate: at("qianhai_banquet", 15, 20) },
+  cg11: { state: lake, text: "隔湖望去，曲终，她走下木台。", evidence: "亲见献舞结束下台。", alternate: at("qianhai_banquet", 15, 20) },
+  cg13: { state: palace, text: "窗内落子有声，她尚不知你来了。", evidence: "隔窗听棋。", alternate: at("prince_residence", 13) },
+  cg14: { state: { ...lake, visibility: "face_to_face", banquet_wine: { plan_completed: true } },
+    text: "她把你拉上冰，俯身紧紧抱住你。", evidence: "冰上相拥。",
+    alternate: { ...at("qianhai_banquet", 15, 20), host: { notes: [], maps: [], ice_rescue: true } } },
+  cg15: { state: at("courtyard", 16), text: "探病时，你见她卧在病榻上。", evidence: "亲见病中翩翩。", alternate: at("prince_residence", 17) },
   cg12: { state: carriage, text: "你与她同乘一辆马车逃出了北京。", evidence: "两人同车出京。", alternate: { ...carriage, visibility: "face_to_face" } },
 };
 function context(state:WorldState): StoryContext {
@@ -79,7 +84,27 @@ function cues(id: IllustrationId, state: WorldState, options: {
   return approveCues(proposal, { ...ctx, command: options.command ?? ctx.command }, blocks, 5, state, options.exposed);
 }
 
-describe("twelve formal illustrations", () => {
+describe("fifteen formal illustrations", () => {
+  it("waits for the descent and keeps the new scenes separate", () => {
+    expect(illustrations.cg04).toMatchObject({ width: 1344, height: 896 });
+    expect(illustrations.cg11.view).toContain("曲终");
+    for (const text of ["她登台，笛声未起。", "只听见乐声。", "曲未终你便走了。", "你没看见她走下木台。"])
+      expect(cues("cg11", lake, { text })).toEqual([]);
+    expect(cues("cg13", { ...palace, visibility: "behind_wall" })).toHaveLength(1);
+    for (const state of [at("courtyard", 14), at("prince_residence", 12), at("prince_residence", 15, 18)])
+      expect(cues("cg13", state)).toEqual([]);
+    const joint = samples.cg14.state;
+    expect(cues("cg14", at("qianhai_shore", 15, 20))).toEqual([]);
+    expect(cues("cg14", joint, { text: "追兵坠湖，她抱住你。" })).toEqual([]);
+    expect(cues("cg14", { ...joint, location: "courtyard" })).toEqual([]);
+    expect(cues("cg14", { ...at("qianhai_shore", 15, 17), host: samples.cg14.alternate.host! })).toEqual([]);
+    expect(cues("cg15", samples.cg15.state, { text: "你只听说她病了，托人问候。" })).toEqual([]);
+    expect(cues("cg15", at("courtyard", 15))).toEqual([]);
+    for (const id of ["cg13", "cg14", "cg15"] as const) {
+      expect(cues(id, { ...samples[id].state, visibility: "offstage" })).toEqual([]);
+      if (id !== "cg13") expect(cues(id, { ...samples[id].state, visibility: "behind_wall" })).toEqual([]);
+    }
+  });
   it.each(Object.keys(samples) as IllustrationId[])("accepts an AI-selected %s and paraphrased evidence across blocks", async id => {
     const { state, text, evidence, alternate } = samples[id];
     expect(text.includes(evidence)).toBe(false);
@@ -92,7 +117,7 @@ describe("twelve formal illustrations", () => {
     expect(cg).not.toHaveProperty("observed");
     expect(cg).not.toHaveProperty("evidence");
     expect(cues(id, alternate)).toHaveLength(1);
-    expect(cues(id, { ...alternate, visibility: "unknown_voice" })).toHaveLength(id === "cg08" ? 1 : 0);
+    expect(cues(id, { ...alternate, visibility: "unknown_voice" })).toHaveLength(id === "cg08" || id === "cg13" ? 1 : 0);
     const prompt = await buildStoryContext(index, context(state));
     expect(prompt.trace.sources.some(item => item.ref.endsWith("#" + id))).toBe(true);
     expect(prompt.extractor.context.illustration_options).toContainEqual({
@@ -298,7 +323,7 @@ describe("twelve formal illustrations", () => {
         const turn = await waitTurn(runtime, current.campaign_id, result.turn_id!, t => t.phase === "committed" || t.phase === "failed");
         expect(turn.phase).toBe("committed");
         current = await runtime.getPlayerState(current.campaign_id);
-        expect(calls[i]).toEqual(["cg01", "cg02", "cg03", "cg04", "cg05", "cg06", "cg08"]);
+        expect(calls[i]).toEqual(["cg01", "cg02", "cg03", "cg04", "cg05", "cg06", "cg08", "cg15"]);
         expect(current.cues.map(c => c.asset_id)).toEqual(i === 0 ? ["char_pianpian_exp_02", "cg_06"] : []);
         expect(current.stage.character_asset_id).toBe(i === 0 ? "char_pianpian_exp_02" : null);
         expect((await runtime.getLastTurnTrace(current.campaign_id))?.cg).toMatchObject({

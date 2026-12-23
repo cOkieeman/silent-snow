@@ -34,8 +34,10 @@ async function performance(smallMoment: "theatre" | "lake" | "none") {
   const { path, anchor } = ruleSources.banquetIce;
   expect([path, anchor]).toEqual(["详本/15.md", "banquet-ice"]);
   const chapter = (await index.section(path, anchor)).text;
-  const lines = chapter.split(/\r?\n/u).filter(line => line.startsWith("> ")).map(line => line.slice(2).replace(/\*\*/gu, ""));
-  expect(lines).toHaveLength(68);
+  const [stops, rescue] = chapter.split("#### 冰窟演出例稿");
+  expect(stops).toMatch(/你怎么办？[\s\S]*要不要跳过这道冰缝？/u);
+  const lines = rescue!.split(/\r?\n/u).filter(line => line.startsWith("> ")).map(line => line.slice(2).replace(/\*\*/gu, ""));
+  expect(lines).toHaveLength(66);
   expect(maxStoryBlocks).toBe(96);
   const at = lines.findIndex(line => line.startsWith("她试着托人"));
   expect(at).toBeGreaterThan(0);
@@ -69,6 +71,7 @@ it.each(["theatre", "lake", "none"] as const)("plays the rescue in one turn and 
     const result = await submit(runtime, initial, action);
     const turn = await waitTurn(runtime, initial.campaign_id, result.turn_id!, t => ["committed", "failed"].includes(t.phase));
     expect(turn).toMatchObject({ phase: "committed", error: null });
+    expect((await runtime.getPlayerState(initial.campaign_id)).cues).toContainEqual(expect.objectContaining({ asset_id: "cg_14", timing: "on_turn_end" }));
     const saved = await runtime.importSaveArchive(await runtime.exportSaveArchive(initial.campaign_id));
     if (!saved.ok) throw new Error(saved.error.code);
     const state = await runtime.getPlayerState(saved.campaign_id);
@@ -97,6 +100,14 @@ it.each(["theatre", "lake", "none"] as const)("plays the rescue in one turn and 
   } finally { await db.dispose(); }
 });
 
+it.each(["湖心，她崴脚了。你怎么办？", "离岸前冰缝骤开。跳不跳？"])("leaves the choice open without a roll: %s", text => {
+  const stop = hostProposal(ctx, [{ kind: "narration", text }], { response_point: { type: "free_action" } });
+  expect(approveNarrative(ctx, stop).response.type).toBe("free_action");
+  expect(() => approveNarrative(ctx, { ...stop, ruling: { request_fate: true } })).toThrow("Joint ice crossing requires no roll");
+  expect(() => approveNarrative(ctx, { ...stop, decision: { kind: "ordinary", difficulty_dc: 20, specialty_key: null,
+    action_summary: "过湖", success_stakes: "站稳", failure_stakes: "滑倒" } })).toThrow("Joint ice crossing requires no roll");
+});
+
 it("allows landing after the breakout without staging Zhiyou's rescue", () => {
   const text = "一名追兵坠湖，其余止步。你们一道上岸。";
   const proposal = hostProposal(ctx, [{ kind: "narration", text }], { response_point: { type: "free_action" } });
@@ -113,7 +124,8 @@ it("rejects a conflicting die, bad sum, or misplaced last bonus only for a decla
     action_summary: "爬出冰窟", success_stakes: "爬上冰面。", failure_stakes: "没能爬上来。" } })).toThrow(InvalidProposal);
   expect(() => approveNarrative(ctx, { ...p, ruling: { ...p.ruling, request_fate: true } })).toThrow(InvalidProposal);
   expect(() => approveNarrative(ctx, { ...p, ruling: {} })).toThrow(InvalidProposal);
-  for (const changed of [wire.replace("合计 23", "合计 20"), wire.replace("+10。", "+11。").replace("合计 23", "合计 24"),
+  for (const changed of [wire.replace("紧紧抱住了你", "望着你"), wire.replace("把骰子收起来吧", "再掷一次"),
+    wire.replace("合计 23", "合计 20"), wire.replace("+10。", "+11。").replace("合计 23", "合计 24"),
     wire.replace("+2。", "……").replace("合计 23", "合计 21")]) {
     const bad = parseWriterDraft(changed);
     expect(() => approveNarrative(ctx, hostProposal(ctx, bad.blocks, bad.ruling!))).toThrow(InvalidProposal);
@@ -136,7 +148,7 @@ it("guides and accepts the third ice rescue before the deaths are confirmed", as
   }
   for (const state of states) {
     const crossing = { ...ctx, state };
-    expect((await buildStoryContext(index, crossing)).writer.user).toContain("双人过湖前两险分别留给玩家。仅在第三险填 ice_rescue:true");
+    expect((await buildStoryContext(index, crossing)).writer.user).toContain("落水前固定停两次：湖心翩翩崴脚，停给知宥想办法；离岸前冰缝骤开，问跳不跳，再停");
     expect(() => approveNarrative(crossing, hostProposal(crossing, draft.blocks, draft.ruling!))).not.toThrow();
   }
 });

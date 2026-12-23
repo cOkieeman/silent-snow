@@ -851,7 +851,7 @@ export function NovelReader({
         {/* Zero-barrier onboarding card when using local engine without an API key or built-in model */}
         {needsModelConfig && !showThinking && onOpenModelSettings && (
           <div className="turn-recovery-bar" role="note">
-            <span>尚未配置大模型接口，配置后即可本地直连开玩。</span>
+            <span>尚未配置大模型 API Key（仅存本机，直连接口），配置后即可开玩。</span>
             <div className="turn-recovery-actions">
               <button
                 type="button"
@@ -859,7 +859,7 @@ export function NovelReader({
                 style={{ minHeight: 30, padding: '0 12px', fontSize: 12.5 }}
                 onClick={onOpenModelSettings}
               >
-                前往小笺配置
+                前往设置 AI 线路
               </button>
             </div>
           </div>
@@ -877,7 +877,7 @@ export function NovelReader({
                   {turnError?.error_code === 'INVALID_PROPOSAL'
                     ? '主持输出未通过本轮规则校验，可直接点「重试本轮」或稍改说法重发。'
                     : turnError?.error_code === 'MODEL_NETWORK_ERROR'
-                      ? '模型接口超时或网络波动，请点「重试本轮」或在设置中切换体验线路。'
+                      ? '模型接口超时或网络波动，请点「重试本轮」或在设置中检查或切换模型线路。'
                       : turnError?.message || '请点「重试本轮」或改写后重发。'}
                 </span>
               )}

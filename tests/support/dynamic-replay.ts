@@ -170,7 +170,8 @@ async function checkpoint(name: Control | "revisit") {
     const dance = await storySource.readText(ruleSources.dance.path);
     const lines = dance.split('<a id="dance-15">')[1]!.split('<a id="banquet-gaze">')[0]!.split(/\r?\n/u);
     const performance = lines.slice(lines.findIndex(s => s.startsWith("> ") && s.includes("笛子吹了头一句"))).filter(s => s.startsWith("> ")).map(s => s.slice(2));
-    if (!performance[0]?.includes("笛子吹了头一句") || !performance.at(-1)?.includes("水声")) {
+    if (!performance[0]?.includes("笛子吹了头一句") || !performance.at(-2)?.includes("水声") ||
+        !performance.at(-1)?.includes("沿着台阶走了下去")) {
       throw new Error("Unexpected performance text");
     }
     paragraphs.unshift(...performance);

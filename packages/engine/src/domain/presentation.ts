@@ -1,3 +1,4 @@
+import { pursuerFallsThroughIce } from "./banquet-wine.js";
 import { PresentationCueSchema } from "@xueluo/contracts";
 import type { PresentationCue, StoryBlock } from "@xueluo/contracts";
 import type { NarrativeProposal, StoryContext, WorldState } from "@xueluo/contracts/internal";
@@ -8,12 +9,19 @@ export function approveCues(proposal: NarrativeProposal, context: StoryContext, 
   const { campaign_id, branch_id, turn_id } = context;
   const anchor = blocks.at(-1);
   const selected = [...new Set((proposal.presentation ?? []).flatMap(({ kind }) => kind === "pianpian_expression" ? [] : [kind]))];
+  // A validated rescue ends with the embrace even if the model omitted presentation.
+  if (proposal.ruling?.ice_rescue) selected.splice(0, selected.length, "cg14");
+  const narration = blocks.filter(block => block.kind === "narration").map(block => block.text).join("\n");
   const approval: IllustrationApproval = { selected, approved: null, blocked: [] };
   const ooc = context.command.command_type === "ooc_question";
   for (const id of selected) {
-    // A reunion can set together=true even when the two escaped separately.
     const suggestion = proposal.presentation?.find(item => item.kind === id);
-    const conflict = id === "cg12" && (context.state.ending?.outcome === "HE" ||
+    const conflict = (id === "cg11" && (!/(?:走下|步下|退下|下了|走了下去|下台|离台|下场)/u.test(narration) ||
+      /(?:没见|未见|没看见|未看见|尚未|还没|不曾).{0,8}(?:下台|走下|步下|下了台)/u.test(narration))) ||
+      (id === "cg14" && (pursuerFallsThroughIce(narration) || !/抱|相拥|拥住/u.test(narration))) ||
+      (id === "cg15" && /只听说|托人问候|未见到她|没见到她/u.test(narration)) ||
+      // A reunion can set together=true even when the two escaped separately.
+      id === "cg12" && (context.state.ending?.outcome === "HE" ||
       (suggestion?.observed !== undefined && suggestion.observed !== illustrations.cg12.observed) ||
       /(?:分头|分開|分开|各自|先后)(?:乘车|坐车|骑马)?(?:出城|出京|离京|逃出)|并未同乘|各乘一辆/u.test(
         [...blocks.map(block => block.text), suggestion?.evidence].join("\n")));

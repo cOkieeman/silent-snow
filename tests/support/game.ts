@@ -101,6 +101,7 @@ export function historicalGateOpening(version: string): string {
     return HISTORICAL_GATE_OPENINGS["v22.8"]!;
   }
   if (version === "v24.5" || version === "v25.1") return HISTORICAL_GATE_OPENINGS["v24.5"]!;
+  if (version === "v28.1") return HISTORICAL_GATE_OPENINGS["v26.5"]!.replace("二十五岁", "二十七岁");
   if (version === "v26.5" || version === "v27.0") return HISTORICAL_GATE_OPENINGS["v26.5"]!;
   throw new Error(`Unknown historical gate opening version: ${version}`);
 }

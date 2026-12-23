@@ -65,7 +65,7 @@ const CG_SPECS = [
   { id: 'cg_01', file: '01.png', width: 1344, height: 896, orientation: 'landscape' },
   { id: 'cg_02', file: '02.png', width: 928, height: 1232, orientation: 'portrait' },
   { id: 'cg_03', file: '03.png', width: 928, height: 1232, orientation: 'portrait' },
-  { id: 'cg_04', file: '04.png', width: 1672, height: 941, orientation: 'landscape' },
+  { id: 'cg_04', file: '04.png', width: 1344, height: 896, orientation: 'landscape' },
   { id: 'cg_05', file: '05.png', width: 1344, height: 896, orientation: 'landscape' },
   { id: 'cg_06', file: '06.png', width: 1024, height: 1536, orientation: 'portrait' },
   { id: 'cg_07', file: '07.png', width: 1536, height: 1024, orientation: 'landscape' },
@@ -73,7 +73,10 @@ const CG_SPECS = [
   { id: 'cg_09', file: '09.png', width: 928, height: 1232, orientation: 'portrait' },
   { id: 'cg_10', file: '10.png', width: 960, height: 1200, orientation: 'portrait' },
   { id: 'cg_11', file: '11.png', width: 1024, height: 1024, orientation: 'landscape' },
-  { id: 'cg_12', file: '12.png', width: 1089, height: 1445, orientation: 'portrait' }
+  { id: 'cg_12', file: '12.png', width: 1089, height: 1445, orientation: 'portrait' },
+  { id: 'cg_13', file: '13.png', width: 1344, height: 896, orientation: 'landscape' },
+  { id: 'cg_14', file: '14.png', width: 1344, height: 896, orientation: 'landscape' },
+  { id: 'cg_15', file: '15.png', width: 960, height: 1200, orientation: 'portrait' }
 ];
 
 // Keep maps, music and other entries that are staged by separate tools.

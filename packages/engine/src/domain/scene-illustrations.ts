@@ -1,3 +1,4 @@
+import { isJointIceCrossing } from "./banquet-wine.js";
 import { getStoryMoment } from "./calendar.js";
 import type { PresentationSuggestion, WorldState } from "@xueluo/contracts/internal";
 
@@ -9,8 +10,8 @@ export const illustrations = {
     view: "隔着殿里的距离，知宥亲眼看见神像前礼拜的背影，未看清侧脸。" },
   cg03: { width: 928, height: 1232, observed: "temple_prayer_near_profile",
     view: "近处亲眼看清翩翩礼拜时合掌低眉的侧脸，远处只见背影则用远景。" },
-  cg04: { width: 1672, height: 941, observed: "disguised_crowd_sighting",
-    view: "知宥借乔装合情入府，在王府院里的人群中亲眼望见翩翩。" },
+  cg04: { width: 1344, height: 896, observed: "disguised_crowd_sighting",
+    view: "知宥借乔装合情入府，在王府院里遇见翩翩。" },
   cg05: { width: 1344, height: 896, observed: "grooming_before_dance",
     view: "知宥在府中亲眼见翩翩为献舞理妆、着装或作临场准备。" },
   cg06: { width: 1024, height: 1536, observed: "low_and_thoughtful",
@@ -24,9 +25,15 @@ export const illustrations = {
   cg10: { width: 960, height: 1200, observed: "veil_greeting",
     view: "二月十四鸣玉园，知宥亲见翩翩隔薄纱招手让他过去。只见身影或散场照面不算。" },
   cg11: { width: 1024, height: 1024, observed: "banquet_debut",
-    view: "二月十五什刹海夜宴亲见翩翩登台，隔湖也算。仅笛响前停给玩家这一轮，未见、只闻乐声或事后均不补。" },
+    view: "十五夜知宥亲见翩翩献舞，隔湖也算。登台只给文字；曲终，见她走下木台，当轮末尾展示。只见登台、只听见乐声或中途离开都不出图。" },
   cg12: { width: 1089, height: 1445, observed: "shared_carriage_escape",
     view: "仅宣布 HE 当轮，两人确实同乘一辆马车逃出北京。分头出城再会合、无名、PE 马车均不选。" },
+  cg13: { width: 1344, height: 896, observed: "secret_chess_game",
+    view: "二月十三至十五赴宴前，知宥瞒着翩翩潜入主府，她正下棋且不知他来了，第一次停给玩家时展示。隔窗听棋也算，画面只给玩家，知宥仍只知人影、落子声和说话声。" },
+  cg14: { width: 1344, height: 896, observed: "embrace_on_ice",
+    view: "仅十五夜宴酒联手事成、席间会合后从台后相扶过湖，翩翩把知宥拉上冰，俯身紧紧抱住他，当轮末尾展示。追兵坠湖不出图。" },
+  cg15: { width: 960, height: 1200, observed: "sickbed_visit",
+    view: "二月十六日起，知宥到翩翩实际住处探病，亲眼见她卧在病榻上。听说、托人问候或隔墙听见声音都不出图。" },
 } as const satisfies Record<Exclude<PresentationSuggestion["kind"], "pianpian_expression">,
   { width: number; height: number; observed: PresentationSuggestion["observed"]; view: string }>;
 export type IllustrationId = keyof typeof illustrations;
@@ -53,9 +60,10 @@ function unavailable(id: IllustrationId, state: WorldState, exposed: ReadonlySet
   const { month, day } = getStoryMoment(state).date;
   if (id === "cg08" && state.location !== "courtyard" && state.location !== "courtyard_outer_wall" &&
       (month < 2 || (month === 2 && day < 16))) return "story_phase";
-  if (id === "cg09" && (month !== 2 || day < 13 || day > 15)) return "story_phase";
+  if ((id === "cg09" || id === "cg13") && (month !== 2 || day < 13 || day > 15)) return "story_phase";
   if (id === "cg10" && (month !== 2 || day !== 14)) return "story_phase";
-  if (id === "cg11" && (month !== 2 || day !== 15)) return "story_phase";
+  if (id === "cg15" && (month < 2 || (month === 2 && day < 16))) return "story_phase";
+  if ((id === "cg11" || id === "cg14") && (month !== 2 || day !== 15)) return "story_phase";
   if (id === "cg12" && state.ending?.outcome && (state.ending.outcome !== "HE" || !state.ending.together ||
       !["announced", "reconciliation"].includes(state.ending.phase))) return "story_phase";
 }
@@ -65,7 +73,10 @@ export function illustrationBlockReason(id: IllustrationId, state: WorldState, e
   if (reason) return reason;
   const { date: { day }, minute_of_day } = getStoryMoment(state);
   const lake = state.location === "qianhai_shore" || state.location === "qianhai_banquet";
-  if (id === "cg08") {
+  if (id === "cg13" && (state.location !== "prince_residence" || (day === 15 && minute_of_day >= 1080))) return "story_phase";
+  if (id === "cg14" && (!lake || minute_of_day < 1080 || (!state.host?.ice_rescue && !isJointIceCrossing(state)))) return "story_phase";
+  if ((id === "cg14" || id === "cg15") && state.visibility !== "face_to_face") return "visibility";
+  if (id === "cg08" || id === "cg13") {
     return state.visibility === "offstage" ? "visibility" : undefined;
   }
   if (id === "cg09" && ((day === 15 && minute_of_day >= 18 * 60) ||

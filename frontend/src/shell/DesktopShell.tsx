@@ -557,7 +557,7 @@ export function DesktopShell({ session }: DesktopShellProps) {
                   lineHeight={prefs.lineHeight}
                   needsModelConfig={isRealEngine && !isLocalApiReady}
                   turnError={session.errorBanner}
-                  onOpenModelSettings={() => setSection('settings')}
+                  onOpenModelSettings={session.openModelSettings}
                   pendingUserInput={session.pendingUserInput}
                   onConfirmIntro={() => void session.dispatchCommand('confirm_intro')}
                   onSelectSpecialty={(key) => void session.selectSpecialty(key)}

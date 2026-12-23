@@ -27,7 +27,7 @@ import { readUsage, reviewLine, type Post } from "../support/v2-route-audit.js";
 const enabled = process.env.RUN_LIVE_LLM === "1" && !!process.env.SNOW_V27_SMOKE;
 const hash = (s: string | Uint8Array) => createHash("sha256").update(s).digest("hex");
 
-it.runIf(enabled)("audits the v28.1 writer, sleep transition, fork and v26.5 continuation", {
+it.runIf(enabled)("audits the v28.2 writer, sleep transition, fork and v26.5 continuation", {
   timeout: 40 * 60_000, retry: 0,
 }, async () => {
   const key = liveKey();
@@ -39,7 +39,7 @@ it.runIf(enabled)("audits the v28.1 writer, sleep transition, fork and v26.5 con
   const core = (await Promise.all(manifest.resident.filter(p => p !== charactersPath && p !== supplementRulesPath)
     .map(p => index.fullBook(p)))).join("");
   const entry = (await index.worldbook()).find(e => e.id === "wb_porridge_grievance")!;
-  const log = (value: unknown) => console.log("V28.1 " + reviewLine(value, key));
+  const log = (value: unknown) => console.log("V28.2 " + reviewLine(value, key));
   const groups = ["gate", "porridge", "night", "legacy"].filter(s =>
     process.env.SNOW_V27_SMOKE === "all" || process.env.SNOW_V27_SMOKE?.split(",").includes(s));
   if (!groups.length) throw new Error("Unknown smoke group");

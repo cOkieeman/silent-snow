@@ -5,9 +5,9 @@
 **顺治六年早春北京 · 本地优先（Local-First）单故事 AI 互动叙事与轻跑团客户端**
 
 ![应用版本](https://img.shields.io/badge/App-v0.9.7-8c2d19?style=flat-square)
-![故事基线](https://img.shields.io/badge/Story-v28.1-2f4858?style=flat-square)
+![故事基线](https://img.shields.io/badge/Story-v28.2-2f4858?style=flat-square)
 ![平台支持](https://img.shields.io/badge/Platforms-Windows%20%7C%20macOS%20%7C%20Android%20%7C%20iOS-4a6b53?style=flat-square)
-![离线测试](https://img.shields.io/badge/Tests-2162%20passed-3a5a40?style=flat-square)
+![离线测试](https://img.shields.io/badge/Tests-2175%20passed-3a5a40?style=flat-square)
 
 <p>
   <a href="#下载与游玩须知"><strong>下载与上手</strong></a> ·
@@ -27,7 +27,7 @@
 
 > **纯净开源发行（BYOK · 零内置密钥）**  
 > 本仓库 [GitHub Releases](../../releases) 提供的全部安装包均为**不含任何内置 API Key 的纯净公开版**。  
-> 完整导语与永定门开篇可离线阅读；进入互动对局后，在客户端右上角/菜单的 **「设置（小笺）」** 中填入你自己的 **OpenAI 兼容 / Anthropic / Gemini** 接口与 API Key，即可由本机直连模型游玩。
+> 完整导语与永定门开篇可离线阅读；进入互动对局后，在客户端右上角/菜单的 **「设置 → AI 线路」** 中填入你自己的 **OpenAI 兼容 / Anthropic / Gemini** 接口与 API Key，即可由本机直连模型游玩。
 
 - **Windows 桌面版**：前往 [Releases](../../releases) 下载 `Xueluo-0.9.7-Windows-x64.exe`（绿色单文件便携版，双击即玩，无需安装 Node/Python）。
 - **Android 手机版**：前往 [Releases](../../releases) 下载 `Xueluo-0.9.7-Android.apk` 直接安装。
@@ -70,21 +70,21 @@
 
 ---
 
-## 核心特性（v0.9.7 · 故事基线 v28.1）
+## 核心特性（v0.9.7 · 故事基线 v28.2）
 
 所有剧情状态、时间推进、掷骰判定与 SQLite 存档完全运行于**玩家本机**；游玩时由客户端直连用户自配的大模型 API，无中心业务服务器。
 
 ### 1. 本地叙事与规则引擎（`packages/engine/`、`packages/contracts/`）
-- **模块化分册动态装载（`v28.1`）**：基于 `索引/装载.json` 的 28 组 `stage/closed` 组合按农历日数与睡眠收束状态动态装卸分册，把上下文预算留给玩家真实经历；配套 17 条 `04_原文世界书.json` 关键词考据召回与历史摘要压实。
+- **模块化分册动态装载（`v28.2`）**：基于 `索引/装载.json` 的 28 组 `stage/closed` 组合按农历日数与睡眠收束状态动态装卸分册，把上下文预算留给玩家真实经历；配套 17 条 `04_原文世界书.json` 关键词考据召回与历史摘要压实。
 - **结构化主持协议与严格因果护栏**：
   - 顺治六年农历日历 DAG、结构化过夜协议 `ruling.sleep`、自由快进（支持指定目标时点）与物品流转/约见台账；
   - 教学骰 / 普通 d20 检定（难度上限 DC 20，原骰 1 与 20 均按总点数结算）/ 命运骰锁定，以及分支回溯与多候选稿切换；
   - 隔墙与未知声源零身份泄漏、OOC 场外提问独立通道（不推时间、不泄内部字段）。
-- **12 卷场景插图（CG）精准门控**：支持 `CG/01`–`CG/12` 全套场景插图与单局曝光去重，按场景阶段、视野（如隔墙讲述、隔湖观舞）与结局条件严格校验。
-- **跨平台四端口抽象 & 无损存档升级**：通过 `SqliteDriver`、`HttpTransport`、`SecretStore`、`StorySourceLoader` 四个平台端口统一运行于 Node/Vitest、Electron 与 Capacitor；内置 SQLite 迁移链 `001–015`，可将 `v19.0`–`v27.0` 历史存档与口令加密存档包无损升级至 `v28.1`。
+- **15 卷场景插图（CG）精准门控**：支持 `CG/01`–`CG/15` 全套场景插图与单局曝光去重，按场景阶段、视野（如隔墙讲述、隔窗听棋、隔湖观舞曲终下台）与结局条件严格校验。
+- **跨平台四端口抽象 & 无损存档升级**：通过 `SqliteDriver`、`HttpTransport`、`SecretStore`、`StorySourceLoader` 四个平台端口统一运行于 Node/Vitest、Electron 与 Capacitor；内置 SQLite 迁移链 `001–016`，可将 `v19.0`–`v28.1` 历史存档与口令加密存档包无损升级至 `v28.2`。
 
 ### 2. 书卷美学客户端（`frontend/`）
-- **沉浸阅读体验**：宣纸日卷 / 寒夜墨卷双主题，内置离线中文字体与字号/行距调节；新局统一先读完整导语，永定门开场支持点击/轻触逐段展开；配备 33 张立绘差分、11 张场景背景、12 卷无剧透诗意画廊、王府堪舆图与 10 轨古风配乐/拟音。
+- **沉浸阅读体验**：宣纸日卷 / 寒夜墨卷双主题，内置离线中文字体与字号/行距调节；新局统一先读完整导语，永定门开场支持点击/轻触逐段展开；配备 33 张立绘差分、11 张场景背景、15 卷无剧透诗意画廊、王府堪舆图与 10 轨古风配乐/拟音。
 - **编剧工作台（Writer Workbench）**：开启编剧模式后可挂接本地原稿目录热重载、在 Prompt 视窗查看各分段构成与修复轨迹、快速空降检查点或自定义沙盒。
 
 ---
@@ -94,10 +94,10 @@
 ```text
 silent-snow/
 ├── packages/contracts/          # 公共 / 内部 TypeScript 契约、Zod Schema 与 S01–S04 夹具
-├── packages/engine/             # Local-First 领域规则、叙事管线、模型直连适配器、检索与 SQLite 迁移 (001–015)
+├── packages/engine/             # Local-First 领域规则、叙事管线、模型直连适配器、检索与 SQLite 迁移 (001–016)
 ├── frontend/                    # React 19 + Vite 6 + Electron 35 + Capacitor 6 客户端与打包脚本
-├── tests/                       # 契约隔离、真实 SQLite 确定性联调、迁移与故障注入测试（2,162 项离线回归）
-├── 哀鸿·雪落无声_v28.1/         # 当前默认只读故事基线原稿（历史版本 v19.0–v27.0 归档于 Git 历史与 script 分支）
+├── tests/                       # 契约隔离、真实 SQLite 确定性联调、迁移与故障注入测试（2,175 项离线回归）
+├── 哀鸿·雪落无声_v28.2/         # 当前默认只读故事基线原稿（历史版本 v19.0–v28.1 归档于 Git 历史与 script 分支）
 ├── scripts/                     # 媒体同步、世界书校验、剧本比对与本地发布脚本
 ├── docs/                        # 玩家教程、编剧教程、剧本版本档案（story-releases）、构建指南与截图
 └── .github/workflows/           # Apple (macOS / iOS) 构建工作流
@@ -109,7 +109,7 @@ silent-snow/
 
 ### 环境要求
 - **Node.js `22+`** 与 `npm`
-- **本地开发与自动化测试无需大模型 API Key**（公开夹具与全部 2,162 项离线测试可直接运行）。
+- **本地开发与自动化测试无需大模型 API Key**（公开夹具与全部 2,175 项离线测试可直接运行）。
 
 ### 1. 安装依赖与运行测试（仓库根目录）
 ```bash
@@ -153,7 +153,7 @@ npm run dev
 
 - 玩家图文教程：[docs/使用教程.md](./docs/使用教程.md)
 - 编剧工作台教程：[docs/编剧使用教程.md](./docs/编剧使用教程.md)
-- 剧本版本档案与 `v28.1` 改动说明：[docs/story-releases/INDEX.md](./docs/story-releases/INDEX.md) · [v28.1 changelog](./docs/story-releases/v28.1/changelog.md)
+- 剧本版本档案与 `v28.2` 改动说明：[docs/story-releases/INDEX.md](./docs/story-releases/INDEX.md) · [v28.2 changelog](./docs/story-releases/v28.2/changelog.md)
 - 历史版本变更记录：[CHANGELOG.md](./CHANGELOG.md)
 
 ---
