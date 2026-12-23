@@ -97,6 +97,13 @@ it.each(["theatre", "lake", "none"] as const)("plays the rescue in one turn and 
   } finally { await db.dispose(); }
 });
 
+it("allows landing after the breakout without staging Zhiyou's rescue", () => {
+  const text = "一名追兵坠湖，其余止步。你们一道上岸。";
+  const proposal = hostProposal(ctx, [{ kind: "narration", text }], { response_point: { type: "free_action" } });
+  expect(JSON.stringify(approveNarrative(ctx, proposal).events)).not.toContain("ice_rescue");
+  expect(() => approveNarrative(ctx, { ...proposal, ruling: { ice_rescue: true } })).toThrow(InvalidProposal);
+});
+
 it("rejects a conflicting die, bad sum, or misplaced last bonus only for a declared performance", async () => {
   const { wire } = await performance("theatre");
   const draft = parseWriterDraft(wire);

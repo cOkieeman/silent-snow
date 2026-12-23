@@ -122,7 +122,9 @@ describe("R02 public contract isolation", () => {
     for (const visibility_mode of ["offstage", "behind_wall", "unknown_voice"]) {
       expect(PlayerSnapshotSchema.safeParse({ ...snapshot, stage: { ...snapshot.stage, visibility_mode } }).success).toBe(false);
     }
-    for (const ids of [["cg_08"], ["images/cg_06"], ["cg_06", "cg_06"]]) {
+    const all = Array.from({ length: 12 }, (_, i) => "cg_" + String(i + 1).padStart(2, "0"));
+    expect(PlayerSnapshotSchema.safeParse({ ...snapshot, seen_cg_asset_ids: all }).success).toBe(true);
+    for (const ids of [["cg_13"], ["cg_00"], ["images/cg_06"], ["cg_06", "cg_06"]]) {
       expect(PlayerSnapshotSchema.safeParse({ ...snapshot, seen_cg_asset_ids: ids }).success).toBe(false);
     }
     for (const stage of [{ ...snapshot.stage, background_asset_id: "bg_future_location" },
@@ -195,6 +197,16 @@ describe("R02 public contract isolation", () => {
       timing: "on_turn_end", media_meta: { ...cue.media_meta, label_hidden: true },
     };
     expect(PresentationCueSchema.safeParse(cg).success).toBe(true);
+    for (const [asset_id, visibility_mode] of [["cg_08", "behind_wall"], ["cg_08", "unknown_voice"], ["cg_11", "offstage"], ["cg_12", "offstage"]]) {
+      const visible = { ...cg, asset_id, visibility_mode };
+      expect(PresentationCueSchema.safeParse(visible).success).toBe(true);
+      expect(PlayerSnapshotSchema.safeParse({ ...snapshot, cues: [visible] }).success).toBe(true);
+      for (const key of ["observed", "view", "evidence", "cg_conditions"]) {
+        expect(PlayerSnapshotSchema.safeParse({ ...snapshot, cues: [{ ...visible, [key]: "private" }] }).success).toBe(false);
+      }
+    }
+    for (const [asset_id, visibility_mode] of [["cg_08", "offstage"], ["cg_09", "behind_wall"], ["cg_10", "offstage"], ["cg_11", "unknown_voice"], ["cg_12", "behind_wall"]])
+      expect(PresentationCueSchema.safeParse({ ...cg, asset_id, visibility_mode }).success).toBe(false);
     expect(PresentationCueSchema.safeParse({ ...cg, timing: "on_block_visible" }).success).toBe(false);
     expect(PresentationCueSchema.safeParse({ ...cg, media_meta: { ...cg.media_meta, label_hidden: false } }).success).toBe(false);
 

@@ -452,7 +452,7 @@ it.each(["legacy care","care outside",10,11] as const)("settles the banquet rout
   expect(rolls[0]?.n).toBe(typeof route === "number" ? 1 : 0);
 });
 
-it("announces HE with the actual death news, waits for the reconciliation answer and shows CG07 only in the afterword", async () => {
+it("announces HE with the actual death news, waits for the reconciliation answer and keeps CG07 private throughout HE", async () => {
   const news = "你亲眼看见多铎病亡的讣告。";
   const safe = "关上门后，只有两人在这处住处独坐。";
   const note = "那时有些话，我一直留在心里。";
@@ -499,9 +499,8 @@ it("announces HE with the actual death news, waits for the reconciliation answer
   for (const unavailable of ["player_action", "continue_narration", "fast_forward"]) {
     expect(state.allowed_commands).not.toContain(unavailable);
   }
-  expect(state.cues.map(c => c.asset_id)).toContain("cg_07");
+  expect(state.cues.map(c => c.asset_id)).not.toContain("cg_07");
   expect(state.latest_blocks.at(-1)?.text).toBe("欢迎回到永定门外。");
-  expect(state.cues.find(c => c.asset_id === "cg_07")?.anchor_block_id).toBe(state.latest_blocks.at(-1)?.block_id);
 });
 
 it("separates an unescaped NE from an escaped survivor whose pursuer died by an unlisted cause", async () => {

@@ -1,10 +1,10 @@
 # 《哀鸿·雪落无声》本地引擎 0.2.0
 
-故事基线为 v27.0。SQLite 迁移 014 支持从 v26.5 升级，完整迁移链支持 v19.0、v20.0、v22.0、v22.8、v23.3、v23.4、v24.1、v24.5、v25.1 和 v26.5 的 SQLite 存档与加密存档包，保留已经提交的正文、日期、事件和结算结果。运行时在宿主内直接调用，SQLite 持久化存档，配好模型后由宿主的 HTTP 驱动直连供应商。工作区的入口是 `@xueluo/engine` 和 `@xueluo/contracts`。
+故事基线为 v28.1。SQLite 迁移 015 支持从 v27.0 升级，完整迁移链支持 v19.0、v20.0、v22.0、v22.8、v23.3、v23.4、v24.1、v24.5、v25.1、v26.5 和 v27.0 的 SQLite 存档与加密存档包，保留已经提交的正文、日期、事件和结算结果。运行时在宿主内直接调用，SQLite 持久化存档，配好模型后由宿主的 HTTP 驱动直连供应商。工作区的入口是 `@xueluo/engine` 和 `@xueluo/contracts`。
 
-## v27.0 接入状态
+## v28.1 接入状态
 
-引擎和契约已接入 v27.0。客户端资源同步见[接入计划附录 B](../../docs/handoff/CODEX_STORY_V27_0_INTEGRATION_PLAN.md)。编剧工作台的本地覆盖仍然优先，核对官方稿时使用没有覆盖的独立测试库。
+引擎和契约已接入 v28.1。见[升级验收记录](../../docs/handoff/CODEX_V28_1_STORY_UPGRADE_VERIFICATION.md)。编剧工作台的本地覆盖仍然优先，核对官方稿时使用没有覆盖的独立测试库。
 
 主持人用私有增量记录快马到关、选定的起病日和冰窟救援。程序只核对已明确提交的进度。选定日期不触发日历事件。正戏支持 96 段，冰窟加值只核算演出内的数字，不生成判定。私记窗口外的未结约定最多占 1,200 字符，优先保留最新交流与原稿。
 
@@ -31,7 +31,7 @@ const unsubscribe = game.subscribeEvents(state.campaign_id, state.event_cursor, 
 - **HTTP** 由宿主实现超时、取消和响应读取。提供商使用非流式完整响应，回合进度（含可选瞬时阶段事件 `StreamEvent.stage`: `"writing" | "extracting" | "repairing"`）通过本地事件订阅推送。Android 使用原生 HTTP 驱动时，确保供应商响应能映射到 `status`、`headers` 和 `text`。
 - **模型配置** 通过 `saveModelConfig` 保存。只填主模型时，执笔与解析都走主模型。只增填 `extractor_model` 时，解析沿用主站地址和密钥。跨站解析可设置 `extractor_base_url`、`extractor_provider` 和 `extractor_api_key`。连接测试 `testModelConnection()` 先测主模型，显式配置了解析地址和模型名时再测解析模型。MiniMax-M4 在官方 Anthropic 接口的连接测试使用低思考力度。
 - **安全存储** 由宿主实现 `SecretStore`。主模型与独立解析模型的密钥分槽保存，诊断同时对两者脱敏。只有协议与完整端点一致时，解析模型才可复用主密钥。使用设备绑定备份时，同一端口还保存设备备份密钥。宿主应提供 Web Crypto、`TextEncoder`、`TextDecoder`、`atob` 和 `btoa` 运行能力。
-- **原稿** 通过 `StorySourceLoader.readText(relativePath)` 从宿主私有只读内容区提供。宿主应将根目录指向 `哀鸿·雪落无声_v27.0/`。`verifySourceFiles()` 通过 `readBytes` 核对 32 份运行文本和七张 CG。工作台可覆盖随附的 03 补充规则与 04 世界书，两者独立于发布指纹。界面通过公共夹具和运行时的公开投影获取内容。
+- **原稿** 通过 `StorySourceLoader.readText(relativePath)` 从宿主私有只读内容区提供。宿主应将根目录指向 `哀鸿·雪落无声_v28.1/`。`verifySourceFiles()` 通过 `readBytes` 核对 32 份运行文本和十二张 CG。工作台可覆盖随附的 03 补充规则与 04 世界书，两者独立于发布指纹。界面通过公共夹具和运行时的公开投影获取内容。
 - **回合** 用当前快照的分支与双版本发送命令。重试同一操作沿用原 `operation_id` 和原负载。提交成功后从本地事件唤醒查询，断开后用 `getPlayerState`、`getTurn` 和上次游标恢复。离开页面时调用订阅返回的清理函数。玩家选择自掷后，`choose_player_self_roll` 可保存待报点状态。
 - **本地文件** 完整存档包是 AES-GCM 密文、格式版本和 SHA-256 校验和。跨设备保存和恢复时，两端分别传入同一个 `{ passphrase }`，口令单独保管。省略口令使用设备安全存储。导入会创建新局。阅读位置通过 `saveReadingCursor` 保存，恢复时把设备 ID 传给 `getPlayerState`。CG 确认入屏后提交 `cue_id`。小说导出只取所选路线的公开正文。
 
@@ -56,7 +56,7 @@ const unsubscribe = game.subscribeEvents(state.campaign_id, state.event_cursor, 
 
 - `fast_forward` 仍接受 `{ minutes }`，也可传 `{ minutes, until }`。目标交给主持判断，`minutes` 是玩家授权上限。实际到达停点或遇到新决定时，以回合提交后的 `scene_meta` 与 `response_point` 为准。
 - `npc_question_pending` 可附 `asker_display_name`。有值时用于显示该问句的公开称呼。缺省时可用「回复」等通用文案。舞台可见性描述玩家与林翩翩的接触，提问者以待答字段为准。
-- 正戏按 `索引/装载.json` 组装系统前缀。人物全文和八册常驻内容固定，阶段分册由日期、分支已收束日和结局决定。午夜只换日期，确认知宥实际过夜睡醒且无待决才收束。缺少清单的旧包沿用单册切分。官方随附、可由工作台覆盖的 `03_编剧补充规则.md` 在 v27.0 逐字放在玩家输入前，仅出现一次。`04_原文世界书.json` 的命中词条进入本轮考据摘录。分册、清单和世界书按读到的原文内容更新索引。场外问答按问题检索所需资料。
+- 正戏按 `索引/装载.json` 组装系统前缀。人物全文和八册常驻内容固定，阶段分册由日期、分支已收束日和结局决定。午夜只换日期，确认知宥实际过夜睡醒且无待决才收束。缺少清单的旧包沿用单册切分。官方随附、可由工作台覆盖的 `03_编剧补充规则.md` 在 v28.1 逐字放在玩家输入前，仅出现一次。`04_原文世界书.json` 的命中词条进入本轮考据摘录。分册、清单和世界书按读到的原文内容更新索引。场外问答按问题检索所需资料。
 - 对话沿当前分支读取已采用的正文。正戏提示总预算为 180,000 字符，超出时先删较早对话，再减按需考据摘录。00、01、当前生效的 03 和本轮玩家输入完整保留。已落账的约定和人物记忆单独承接，私记仅供幕后使用。
 
 离城或登船后，如快照出现 `pending_fate`，用其中的 `turn_id` 与 `decision_id` 及快照双版本发送 `allowed_commands` 中的代掷或报点命令。普通判定继续使用 `pending_decision`。结团宣布后，快照提供可选的 `ending.outcome`（`BE`、`NE`、`HE`、`PE`、`UNNAMED`、`OTHER`）与 `ending.phase`。和解阶段按待答问题接收玩家输入，后日谈按可用命令继续，到 `finished` 收束。结局旁白与问句都在公开正文流中。

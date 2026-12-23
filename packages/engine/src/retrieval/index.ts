@@ -260,10 +260,12 @@ const gateOpeningTail = (guest: string) => [
 ];
 
 // Keep the already delivered opening recognizable after a save upgrade.
-export const gateOpening = [
+const gateOpeningV27 = [
   ...gateOpeningLeadV245,
   ...gateOpeningTail("桌前那汉子的姓名、来处，伸手探了探他的额头"),
 ].join("\n\n");
+
+export const gateOpening = gateOpeningV27.replace("今年二十五岁", "今年二十七岁");
 
 const gateOpeningV245 = [
   ...gateOpeningLeadV245,
@@ -285,7 +287,7 @@ function openingSignature(text: string) {
   return text.replace(/今年[一二三四五六七八九十廿〇零\d]+岁/u, "今年岁").replace(/[\p{P}\s]/gu, "");
 }
 
-const openingSignatures = new Set([gateOpening, gateOpeningV245, gateOpeningV24, gateOpeningV22].map(openingSignature));
+const openingSignatures = new Set([gateOpening, gateOpeningV27, gateOpeningV245, gateOpeningV24, gateOpeningV22].map(openingSignature));
 
 export function isGateOpening(text: string, loadedOpening?: string): boolean {
   const normalize = (value: string) => value.trim().replace(/\r\n?/gu, "\n");

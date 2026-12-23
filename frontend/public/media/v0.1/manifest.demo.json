@@ -1,6 +1,6 @@
 {
   "manifest_version": "0.6.1",
-  "story_version": "v27.0",
+  "story_version": "v28.1",
   "note": "Public technical asset manifest. Contains no private trigger conditions, GM notes, or source paths.",
   "assets": {
     "char_pianpian_exp_01": {
@@ -260,7 +260,7 @@
       "focal_y": 0.42,
       "label_hidden": true,
       "is_temporary_demo": false,
-      "version": "v20.0"
+      "version": "v28.1"
     },
     "cg_02": {
       "asset_id": "cg_02",
@@ -273,7 +273,7 @@
       "focal_y": 0.42,
       "label_hidden": true,
       "is_temporary_demo": false,
-      "version": "v20.0"
+      "version": "v28.1"
     },
     "cg_03": {
       "asset_id": "cg_03",
@@ -286,7 +286,7 @@
       "focal_y": 0.42,
       "label_hidden": true,
       "is_temporary_demo": false,
-      "version": "v20.0"
+      "version": "v28.1"
     },
     "cg_04": {
       "asset_id": "cg_04",
@@ -299,7 +299,7 @@
       "focal_y": 0.42,
       "label_hidden": true,
       "is_temporary_demo": false,
-      "version": "v20.0"
+      "version": "v28.1"
     },
     "cg_05": {
       "asset_id": "cg_05",
@@ -312,7 +312,7 @@
       "focal_y": 0.42,
       "label_hidden": true,
       "is_temporary_demo": false,
-      "version": "v20.0"
+      "version": "v28.1"
     },
     "cg_06": {
       "asset_id": "cg_06",
@@ -325,7 +325,7 @@
       "focal_y": 0.42,
       "label_hidden": true,
       "is_temporary_demo": false,
-      "version": "v20.0"
+      "version": "v28.1"
     },
     "cg_07": {
       "asset_id": "cg_07",
@@ -338,7 +338,7 @@
       "focal_y": 0.42,
       "label_hidden": true,
       "is_temporary_demo": false,
-      "version": "v20.0"
+      "version": "v28.1"
     },
     "bg_pox_temple": {
       "asset_id": "bg_pox_temple",
@@ -547,6 +547,71 @@
       "label_hidden": true,
       "is_temporary_demo": false,
       "version": "v26.5"
+    },
+    "cg_08": {
+      "asset_id": "cg_08",
+      "kind": "cg",
+      "url": "./media/v0.1/cg_08.webp",
+      "width": 1344,
+      "height": 896,
+      "orientation": "landscape",
+      "focal_x": 0.5,
+      "focal_y": 0.42,
+      "label_hidden": true,
+      "is_temporary_demo": false,
+      "version": "v28.1"
+    },
+    "cg_09": {
+      "asset_id": "cg_09",
+      "kind": "cg",
+      "url": "./media/v0.1/cg_09.webp",
+      "width": 928,
+      "height": 1232,
+      "orientation": "portrait",
+      "focal_x": 0.5,
+      "focal_y": 0.42,
+      "label_hidden": true,
+      "is_temporary_demo": false,
+      "version": "v28.1"
+    },
+    "cg_10": {
+      "asset_id": "cg_10",
+      "kind": "cg",
+      "url": "./media/v0.1/cg_10.webp",
+      "width": 960,
+      "height": 1200,
+      "orientation": "portrait",
+      "focal_x": 0.5,
+      "focal_y": 0.42,
+      "label_hidden": true,
+      "is_temporary_demo": false,
+      "version": "v28.1"
+    },
+    "cg_11": {
+      "asset_id": "cg_11",
+      "kind": "cg",
+      "url": "./media/v0.1/cg_11.webp",
+      "width": 1024,
+      "height": 1024,
+      "orientation": "landscape",
+      "focal_x": 0.5,
+      "focal_y": 0.42,
+      "label_hidden": true,
+      "is_temporary_demo": false,
+      "version": "v28.1"
+    },
+    "cg_12": {
+      "asset_id": "cg_12",
+      "kind": "cg",
+      "url": "./media/v0.1/cg_12.webp",
+      "width": 1089,
+      "height": 1445,
+      "orientation": "portrait",
+      "focal_x": 0.5,
+      "focal_y": 0.42,
+      "label_hidden": true,
+      "is_temporary_demo": false,
+      "version": "v28.1"
     }
   }
 }

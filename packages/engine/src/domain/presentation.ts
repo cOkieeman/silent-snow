@@ -11,11 +11,18 @@ export function approveCues(proposal: NarrativeProposal, context: StoryContext, 
   const approval: IllustrationApproval = { selected, approved: null, blocked: [] };
   const ooc = context.command.command_type === "ooc_question";
   for (const id of selected) {
+    // A reunion can set together=true even when the two escaped separately.
+    const suggestion = proposal.presentation?.find(item => item.kind === id);
+    const conflict = id === "cg12" && (context.state.ending?.outcome === "HE" ||
+      (suggestion?.observed !== undefined && suggestion.observed !== illustrations.cg12.observed) ||
+      /(?:分头|分開|分开|各自|先后)(?:乘车|坐车|骑马)?(?:出城|出京|离京|逃出)|并未同乘|各乘一辆/u.test(
+        [...blocks.map(block => block.text), suggestion?.evidence].join("\n")));
     const reason = ooc ? "ooc_question" : context.state.intro_pending ? "intro_pending"
+      : conflict ? "story_phase"
       : illustrationBlockReason(id, state, exposed);
     if (reason) approval.blocked.push({ id, reason });
-    // Older replies may include several views. Keep just the last eligible one.
-    else if (anchor) approval.approved = id;
+    // Older replies may include several views. The butterfly takes priority over the last eligible view.
+    else if (anchor && approval.approved !== "cg08") approval.approved = id;
   }
   report?.(approval);
   if (!anchor || ooc || context.state.intro_pending || state.intro_pending) return [];

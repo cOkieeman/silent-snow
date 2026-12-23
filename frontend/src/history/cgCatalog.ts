@@ -64,6 +64,41 @@ export const PUBLIC_CG_CATALOG: readonly PublicCgCatalogEntry[] = [
     eraLocation: '顺治六年 · 城外渡口',
     moodBgmId: 'bgm_spring_thaw',
     atmosphereExcerpt: '冰面初融，渡船离岸渐远。回望北城烟云，早春的风正迎面吹来。'
+  },
+  {
+    assetId: 'cg_08',
+    poeticLabel: '雪窗留蝶影',
+    eraLocation: '顺治六年 · 偏院窗前',
+    moodBgmId: 'bgm_courtyard_whisper',
+    atmosphereExcerpt: '窗棂外寒色未退，她轻声说起落在眼前的微光，语气里添了几分舍不得。'
+  },
+  {
+    assetId: 'cg_09',
+    poeticLabel: '素庭雪中舞',
+    eraLocation: '顺治六年 · 府中雪庭',
+    moodBgmId: 'bgm_winter_snow',
+    atmosphereExcerpt: '残雪映着青砖庭院，长袖翻飞之际，静得只剩衣袂拂过寒风的轻响。'
+  },
+  {
+    assetId: 'cg_10',
+    poeticLabel: '薄纱隔戏声',
+    eraLocation: '顺治六年 · 鸣玉园纱帐',
+    moodBgmId: 'bgm_courtyard_whisper',
+    atmosphereExcerpt: '台上锣鼓正远，一重轻纱隔开满园喧嚣，她回过脸来轻轻抬了抬手。'
+  },
+  {
+    assetId: 'cg_11',
+    poeticLabel: '霜台初上弦',
+    eraLocation: '顺治六年 · 什刹海夜宴',
+    moodBgmId: 'bgm_winter_snow',
+    atmosphereExcerpt: '灯火倒映在冰湖之上，青衣身影缓缓步上高台，四下万籁俱寂。'
+  },
+  {
+    assetId: 'cg_12',
+    poeticLabel: '并辔出北城',
+    eraLocation: '顺治六年 · 京郊官道',
+    moodBgmId: 'bgm_elopement_promise',
+    atmosphereExcerpt: '车轮碾过早春微融的积雪，城门渐远，帘外风声里终于透出几分松快。'
   }
 ] as const;
 

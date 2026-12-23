@@ -327,7 +327,7 @@ export function createModelNarrator(
           } else {
             const refs = [...viewport.sources.map(source => source.ref), ...currentChapters];
             const extract = (words: readonly string[]) => extractProposal(text, blocks!, ctx, refs,
-              notes.illustration_options.some(({ kind }) => kind === "cg07"), words, waitedMinutes, warn);
+              notes.illustration_options.some(({ kind }) => kind === "cg07" || kind === "cg11" || kind === "cg12"), words, waitedMinutes, warn);
             try {
               proposal = await extract(languageWords);
               checkCancelled();

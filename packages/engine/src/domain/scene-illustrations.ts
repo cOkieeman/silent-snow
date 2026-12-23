@@ -1,3 +1,4 @@
+import { getStoryMoment } from "./calendar.js";
 import type { PresentationSuggestion, WorldState } from "@xueluo/contracts/internal";
 
 // Private visual descriptions condensed from 00#cg. Only the asset metadata is projected.
@@ -15,7 +16,17 @@ export const illustrations = {
   cg06: { width: 1024, height: 1536, observed: "low_and_thoughtful",
     view: "已经认出的翩翩就在眼前，神情低落，尚在思量去留。静坐或默然对望也算。" },
   cg07: { width: 1536, height: 1024, observed: "shared_life_outside",
-    view: "两人已平安离京，后日谈里实际一起度过的城外生活，而非对日后的约定。" },
+    view: "仅 PE 已宣布，后日谈首次写两人离京后在城外同行。" },
+  cg08: { width: 1344, height: 896, observed: "butterfly_confided",
+    view: "偏院首夜确已见蝶，翩翩第一次亲口讲给知宥听（隔墙也算）或指给他看。独见、转述、蝶纹不算。画面不增加知宥所知。" },
+  cg09: { width: 928, height: 1232, observed: "snow_dance",
+    view: "二月十三至十五赴宴前，知宥进主府亲见翩翩在积雪中庭练舞。只听拍子、梳妆或献舞不算。" },
+  cg10: { width: 960, height: 1200, observed: "veil_greeting",
+    view: "二月十四鸣玉园，知宥亲见翩翩隔薄纱招手让他过去。只见身影或散场照面不算。" },
+  cg11: { width: 1024, height: 1024, observed: "banquet_debut",
+    view: "二月十五什刹海夜宴亲见翩翩登台，隔湖也算。仅笛响前停给玩家这一轮，未见、只闻乐声或事后均不补。" },
+  cg12: { width: 1089, height: 1445, observed: "shared_carriage_escape",
+    view: "仅宣布 HE 当轮，两人确实同乘一辆马车逃出北京。分头出城再会合、无名、PE 马车均不选。" },
 } as const satisfies Record<Exclude<PresentationSuggestion["kind"], "pianpian_expression">,
   { width: number; height: number; observed: PresentationSuggestion["observed"]; view: string }>;
 export type IllustrationId = keyof typeof illustrations;
@@ -30,7 +41,7 @@ export const illustrationAssetId = (id: IllustrationId) => "cg_" + id.slice(2);
 
 function isAfterword(state: WorldState): boolean {
   const ending = state.ending;
-  return !!ending?.outcome && ending.together && (ending.phase === "afterword" || ending.phase === "finished");
+  return ending?.outcome === "PE" && ending.together && (ending.phase === "afterword" || ending.phase === "finished");
 }
 
 function unavailable(id: IllustrationId, state: WorldState, exposed: ReadonlySet<string>): IllustrationBlockReason | undefined {
@@ -39,17 +50,36 @@ function unavailable(id: IllustrationId, state: WorldState, exposed: ReadonlySet
   // Keep the epilogue image private until the host opens the epilogue.
   if (id === "cg01" && (state.location === "qianhai_shore" || state.location === "qianhai_banquet")) return "story_phase";
   if (id === "cg07" && !isAfterword(state)) return "story_phase";
+  const { month, day } = getStoryMoment(state).date;
+  if (id === "cg08" && state.location !== "courtyard" && state.location !== "courtyard_outer_wall" &&
+      (month < 2 || (month === 2 && day < 16))) return "story_phase";
+  if (id === "cg09" && (month !== 2 || day < 13 || day > 15)) return "story_phase";
+  if (id === "cg10" && (month !== 2 || day !== 14)) return "story_phase";
+  if (id === "cg11" && (month !== 2 || day !== 15)) return "story_phase";
+  if (id === "cg12" && state.ending?.outcome && (state.ending.outcome !== "HE" || !state.ending.together ||
+      !["announced", "reconciliation"].includes(state.ending.phase))) return "story_phase";
 }
 
 export function illustrationBlockReason(id: IllustrationId, state: WorldState, exposed: ReadonlySet<string>): IllustrationBlockReason | undefined {
   const reason = unavailable(id, state, exposed);
   if (reason) return reason;
+  const { date: { day }, minute_of_day } = getStoryMoment(state);
+  const lake = state.location === "qianhai_shore" || state.location === "qianhai_banquet";
+  if (id === "cg08") {
+    return state.visibility === "offstage" ? "visibility" : undefined;
+  }
+  if (id === "cg09" && ((day === 15 && minute_of_day >= 18 * 60) ||
+      state.location !== "prince_residence")) return "story_phase";
+  if (id === "cg10" && state.location !== "theater") return "story_phase";
+  if (id === "cg11" && (minute_of_day < 18 * 60 || !lake)) return "story_phase";
+  if (id === "cg12" && state.ending?.outcome !== "HE") return "story_phase";
   if (state.visibility === "behind_wall" || state.visibility === "unknown_voice" ||
-      (state.visibility === "offstage" && id !== "cg07") ||
+      (state.visibility === "offstage" && id !== "cg07" && id !== "cg11" && id !== "cg12") ||
       (id === "cg06" && !state.identity_known)) return "visibility";
 }
 
 export function possibleIllustrations(state: WorldState, exposed: ReadonlySet<string> = new Set()): IllustrationId[] {
   // The opening view can change during the turn. Only the committed scene controls visibility.
-  return (Object.keys(illustrations) as IllustrationId[]).filter(id => !unavailable(id, state, exposed));
+  return (Object.keys(illustrations) as IllustrationId[]).filter(id =>
+    !unavailable(id, state, exposed) && (id !== "cg12" || !!state.ending?.left_estate || state.ending?.outcome === "HE"));
 }

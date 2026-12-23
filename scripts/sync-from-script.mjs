@@ -60,11 +60,13 @@ const readUtf8 = file => fs.readFileSync(file, "utf8").replace(/^\uFEFF/u, "");
 // ordinal order within each module directory, and the seven CGs last.
 function inventoryFiles(dir) {
   if (!isModular(dir)) return INVENTORY_FILES;
-  const books = listAllRelativeFiles(dir).filter(moduleBook);
+  const all = listAllRelativeFiles(dir);
+  const books = all.filter(moduleBook);
+  const cgs = all.filter(rel => /^CG\/\d{2}\.png$/u.test(rel)).sort();
   return [
     ...INVENTORY_FILES.slice(0, 3), LOAD_MANIFEST,
     ...MODULE_DIRS.flatMap(folder => books.filter(rel => rel.startsWith(folder + "/"))),
-    EVENT_INDEX, ...INVENTORY_FILES.slice(3),
+    EVENT_INDEX, ...(cgs.length ? cgs : INVENTORY_FILES.slice(3)),
   ];
 }
 
@@ -489,7 +491,7 @@ function validateLoadManifest(dir, paths, errors) {
   const object = value => value && typeof value === "object" && !Array.isArray(value);
   const fields = ["version", "entry", "encoding", "guide", "resident", "stages", "endings", "on_demand", "checks"];
   if (!object(doc) || Object.keys(doc).some(name => !fields.includes(name)) ||
-      typeof doc.version !== "string" || !/^27\.\d+$/u.test(doc.version) ||
+      typeof doc.version !== "string" || !/^28\.\d+$/u.test(doc.version) ||
       doc.entry !== INVENTORY_FILES[0] || doc.encoding !== "utf-8" ||
       typeof doc.guide !== "string" || !doc.guide.trim()) {
     return fail("版本、入口、编码、说明或顶层字段错误");

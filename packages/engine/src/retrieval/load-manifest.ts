@@ -28,7 +28,7 @@ const stageKey = z.string().refine(key => {
 });
 
 const loadManifestSchema = z.object({
-  version: z.string().regex(/^27\.\d+$/u),
+  version: z.string().regex(/^28\.\d+$/u),
   entry: z.literal(manualPath),
   encoding: z.literal("utf-8"),
   guide: z.string().min(1),

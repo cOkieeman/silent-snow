@@ -16,7 +16,7 @@ const readLegacyManual = (book) => {
     return '# 主持手册\n### 第一段 队伍里\n<a id="cg"></a>\n';
   }
 };
-const raw = read('27.0', '索引/装载.json').replace(/^\uFEFF/u, '');
+const raw = read('28.1', '索引/装载.json').replace(/^\uFEFF/u, '');
 const manual = '00_开团与主持手册.md';
 
 it('uses the release catalog until workbench status arrives and identifies single-volume overrides', () => {
@@ -25,7 +25,7 @@ it('uses the release catalog until workbench status arrives and identifies singl
   expect([...OFFICIAL_BOOKS].sort()).toEqual(
     manifestBookPaths(manifest).filter(p => !p.startsWith('03_')).sort());
   expect(isLegacyManual(readLegacyManual(manual))).toBe(true);
-  expect(isLegacyManual(read('27.0', manual))).toBe(false);
+  expect(isLegacyManual(read('28.1', manual))).toBe(false);
 });
 
 it.each([

@@ -16,6 +16,7 @@ import { migration009 } from "../../packages/engine/migrations/009-story-v23-4.j
 import { migration010 } from "../../packages/engine/migrations/010-story-v24-1.js";
 import { migration011 } from "../../packages/engine/migrations/011-story-v24-5.js";
 import { migration012 } from "../../packages/engine/migrations/012-story-v25-1.js";
+import { migration014 } from "../../packages/engine/migrations/014-story-v27-0.js";
 import { migration013 } from "../../packages/engine/migrations/013-story-v26-5.js";
 import { isGateOpening } from "../../packages/engine/src/retrieval/index.js";
 import { legacyStoryReleases } from "../../packages/engine/src/retrieval/manifest.js";
@@ -33,12 +34,12 @@ import { createSqliteSandbox } from "../support/sqlite-sandbox.js";
 
 const encoder = new TextEncoder();
 type LegacyVersion = typeof LEGACY_STORY_VERSIONS[number];
-const lastLegacyMigration = { "v19.0": 4, "v20.0": 5, "v22.0": 6, "v22.8": 7, "v23.3": 8, "v23.4": 9, "v24.1": 10, "v24.5": 11, "v25.1": 12, "v26.5": 13 } as const;
+const lastLegacyMigration = { "v19.0": 4, "v20.0": 5, "v22.0": 6, "v22.8": 7, "v23.3": 8, "v23.4": 9, "v24.1": 10, "v24.5": 11, "v25.1": 12, "v26.5": 13, "v27.0": 14 } as const;
 
 async function installLegacySchema(db: SqliteTx, version: LegacyVersion) {
   await db.exec("CREATE TABLE xl_migrations (version INTEGER PRIMARY KEY)");
-  const migrations = [migration001, [migration002], migration003, migration004, migration005, migration006, migration007, migration008, migration009, migration010, migration011, migration012, migration013];
-  const releases = new Map<number, LegacyVersion>([[2, "v19.0"], [5, "v20.0"], [6, "v22.0"], [7, "v22.8"], [8, "v23.3"], [9, "v23.4"], [10, "v24.1"], [11, "v24.5"], [12, "v25.1"], [13, "v26.5"]]);
+  const migrations = [migration001, [migration002], migration003, migration004, migration005, migration006, migration007, migration008, migration009, migration010, migration011, migration012, migration013, migration014];
+  const releases = new Map<number, LegacyVersion>([[2, "v19.0"], [5, "v20.0"], [6, "v22.0"], [7, "v22.8"], [8, "v23.3"], [9, "v23.4"], [10, "v24.1"], [11, "v24.5"], [12, "v25.1"], [13, "v26.5"], [14, "v27.0"]]);
   for (const [index, statements] of migrations.slice(0, lastLegacyMigration[version]).entries()) {
     const number = index + 1;
     for (const sql of statements) await db.exec(sql);
@@ -122,7 +123,7 @@ describe(`legacy SQLite and encrypted archive upgrades to ${STORY_VERSION}`, () 
         [created.campaign_id, "cg_01", "legacy_cue_1"],
       );
       const snapshotExport = await new SqliteRepository(setupDriver).exportData(created.campaign_id);
-      expect(snapshotExport.content_hash).toBe("1961a3372acfb3cfdca05ae6d62e7ff60276c86208f2ef3a526771be547ea731");
+      expect(snapshotExport.content_hash).toBe("3cf72a6e06b1da7e4eb22fb7441a18b77095007bbab235ccaf1df16f54662b71");
       await setupDriver.close();
 
       const legacy = asLegacyArchive(snapshotExport, version);
@@ -132,7 +133,7 @@ describe(`legacy SQLite and encrypted archive upgrades to ${STORY_VERSION}`, () 
         await legacyDriver.exec("PRAGMA foreign_keys = OFF");
         await legacyDriver.transaction(async db => {
           await installLegacySchema(db, version);
-          await db.run("INSERT INTO xl_campaigns(id,payload) VALUES (?,?)",
+          await db.run("INSERT INTO xl_campaigns(rowid,id,payload) VALUES (73,?,?)",
             [created.campaign_id, JSON.stringify(legacy.campaign)]);
           for (const [table, rows] of Object.entries(legacy.tables)) {
             for (const row of rows) {
@@ -178,8 +179,12 @@ describe(`legacy SQLite and encrypted archive upgrades to ${STORY_VERSION}`, () 
           upgradedRepo.initialize(),
         ]);
         expect(await upgradedRepo.exportData(created.campaign_id)).toEqual(snapshotExport);
+        if (version === "v27.0") {
+          expect(await upgradedDriver.query("SELECT rowid AS original_row FROM xl_campaigns WHERE id=?", [created.campaign_id]))
+            .toEqual([{ original_row: 73 }]);
+        }
         expect(await upgradedDriver.query("PRAGMA foreign_key_check")).toEqual([]);
-        expect(await upgradedDriver.query("SELECT MAX(version) AS version FROM xl_migrations")).toEqual([{ version: 14 }]);
+        expect(await upgradedDriver.query("SELECT MAX(version) AS version FROM xl_migrations")).toEqual([{ version: 15 }]);
         expect(await upgradedDriver.query("SELECT json_extract(payload,'$.result.snapshot.story_version') AS version FROM xl_operations WHERE id=?",
           [skipCmd.operation_id])).toEqual([{ version: STORY_VERSION }]);
         await expect(upgradedDriver.run("UPDATE xl_campaigns SET payload=json_set(payload,'$.story_version',?) WHERE id=?",

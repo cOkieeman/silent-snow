@@ -1,8 +1,8 @@
 import { z } from "zod";
 
 export const CONTRACT_VERSION = "0.3.0";
-export const STORY_VERSION = "v27.0";
-export const LEGACY_STORY_VERSIONS = ["v19.0", "v20.0", "v22.0", "v22.8", "v23.3", "v23.4", "v24.1", "v24.5", "v25.1", "v26.5"] as const;
+export const STORY_VERSION = "v28.1";
+export const LEGACY_STORY_VERSIONS = ["v19.0", "v20.0", "v22.0", "v22.8", "v23.3", "v23.4", "v24.1", "v24.5", "v25.1", "v26.5", "v27.0"] as const;
 const id = z.string().min(1).max(128).regex(/^[a-zA-Z0-9_-]+$/);
 const revision = z.number().int().nonnegative().safe();
 const positive = revision.min(1);
@@ -15,7 +15,7 @@ export const DecisionStatusSchema = z.enum(["proposed", "confirmed", "awaiting_p
 export const ResponsePointTypeSchema = z.enum(["free_action", "npc_question_pending", "decision_confirmation", "continue_allowed", "ended_or_epilogue"]);
 export const SpecialtySchema = z.enum(["writing", "social", "physique", "cunning"]);
 export const VisibilitySchema = z.enum(["face_to_face", "behind_wall", "offstage", "unknown_voice"]);
-export const CgAssetIdSchema = z.string().regex(/^cg_0[1-7]$/);
+export const CgAssetIdSchema = z.string().regex(/^cg_(?:0[1-9]|1[0-2])$/);
 const characterAssetId = z.string().regex(/^char_pianpian_exp_(?:0[1-9]|1[0-5])$/);
 const backgroundAssetId = z.enum(["bg_yongding_gate_dusk", "bg_courtyard_interior_quiet", "bg_courtyard_outer_wall"]);
 export const PlayerStageSchema = z.strictObject({
@@ -86,7 +86,9 @@ export const PresentationCueSchema = z.strictObject({
       (cue.channel === "character_stage" && !characterAssetId.safeParse(cue.asset_id).success) ||
       (cue.channel === "background" && !backgroundAssetId.safeParse(cue.asset_id).success) ||
       (cue.channel === "character_stage" && cue.visibility_mode !== "face_to_face") ||
-      (cue.asset_id === "cg_06" && cue.visibility_mode !== "face_to_face") ||
+      (["cg_06", "cg_09", "cg_10"].includes(cue.asset_id) && cue.visibility_mode !== "face_to_face") ||
+      (cue.asset_id === "cg_08" && cue.visibility_mode === "offstage") ||
+      (["cg_11", "cg_12"].includes(cue.asset_id) && !["face_to_face", "offstage"].includes(cue.visibility_mode)) ||
       (cue.channel === "cg" && (cue.timing !== "on_turn_end" || !cue.once_per_campaign || cue.media_meta.label_hidden !== true))) {
     ctx.addIssue({ code: "custom", message: "Cue violates visibility or timing rules" });
   }
@@ -172,7 +174,7 @@ export const PlayerSnapshotSchema = z.strictObject({
     phase: z.enum(["announced", "reconciliation", "afterword", "finished"]),
   }).optional(),
   allowed_commands: z.array(CommandTypeSchema), latest_blocks: z.array(StoryBlockSchema), cues: z.array(PresentationCueSchema),
-  stage: PlayerStageSchema, seen_cg_asset_ids: z.array(CgAssetIdSchema).max(7)
+  stage: PlayerStageSchema, seen_cg_asset_ids: z.array(CgAssetIdSchema).max(12)
     .refine(ids => new Set(ids).size === ids.length, "Duplicate CG exposure"),
   event_cursor: revision, reading_cursor: ReadingCursorSchema.optional(),
 }).superRefine((snapshot, ctx) => {

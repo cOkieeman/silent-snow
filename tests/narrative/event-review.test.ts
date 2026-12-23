@@ -35,10 +35,10 @@ it("anchors the reviewed rules to this edition of the manual", async () => {
   expect(await line("详本/13.md", 7)).toContain("二月十三日日落");
   expect(await line("详本/14.md", 8)).toContain("日斜散戏");
   expect(await line("详本/15.md", 8)).toContain("登台后停");
-  expect(await line("常驻/4_春杏捎话.md", 57)).toContain("已有约就照约见");
-  expect(await line("常驻/4_春杏捎话.md", 71)).toContain("受邀、应约、赴约分记");
-  expect(await line("常驻/4_春杏捎话.md", 23)).toContain("十一、十二日白天留址，当天下午便去");
-  expect(await line("详本/15.md", 104)).toContain("笛响前停");
+  expect(await line("常驻/4_春杏捎话.md", 77)).toContain("已有约就照约见");
+  expect(await line("常驻/4_春杏捎话.md", 91)).toContain("受邀、应约、赴约分记");
+  expect(await line("常驻/4_春杏捎话.md", 37)).toContain("十一、十二日白天留址，当天下午便去");
+  expect(await line("详本/15.md", 118)).toContain("笛响前停");
 });
 
 it("distinguishes a name, an address and an actual dispatch even if the narration asserts delivery", () => {

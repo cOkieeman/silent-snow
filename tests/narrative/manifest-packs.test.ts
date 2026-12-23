@@ -40,6 +40,10 @@ it("matches all 168 ordered lists from the author's Python select() without gene
   ].join("\n");
   const rows: [string, keyof typeof manifest.endings, string[]][] = JSON.parse(execFileSync(
     process.platform === "win32" ? "python" : "python3", ["-B", "-X", "utf8", "-c", script, dir], { encoding: "utf8" }));
+  expect(manifest.version).toBe("28.1");
+  expect(manifest.endings.无名).toEqual(["后日谈/来日.md", "后日谈/二周目.md"]);
+  expect(manifest.on_demand.filter(path => path.startsWith("CG/"))).toEqual(
+    Array.from({ length: 12 }, (_, i) => "CG/" + String(i + 1).padStart(2, "0") + ".png"));
   expect(rows).toHaveLength(168);
   for (const [key, ending, files] of rows) {
     expect(selectManifestFiles(manifest, key, ending)).toEqual(files);
@@ -50,9 +54,9 @@ it("matches all 168 ordered lists from the author's Python select() without gene
 it("matches the six manuscript character totals before adding any wrappers", async () => {
   const length = async (paths: string[]) => (await Promise.all(paths.map(path => storySource.readText(path))))
     .reduce((n, text) => n + text.replace(/^\uFEFF/u, "").replace(/\r\n/gu, "\n").length, 0);
-  expect(await length(manifest.resident)).toBe(104408);
-  for (const [key, expected] of Object.entries({ "10/9": 126316, "15/14": 127234,
-    "16/14": 139123, "16/15": 124060, "16/9": 150543 })) {
+  expect(await length(manifest.resident)).toBe(108589);
+  for (const [key, expected] of Object.entries({ "10/9": 131623, "15/14": 132778,
+    "16/14": 144947, "16/15": 129011, "16/9": 156941 })) {
     expect(await length(selectManifestFiles(manifest, key, "未定"))).toBe(expected);
   }
 });
@@ -61,7 +65,7 @@ it("locks the actual writer prefix across 28 stages, keeping only selected chapt
   const hashes = new Set<string>();
   const supplement = await storySource.readText(supplementRulesPath);
   const people = await storySource.readText(charactersPath);
-  expect(people.length).toBe(49709);
+  expect(people.length).toBe(50790);
   const resident = manifest.resident.filter(path => path !== charactersPath && path !== supplementRulesPath);
   const core = (await Promise.all(resident.map(path => index.fullBook(path)))).join("");
   for (const [key, paths] of Object.entries(manifest.stages)) {
@@ -69,7 +73,7 @@ it("locks the actual writer prefix across 28 stages, keeping only selected chapt
     const { stable, active, recalled } = writer.systemParts!;
     hashes.add(createHash("sha256").update(stable).digest("hex"));
     expect(stable.includes(people) && stable.endsWith(core)).toBe(true);
-    expect(trace.static_core_characters).toBe(101463);
+    expect(trace.static_core_characters).toBe(105267);
     expect(trace.context_mode).toBe("segmented");
     expect(trace.active_packs).toEqual([key, ...paths]);
     expect(trace.recalled_packs).toEqual([]);

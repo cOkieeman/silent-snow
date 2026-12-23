@@ -36,8 +36,8 @@ export const compactHostProtocol = [
   'response_point.type 用 free_action、continue_allowed 或 npc_question_pending；待答用 question_from_block 或 question，可填公开 asker_display_name。',
   '确需新检定时停在结果出现之前。ruling 仅填 decision，含 kind（ordinary；原稿明确的偷听教学才用 gate_eavesdropping，固定 difficulty_dc 10 与 specialty_key cunning）、action_summary、difficulty_dc（2–22 整数）、specialty_key（writing/social/physique/cunning 或 null）、success_stakes、failure_stakes。不得给骰值。结果已锁时按指定成败与约定后果续写，不能重判。',
   '原稿需要命运骰才填 request_fate:true，停下等玩家掷骰，收到结果再依此续写。结局成立或阶段变化填 ending，outcome 用 BE/NE/HE/PE/UNNAMED/OTHER，phase 用 announced/reconciliation/afterword/finished。共同离京且后日谈仍在一起填 ending.together:true，分开填 false。等答时勿 finished。HE 与 UNNAMED 后日谈结束前均不得展示二周目提示，后日谈演完即设 finished，程序在 finished 时附重开邀请。',
-  '双人过湖仅第三险记 ice_rescue:true，整幕免骰。PE 桂林原文另用 authored_passage:"banquet_afterword"。',
-  'presentation 数组仅列本轮可见演出。已相认当面时可填 {"kind":"pianpian_expression","expression":10}（1–15）。本轮亲眼目睹才从插图候选选择最贴近的一幅，例如 {"kind":"cg03"}；提及、回忆、想象、隔墙听闻或将来打算不选。',
+  '「知宥，快走呀！」双人突围后追兵坠湖不填 ice_rescue。宴酒联手事成双人过湖仅第三险记 ice_rescue:true，整幕免骰。PE 桂林原文另用 authored_passage:"banquet_afterword"。',
+  'presentation 数组仅列本轮可见演出。已相认当面时可填 {"kind":"pianpian_expression","expression":10}（1–15）。cg08 亲口讲蝶（含隔墙）优先，cg11 隔湖亲见登台也算，cg07、cg12 按各自结局条件。其余本轮亲眼目睹才从插图候选选择最贴近的一幅，例如 {"kind":"cg03"}；提及、回忆、想象、隔墙听闻或将来打算不选。',
 ].join("\n");
 
 export const hostProtocol = extensions + "\n" + compactHostProtocol;
@@ -57,8 +57,8 @@ export const extractionInstructions = [
   '整体形如 {"ruling":{"facts":[],"memories":[],"appointments":[],"notes":[],"minutes":1,"response_point":{"type":"free_action"}}}。按本轮实际改写，不把 minutes、response_point 另列在顶层。minutes 为实际经过的分钟数；有 waited_minutes 时与其一致。location_label 为实际抵达的公开地名，location 可选背景锚点：' + LocationSchema.options.join("、") + '。',
   'visibility 只指与翩翩的接触，用 face_to_face、behind_wall、unknown_voice 或 offstage；identified 表示已辨认。facts 只记知宥知道的事实字符串数组。回应点 response_point.type 用 free_action、continue_allowed 或 npc_question_pending（另填 question）。',
   continuityInstructions(),
-  '正文停在明确提出的判定前时可转录 decision 的 kind、action_summary、difficulty_dc、specialty_key、success_stakes、failure_stakes。已有结果不再提议。演出 presentation 仅选与眼前所见吻合的 illustration_options，或当面已辨人物的表情。上述字段均置于 ruling 内。',
-  '正文已演完冰窟相救并收骰时记 ice_rescue:true，绝不再提议判定。',
+  '正文停在明确提出的判定前时可转录 decision 的 kind、action_summary、difficulty_dc、specialty_key、success_stakes、failure_stakes。已有结果不再提议。演出 presentation 允许 cg08 隔墙亲述、cg11 隔湖亲见、cg07 和 cg12 结局图，其余仅选与眼前所见吻合的 illustration_options，或当面已辨人物的表情。上述字段均置于 ruling 内。',
+  '突围后追兵坠湖不填 ice_rescue。仅宴酒联手事成，正文已演完冰窟相救并收骰时记 ice_rescue:true，绝不再提议判定。',
   suggestionPerspective + suggestionFormat,
 ].join("\n");
 

@@ -67,7 +67,7 @@ export function parseStoryManifest(text) {
   try { m = JSON.parse(text.replace(/^\uFEFF/u, '')); }
   catch { throw new Error('装载清单 JSON 无法解析'); }
   requireField(exactKeys(m, keys), '字段');
-  requireField(typeof m.version === 'string' && /^27\.\d+$/u.test(m.version) &&
+  requireField(typeof m.version === 'string' && /^28\.\d+$/u.test(m.version) &&
     m.entry === manual && m.encoding === 'utf-8' && typeof m.guide === 'string' && m.guide.length, '版本与入口');
   requireField(array(m.resident, p => isEditableBook(p) && (roots.includes(p) || p.startsWith('常驻/'))) &&
     m.resident.length === 10 && new Set(m.resident).size === 10 && roots.every(p => m.resident.includes(p)), '常驻分册');

@@ -13,7 +13,7 @@ PURE_SOURCE_ZIP = WORKSPACE / f"雪落无声_v{APP_VERSION}_纯源码包.zip"
 PURE_SOURCE_README = f"""《哀鸿 · 雪落无声》v{APP_VERSION} 纯源码包（零密钥 · 不含 exe / apk）
 ==================================================
 
-本压缩包仅包含干净的完整项目源码、自动化测试、构建脚本、设计文档与只读原稿（默认故事基线 v27.0），
+本压缩包仅包含干净的完整项目源码、自动化测试、构建脚本、设计文档与只读原稿（默认故事基线 v28.1），
 不附 Windows EXE 或 Android APK。包内含原作和主持资料，仅供开发归档。请勿作为玩家安装包分享。
 
 已自动排除：
@@ -25,7 +25,7 @@ PURE_SOURCE_README = f"""《哀鸿 · 雪落无声》v{APP_VERSION} 纯源码包
 README_TEXT = f"""《哀鸿 · 雪落无声》v{APP_VERSION} 完整发布与源码包（开发者归档）
 ==================================================
 
-本压缩包包含 v{APP_VERSION} 的 Windows 与 Android 产物及完整项目源码（当前默认故事基线 v27.0）。
+本压缩包包含 v{APP_VERSION} 的 Windows 与 Android 产物及完整项目源码（当前默认故事基线 v28.1）。
 注意：源码目录含完整只读原稿与主持用图，仅供开发归档或协作者使用，请勿作为无剧透玩家包分享；
 安装包的洁净/私测模式以对应构建记录（.release-provenance.json）及验包结果为准。
 
@@ -33,7 +33,7 @@ README_TEXT = f"""《哀鸿 · 雪落无声》v{APP_VERSION} 完整发布与源�
 --------------------------------------------------
 1. 01_PC桌面版_双击即玩/
    - 雪落无声_{APP_VERSION}_绿色便携版.exe（单文件独立运行，无需安装 Node/Python）
-   - 内含 v27.0 本地引擎、全套立绘差分、背景、CG 与配乐。
+   - 内含 v28.1 本地引擎、全套立绘差分、背景、CG 与配乐。
 
 2. 02_安卓端_直接安装APK/
    - 雪落无声_{APP_VERSION}_Android_release.apk（正式 Release 签名 `CN=XueLuoWuSheng`）
@@ -42,7 +42,7 @@ README_TEXT = f"""《哀鸿 · 雪落无声》v{APP_VERSION} 完整发布与源�
 
 3. 03_完整项目源码与原稿/
    - 完整项目仓库（含 packages/、frontend/、tests/、scripts/、docs/、
-     哀鸿·雪落无声_v27.0/ 及核心文档；历史剧本版本 v19.0–v26.5 归档于 script 分支与标签）。
+     哀鸿·雪落无声_v28.1/ 及核心文档；历史剧本版本 v19.0–v27.0 归档于 script 分支与标签）。
    - 已自动排除：node_modules/、frontend/release/、frontend/.local-data/、
      frontend/.android-release/、所有非示例 .env* 文件、builtin-model.local.json、
      runtime-preset.*、.github/、.codex-attachments/ 和构建副产物。
@@ -68,7 +68,7 @@ SOURCE_TOP_DIRS = [
     "packages",
     "scripts",
     "tests",
-    "哀鸿·雪落无声_v27.0",
+    "哀鸿·雪落无声_v28.1",
     "frontend",
 ]
 

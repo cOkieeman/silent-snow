@@ -348,13 +348,18 @@ function validateIceRescue(context: StoryContext, proposal: NarrativeProposal) {
   const change = proposal.ruling;
   const narration = proposal.blocks.filter(b => b.kind === "narration").map(b => b.text).join("\n").replace(/\*/gu, "");
   const ice = /冰面|冰上|湖面|湖心/u;
+  // After a failed public attack it is a pursuer, not Zhiyou, who falls through the ice.
+  const confrontation = state.banquet_scene?.confrontation;
+  const breakout = (confrontation?.approach === "direct" && !confrontation.succeeded) ||
+    /(?:追兵|追来的人|追赶的人|侍卫).{0,18}(?:坠湖|落水|掉进冰窟|跌入湖)/u.test(narration);
+  if (breakout && change?.ice_rescue) throw new InvalidProposal("Breakout is not an ice rescue");
   const leaves = (change?.location && change.location !== "qianhai_shore") ||
     (change?.location_label && !ice.test(change.location_label)) ||
     narration.split(/[。！？]/u).some(s => !/还没|尚未|离岸还有|未曾|不曾|若|打算/u.test(s) &&
       /(?:两人|二人|你们|一道|一同).{0,24}(?:(?:踏上|走上|上了|登上)了?(?:对岸|岸边|岸上|岸)|上岸了?)/u.test(s));
   if (!change?.ice_rescue) {
     const { date, minute_of_day: m } = getStoryMoment(state);
-    if (leaves && !state.host?.ice_rescue && command.command_type === "player_action" && !context.decision && !context.fate &&
+    if (leaves && !breakout && !state.host?.ice_rescue && command.command_type === "player_action" && !context.decision && !context.fate &&
         state.location === "qianhai_shore" && state.visibility === "face_to_face" && state.identity_known &&
         ice.test(state.scene.location_label) && date.month === 2 && ((date.day === 15 && m >= 1080) || (date.day === 16 && m < 720)) &&
         !/折返|退回|原路|回宴|回台|绕岸|改道|不上冰|下冰回/u.test(command.payload.text))

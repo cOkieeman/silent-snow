@@ -27,19 +27,19 @@ function context(fixture: keyof typeof internalFixtures): StoryContext {
     state_version: 0, session_revision: 0, state: f.initial_state, command: f.commands[0]!, history: [] };
 }
 
-describe("v27.0 author materials", () => {
-  it("verifies the 39 runtime source files byte-for-byte", async () => {
+describe("v28.1 author materials", () => {
+  it("verifies the 44 runtime source files byte-for-byte", async () => {
     const index = createStoryIndex({ readText, readBytes: p => readFile(resolve(root, p)) });
-    expect(sourceInventory).toHaveLength(39);
+    expect(sourceInventory).toHaveLength(44);
     expect(await index.verifySourceFiles()).toEqual(sourceInventory.map(s => ({ path: s.path, matches: true })));
     expect(createHash("sha256").update(JSON.stringify(sourceInventory.map(s => [s.path, s.size, s.sha256]))).digest("hex"))
-      .toBe("1961a3372acfb3cfdca05ae6d62e7ff60276c86208f2ef3a526771be547ea731");
+      .toBe("3cf72a6e06b1da7e4eb22fb7441a18b77095007bbab235ccaf1df16f54662b71");
   });
-  it.each(["v19.0", "v20.0", "v22.0", "v22.8", "v23.3", "v23.4", "v24.1", "v24.5", "v25.1", "v26.5"] as const)("matches the legacy %s fingerprint", async version => {
+  it.each(["v19.0", "v20.0", "v22.0", "v22.8", "v23.3", "v23.4", "v24.1", "v24.5", "v25.1", "v26.5", "v27.0"] as const)("matches the legacy %s fingerprint", async version => {
     expect(legacyStoryReleases[version]).toMatch(/^[0-9a-f]{64}$/u);
     const release = resolve(`哀鸿·雪落无声_${version}`);
     const tag = `script-${version}`;
-    const hasScriptTag = (version === "v24.5" || version === "v25.1" || version === "v26.5") && (() => {
+    const hasScriptTag = (version === "v24.5" || version === "v25.1" || version === "v26.5" || version === "v27.0") && (() => {
       try {
         execFileSync("git", ["rev-parse", "--verify", "--quiet", `refs/tags/${tag}`], { stdio: "ignore", windowsHide: true });
         return true;
@@ -60,11 +60,11 @@ describe("v27.0 author materials", () => {
       ? [loadManifestPath, ...["常驻", "详本", "简本", "后日谈"].flatMap(folder =>
         files.filter(path => path.startsWith(folder + "/") && path.endsWith(".md"))), "索引/按事件查阅.md"] : [];
     const legacyFiles = [manualPath, version === "v19.0" ? "01_人物与CG.md" : charactersPath, originalPath,
-      ...books, ...sourceInventory.filter(source => source.path.startsWith("CG/")).map(source => source.path)];
+      ...books, ...sourceInventory.filter(source => source.path.startsWith("CG/") && source.path <= "CG/07.png").map(source => source.path)];
     const inventory = await Promise.all(legacyFiles.map(async path => {
       const bytes = existsSync(release) ? await readFile(resolve(release, path)) : readGitBlob(tag, path);
       const digest = createHash("sha256").update(bytes).digest("hex");
-      if (path.startsWith("CG/") || (path === originalPath && version !== "v19.0")) {
+      if (path === originalPath && version !== "v19.0") {
         expect(digest).toBe(sourceInventory.find(source => source.path === path)!.sha256);
       }
       return [path, bytes.length, digest];
@@ -85,7 +85,7 @@ describe("v27.0 author materials", () => {
     }
     expect((await index.section(charactersPath, "ref-r4")).title).toContain("R4 与 R5 合并");
     expect((await index.section("常驻/3_城内外.md", "temple-night")).title).toBe("留观期间的出入与晨检");
-    expect((await index.section("详本/12.md", "fan-12")).title).toBe("5.3b 二月十二 她亲自来取扇");
+    expect((await index.section("详本/12.md", "fan-12")).title).toBe("5.3b 二月十二 她又来痘神庙");
     expect((await index.section("常驻/1_主持与判定.md", "npc-evidence")).title).toBe("轮到谁开口，就从谁的见闻接笔。");
     expect((await index.section("常驻/4_春杏捎话.md", "theatre-14")).text).toContain("什刹海西胡同鸣玉园唱京剧《荆轲刺秦王》");
     expect((await index.section("常驻/4_春杏捎话.md", "gate-visits")).text).toContain("十一、十二日白天留址，当天下午便去");
@@ -123,8 +123,8 @@ describe("v27.0 author materials", () => {
     result.resident.length = 0;
     result.stages["10/9"]!.pop();
     expect(await index.loadManifest()).toEqual(source);
-    text = JSON.stringify({ ...source, version: "27.1" });
-    expect((await index.loadManifest())?.version).toBe("27.1");
+    text = JSON.stringify({ ...source, version: "28.2" });
+    expect((await index.loadManifest())?.version).toBe("28.2");
     const invalidKeys = { ...source.stages, "10/10": source.stages["10/9"] };
     delete invalidKeys["10/9"];
     for (const patch of [
@@ -298,7 +298,7 @@ describe("v27.0 author materials", () => {
     expect(track.mock.calls.flat()).toEqual([manualPath, loadManifestPath, "详本/10.md"]);
     expect(track).not.toHaveBeenCalledWith(originalPath);
   });
-  it.each(["v22.0", "v22.8", "v24.5", "v25.1"])("continues the delivered %s gate opening", async version => {
+  it.each(["v22.0", "v22.8", "v24.5", "v25.1", "v26.5", "v27.0"])("continues the delivered %s gate opening", async version => {
     const index = createStoryIndex({ readText });
     const ctx = context("S01");
     ctx.command = { ...ctx.command, command_type: "player_action", payload: { text: "我端详前面的桌子。" } };
@@ -413,7 +413,7 @@ describe("v27.0 author materials", () => {
     ctx.history = [{ block_id: "old", turn_id: "t", candidate_id: "c", kind: "narration", seq: 0, text: "旧文".repeat(5000) }];
     const characters = "角色".repeat(1000);
     const supplement = "改".repeat(16_001) + "\n收尾。";
-    let manual = "手".repeat(155_000);
+    let manual = "手".repeat(154_000);
     const index = createStoryIndex({ readText: path => Promise.resolve(path === manualPath ? manual : path === charactersPath
       ? characters : path.startsWith("03") ? supplement : readLegacy(path)) });
     const fits = await buildStoryContext(index, ctx);

@@ -1,3 +1,4 @@
+import { migration015 } from "../../migrations/015-story-v28-1";
 import type { SaveArchiveBundle } from "@xueluo/contracts";
 import type { SqliteDriver, SqliteTx } from "@xueluo/contracts/ports";
 import { migration001, storageTables, type StorageTable } from "../../migrations/001-story-storage";
@@ -23,7 +24,7 @@ import { updateOperationDisplays } from "./legacy-display.js";
 export { StoryTransaction } from "./transaction";
 export type { ArchiveData, StorageTable };
 
-const latestMigration = 14;
+const latestMigration = 15;
 const pendingMigrations = new WeakMap<SqliteDriver, Promise<void>>();
 // Both directions use deferred foreign keys. Inserting candidates last makes SQLite
 // re-read every turn's growing parent_history twice for every candidate.
@@ -156,8 +157,14 @@ export class SqliteRepository {
         if (versions.length < 14) {
           await verifyLegacyRelease(db, "v26.5");
           for (const sql of migration014) await db.exec(sql);
-          await db.run("INSERT INTO xl_story_releases(story_version,content_hash) VALUES (?,?)", [storyVersion, contentHash]);
+          await db.run("INSERT INTO xl_story_releases(story_version,content_hash) VALUES (?,?)", ["v27.0", legacyStoryReleases["v27.0"]]);
           await db.run("INSERT INTO xl_migrations(version) VALUES (14)");
+        }
+        if (versions.length < 15) {
+          await verifyLegacyRelease(db, "v27.0");
+          for (const sql of migration015) await db.exec(sql);
+          await db.run("INSERT INTO xl_story_releases(story_version,content_hash) VALUES (?,?)", [storyVersion, contentHash]);
+          await db.run("INSERT INTO xl_migrations(version) VALUES (15)");
           if ((await db.query("PRAGMA foreign_key_check")).length) throw new Error("Foreign key check failed after migration");
         }
         if (await new StoryTransaction(db).contentHash() !== contentHash) throw new Error("Story content version mismatch");

@@ -3,14 +3,14 @@ import { expect, it } from "vitest";
 
 // Exercise the real ZIP writer in a disposable tree. Only the manifest, names
 // and checkout rules come from this workspace. No binaries, drafts or saves.
-it("keeps both v27 source archives complete, private-data free and intact on a missing book", () => {
+it("keeps both v28.1 source archives complete, private-data free and intact on a missing book", () => {
   const fixture = String.raw`
 import runpy, shutil, tempfile, zipfile
 from contextlib import redirect_stdout
 from io import StringIO
 from pathlib import Path
 
-story = '哀鸿·雪落无声_v27.0'
+story = '哀鸿·雪落无声_v28.1'
 manifest = Path(story, '索引/装载.json')
 with tempfile.TemporaryDirectory(prefix='snow-source-archive-') as tmp:
     root = Path(tmp)
@@ -24,7 +24,7 @@ with tempfile.TemporaryDirectory(prefix='snow-source-archive-') as tmp:
     shutil.copyfile(script, put(script))
     shutil.copyfile('.gitattributes', put('.gitattributes'))
     put('frontend/package.json', '{"version":"0.0.1"}')
-    put('frontend/public/media/v0.1/manifest.demo.json', '{"story_version":"v27.0"}')
+    put('frontend/public/media/v0.1/manifest.demo.json', '{"story_version":"v28.1"}')
     put('frontend/shared/storyBooks.mjs')
     put('frontend/shared/storyBooks.d.mts')
     put('frontend/scripts/ios/AppDelegate.template.swift')
@@ -33,7 +33,7 @@ with tempfile.TemporaryDirectory(prefix='snow-source-archive-') as tmp:
     for suffix in ['绿色便携版.exe', 'Android_release.apk', 'Android_debug.apk']:
         put('frontend/release/雪落无声_0.0.1_' + suffix)
     original = [p for p in Path(story).rglob('*') if p.is_file()]
-    assert len(original) == 46
+    assert len(original) == 51
     for p in original:
         put(p, p.as_posix())
     shutil.copyfile(manifest, root / manifest)
@@ -63,7 +63,7 @@ with tempfile.TemporaryDirectory(prefix='snow-source-archive-') as tmp:
             assert '哀鸿·雪落无声_v26.5/00_开团与主持手册.md' not in entries
             assert all(archive.read(prefix + path) != b'excluded' for path in entries)
             readme = next(f for f in archive.namelist() if f.startswith('README_'))
-            assert '默认故事基线 v27.0' in archive.read(readme).decode('utf8')
+            assert '默认故事基线 v28.1' in archive.read(readme).decode('utf8')
     saved = [p.read_bytes() for p in products]
     (root / story / '简本/15.md').unlink()
     try:

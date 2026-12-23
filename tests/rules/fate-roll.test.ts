@@ -38,7 +38,7 @@ describe("R26 fate die eligibility and bands", () => {
   });
 });
 
-describe("v27.0 NoCare-05 fate narration", () => {
+describe("v28.1 NoCare-05 fate narration", () => {
   it.each([
     "命运骰掷出了15点，她活了下来。",
     "命运骰：\n**１１**",

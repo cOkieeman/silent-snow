@@ -16,12 +16,12 @@ import {
 
 // Shared by Electron, Vite and the standalone writer preview. Packaged
 // Electron cannot load the TypeScript contracts from the source checkout.
-export const OFFICIAL_STORY_VERSION = 'v27.0';
+export const OFFICIAL_STORY_VERSION = 'v28.1';
 export function resolveOfficialStoryRoot(repoRoot, resourcesPath) {
   const directory = '哀鸿·雪落无声_' + OFFICIAL_STORY_VERSION;
   if (!resourcesPath) return path.join(repoRoot, directory);
   const current = 'story-' + OFFICIAL_STORY_VERSION.replace('.', '-');
-  const candidates = [current, directory, 'story-v26-5', 'story-v23-4', 'story-v22-8', 'story-v22'];
+  const candidates = [current, directory, 'story-v27-0', 'story-v26-5', 'story-v23-4', 'story-v22-8', 'story-v22'];
   const match = candidates.find(name => fs.existsSync(path.join(resourcesPath, name)));
   return path.join(resourcesPath, match ?? current);
 }
