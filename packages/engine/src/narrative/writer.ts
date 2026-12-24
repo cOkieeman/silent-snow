@@ -1,6 +1,6 @@
 import { isJointIceCrossing } from "../domain/banquet-wine.js";
 import type { EpisodeRecap, HostRuling, NarrativeProposal, StoryContext } from "@xueluo/contracts/internal";
-import { HostRulingSchema, maxStoryBlocks, PublicNpcRoleSchema } from "@xueluo/contracts/internal";
+import { HostRulingSchema, maxStoryBlocks, PairExchangeSchema, PublicNpcRoleSchema } from "@xueluo/contracts/internal";
 import type { PromptSegment, PromptSegmentKind } from "../runtime/development-checkpoints.js";
 import { z } from "zod";
 import { hasRecognizedPianpian } from "../domain/calendar.js";
@@ -115,6 +115,12 @@ function sceneGuidance(ctx: StoryContext, omitHints = false, loadedOpening?: str
       if (state.identity_known && state.visibility === "face_to_face")
         guidance.push("沿用本局关系，互助不等于表白。");
       const action = command.payload.text.replace(/「[^」]*」|“[^”]*”|"[^"]*"/gu, " ");
+      if (/付|钱|银子|文钱|买|还价|结账|住店|住宿|住下|空房|客店/u.test(action)) {
+        guidance.push("明确要住店、买饭等日常消费，找零和结账可自然带过，不必逐笔问价。只问有没有空房或问价时，答完停给玩家，不替他选房、付钱或入住。尊重明确拒绝、议价或花费上限。");
+      }
+      if (/借|归还|递还|交还|送还|还给/u.test(action)) {
+        guidance.push("分清借用和赠予。递还不代表收下，拒收时不把物件转走。两人之间归还另用新 id、kind:return，方向与借出相反，物名沿用原字。与旁人的往来不记进两人交接。");
+      }
       if (/原地|不(?:移步|动身|挪步|走近|另走|上前)|只在(?:这|原处)|站在原处/u.test(action)) {
         guidance.push("沿用站位和距离，不擅自移步。");
       }
@@ -142,7 +148,7 @@ function sceneGuidance(ctx: StoryContext, omitHints = false, loadedOpening?: str
         "。未被提前打断时，连同睡前经过，整轮 ruling.minutes 应为 " + wake.minutes + "。"
         : "距下一个卯正（清晨六时）还有" + dawn + "分钟，按实际醒来时刻算 minutes。";
       guidance.push("只在玩家授权且实际睡实过夜时，旁白写清你睡着和醒来的经过。" + timing +
-        "过夜完成填 ruling.sleep.outcome=overnight_completed。" +
+        "过夜完成填 ruling.sleep.outcome=overnight_completed。sleep 内只能有 outcome 和可选的 authorization_quote，minutes 在 ruling 下与 sleep 同级。" +
         "子正以后才入睡，睡到当天清晨也只收束前一日。未睡、小睡或仍在梦中都不收束。");
     }
     guidance.push("按玩家本轮授权记录实际经过，条件未满足不结算，不擅自过夜。改变局面的选择留给玩家。");
@@ -186,6 +192,10 @@ function sceneGuidance(ctx: StoryContext, omitHints = false, loadedOpening?: str
         '示例 "ruling":{"ending":{"phase":"finished","together":true},"authored_passage":"banquet_afterword","location_label":"桂林"}。' +
         '按实际刊印情况选版本。authored_passage 与 ending 同级，不能放进 ending 或 presentation。');
     }
+  }
+  if (month === 2 && day === 15 && (state.location === "qianhai_banquet" || state.location === "qianhai_shore") &&
+      !state.host?.story_flags?.includes("dance_done") && !isJointIceCrossing(state)) {
+    guidance.push("若正逢献舞，首次见登台必须停在笛响前，不出图。玩家已选留下观舞才连读到曲终下台，末尾用 ruling.presentation 选 cg11。");
   }
   if (state.host?.ice_rescue && state.location === "qianhai_shore") {
     guidance.push("冰窟救援已经演完，从上次停处接续，不重演。");
@@ -287,6 +297,7 @@ export function buildWriterPrompt(ctx: StoryContext, material: WriterPromptMater
     const pending = state.response_point.type === "npc_question_pending" ? state.response_point.question : undefined;
     const asksHiddenIllustrations = /(?:插图|配图|CG).{0,12}(?:触发|条件)|(?:触发|解锁).{0,12}(?:插图|配图|CG)/iu.test(command.payload.text);
     const fields = {
+      ...(state.ending?.phase === "finished" && { 本局已结束: true }),
       当前场景: scene, 知宥已知事实: playerFacts, 相关资料: sources, 近期经过: history,
       ...(history.length && {
         时序: "近期经过从早到晚。先从末段核对刚刚已完成的移动、交接和最后谁在问话。地点可能只标出大街或城区，具体站位以末次已经发生的经过为准，别退回上一处。玩家原输入只是意图。",
@@ -296,11 +307,14 @@ export function buildWriterPrompt(ctx: StoryContext, material: WriterPromptMater
       ...(asksHiddenIllustrations ? { 回答边界: "插图的具体条件不在公开资料里。只说明当前能核实的范围；不要猜测评分、好感条或其他机制，不给攻略。涉及未来事件同样只说明暂无可核实的消息。" } : {}),
       ...corrections,
     };
-    segment("rules", "system_rules", "场外答复契约", "system", oocRules);
+    const rules = state.ending?.phase === "finished"
+      ? oocRules + "\n玩家只问故事是否结束时，用一句话确认本局已完结，不复述片尾文字，不展开其他结局或重开提示。"
+      : oocRules;
+    segment("rules", "system_rules", "场外答复契约", "system", rules);
     addLoreSegments();
     segment("ooc_context", "scene_state", "场外答复可用资料", "user", JSON.stringify(fields));
     segment("input", "player_input", "本轮玩家问题", "user", command.payload.text);
-    return { system: oocRules, systemParts: undefined, user: JSON.stringify({ ...loreFields, ...fields, 玩家问题: command.payload.text }), segments };
+    return { system: rules, systemParts: undefined, user: JSON.stringify({ ...loreFields, ...fields, 玩家问题: command.payload.text }), segments };
   }
 
   const rules = [writerRules, material.omitContinuityHints ? compactHostProtocol : hostProtocol, material.omitContinuityHints && command.command_type !== "fast_forward" ? "" : writerWaitFormat].join("\n\n");
@@ -477,7 +491,7 @@ export function echoesSpokenLine(action: string, line: string): boolean {
   // Decline reported speech, fragments, multiple quotations and unclear framing.
   if (/[「」“”『』"]/u.test(before + after)) return false;
   const actionBeat = /^我[^。！？：:\n]+。$/u;
-  const tag = /^我(?:[^，。！？：:\n]+，)*(?:等.{1,8}(?:看见|看到|望见|瞧见|转过头|回头|过来|停下|走近).{0,4}(?:便|就|再|才))?(?:(?:向|对|跟|朝|同)\p{Script=Han}{1,8})?(?:轻声|低声|小声|笑着|开口)?(?:说|问|答复|答|回应|回|应|道|唤|喊|叫|招呼|叮嘱|嘱咐|劝|谢|告诉|解释|开口)(\p{Script=Han}{1,6})?[：:]$/u.exec(before);
+  const tag = /^我(?:[^，。！？：:\n]+，)*(?:等.{1,8}(?:看见|看到|望见|瞧见|转过头|回头|过来|停下|走近).{0,4}(?:便|就|再|才)|(?:念|读|讲|写)完(?:便|就|再))?(?:(?:向|对|跟|朝|同)\p{Script=Han}{1,8})?(?:轻声|低声|小声|笑着|开口)?(?:说|问|答复|答|回应|回|应|道|唤|喊|叫|招呼|叮嘱|嘱咐|劝|谢|告诉|解释|开口)(\p{Script=Han}{1,6})?[：:]$/u.exec(before);
   const target = tag?.[1];
   const direct = !!tag && (!target || /^(?:道|她|他)$/u.test(target) || !!writerSpeaker.safeParse(target).data);
   if (before && !actionBeat.test(before) && !direct) return false;
@@ -592,8 +606,225 @@ function trimOrphanDialogueQuote(blocks: NarrativeProposal["blocks"]): void {
   candidate.text = candidate.text.replace(/^[「『“](.+[。！？…!?])$|^(.+[。！？…!?])[」』”]$/su, "$1$2");
 }
 
+type WriterBranch = {
+  knownFace?: boolean;
+  stage?: number;
+  closedDay?: number;
+  firstDreamDone?: boolean;
+  exchanges?: readonly ({ id: string; item: string } & Partial<Exchange>)[];
+};
+
+type Exchange = NonNullable<HostRuling["exchanges"]>[number];
+
+// An attempted return is a new transaction, not a revision of the gift or loan. Only the
+// identifier may change. Do not infer acceptance, inventory, or direction.
+export function returnReference(prior: WriterBranch["exchanges"], row: Exchange, action: string) {
+  if (!prior || row.kind !== "return" || row.key_item || row.via || row.from !== "zhiyou") return;
+  const old = prior.find(e => e.id === row.id);
+  if (!old || (old.kind !== "lend" && old.kind !== "gift") || old.stage !== "received" || old.key_item || old.via ||
+      old.from !== row.to || old.to !== row.from ||
+      prior.some(e => e !== old && (e.item === row.item || e.item === old.item))) return;
+  // Returning a bowl to a vendor and then speaking to Pianpian must not
+  // authorize a correction on their private ledger. Bind the verb locally.
+  const clauses = action.replace(/「[^」]*」|“[^”]*”|『[^』]*』|"[^"]*"/gu, "。").split(/[，,。！？；\n]/u);
+  if (!clauses.some(clause => {
+    const match = /(?:归还|递还|交还|还给|送还|奉还)(?:了|给)?(林?翩翩|林姑娘|她)?$/u.exec(clause.trim());
+    if (!match || /不|没|未|若|假如|打算|准备|明日|明天|下次/u.test(clause)) return false;
+    return (match[1] && match[1] !== "她") || clause.includes(old.item);
+  })) return;
+  const id = Array.from(old.id).slice(0, 17).join("") + "_return";
+  if (!prior.some(e => e.id === id)) return { id, item: old.item };
+}
+
+function normalizeReturnId(rule: Record<string, unknown>, prior: WriterBranch["exchanges"], action: string,
+  repair?: (kind: ModelOutputRepair) => void) {
+  if (!prior?.length || rule.decision || rule.request_fate || rule.ending ||
+      !Array.isArray(rule.exchanges) || rule.exchanges.length !== 1) return;
+  const row = rule.exchanges[0];
+  if (!record(row) || row.kind !== "return" || (row.id != null && typeof row.id !== "string")) return;
+  // A valid new id belongs to the writer. For an absent or malformed id,
+  // require a unique, exact item match before allocating a new identifier.
+  const candidate = PairExchangeSchema.safeParse(row);
+  const old = candidate.success ? prior.find(e => e.id === row.id) : prior.find(e => e.item === row.item);
+  if (!old || old.item !== row.item) return;
+  const checked = PairExchangeSchema.safeParse({ ...row, id:old.id });
+  if (!checked.success) return;
+  const ref = returnReference(prior, checked.data, action);
+  if (ref) {
+    row.id = ref.id;
+    repair?.("return_id");
+  }
+}
+
+// Wire decorations have no effect on the story. Keep all unfamiliar state
+// fields for the strict schema, including invalid dice, event and identity data.
+function stripDecorations(input: Record<string, unknown>, repair?: (kind: ModelOutputRepair) => void) {
+  let changed = false;
+  const clean = (obj: Record<string, unknown>, keys: string[]) => {
+    for (const key of Object.keys(obj)) {
+      if (!keys.includes(key) && !/^x[-_][a-z0-9_]+$/iu.test(key)) continue;
+      delete obj[key];
+      changed = true;
+    }
+  };
+  const common = ["metadata", "meta", "format", "schema_version", "comment", "scene_title", "word_count"];
+  clean(input, common);
+  if (record(input.ruling)) clean(input.ruling, common);
+  if (Array.isArray(input.blocks)) {
+    for (const b of input.blocks) if (record(b)) clean(b, [...common, "seq", "block_id", "index"]);
+  }
+  if (changed) repair?.("wire_decoration");
+}
+
+// Restore a missing label before resolving question_from_block. An explicit
+// unknown voice, a second participant or an offstage transition stays untouched.
+function labelSingleReply(input: Record<string, unknown>, action: string, repair?: (kind: ModelOutputRepair) => void) {
+  const rule = input.ruling;
+  if (!Array.isArray(input.blocks) || (record(rule) && (rule.earlier_contact || rule.identified === false ||
+      (rule.visibility && rule.visibility !== "face_to_face") || rule.decision || rule.request_fate || rule.ending))) return;
+  const blocks = input.blocks.filter(record);
+  const lines = blocks.filter(b => b.kind === "dialogue");
+  const line = lines[0];
+  if (!line || lines.length !== 1 || line.speaker != null && line.speaker !== "" ||
+      typeof line.text !== "string" || action.includes(line.text) || echoesSpokenLine(action, line.text)) return;
+  const directions = blocks.filter(b => b.kind === "narration").map(b => b.text).join("\n");
+  if (/身后|门外|隔着|隔墙|有人|旁人|插话|远处|掌柜|摊主|小二|守卫|春杏|知宥.{0,4}(?:说|答|问)|你.{0,4}(?:说|答|问)/u.test(directions)) return;
+  const lead = blocks[blocks.indexOf(line)-1];
+  const cue = lead?.kind === "narration" ? String(lead.text).trim() : "";
+  const named = /(?:林?翩翩|林姑娘)[^。！？\n]{0,18}(?:说|问|道|答|开口|回话)(?:道|了句)?[：:，。]?$/u.test(cue);
+  const asked = /(?:问|请教)林?翩翩|(?:朝|向|对)林?翩翩.{0,5}问/u.test(action);
+  if (!named && !(asked && /(?:她|翩翩).{0,15}(?:笑|看|望|点头|抬眼|答|说|开口)/u.test(cue))) return;
+  line.speaker = "pianpian";
+  repair?.("single_reply");
+}
+
+function assignOrdinaryId(rule: Record<string, unknown>, prior: WriterBranch["exchanges"],
+  repair?: (kind: ModelOutputRepair) => void) {
+  if (!prior || rule.decision || rule.request_fate || rule.ending || !Array.isArray(rule.exchanges) ||
+      rule.exchanges.length !== 1) return;
+  const row = rule.exchanges[0];
+  if (!record(row) || row.key_item !== undefined || row.via !== undefined || row.kind === "return" ||
+      typeof row.item !== "string" || /香囊|砒霜|扇/u.test(row.item) ||
+      prior.some(e => e.item === row.item || e.id === row.id) ||
+      (row.id != null && typeof row.id !== "string") || PairExchangeSchema.safeParse(row).success) return;
+  // No matching history and exactly one well-formed ordinary exchange.
+  // The engine supplies only an opaque id, never ownership or acceptance.
+  let id = 1;
+  while (prior.some(e => e.id === "item_" + id)) id++;
+  const candidate = { ...row, id: "item_" + id };
+  if (!PairExchangeSchema.safeParse(candidate).success) return;
+  row.id = candidate.id;
+  repair?.("ordinary_exchange_id");
+}
+
+// A complete, unvoiced paragraph can take the same path as a blocks-only
+// draft. Never salvage a prefix from a truncated object or guess a speaker.
+function plainNarration(value: unknown): value is string {
+  return typeof value === "string" && value.length <= 16_000 &&
+    /^[\p{Script=Han}，。、；！…—\s]+[。！]$/u.test(value.trim()) &&
+    !/系统|规则|提示词|主持|玩家|场外|私记|后台|裁定|输出|提案|格式|抱歉|以下是|你(?:说|道|问|答)|我|咱/u.test(value);
+}
+
+function storyEnvelope(value: unknown, repair?: (kind: ModelOutputRepair) => void): unknown {
+  let input = value;
+  if (Array.isArray(input) || (record(input) && "text" in input && !("blocks" in input) && !("ruling" in input))) {
+    input = { blocks: Array.isArray(input) ? input : [input] };
+    repair?.("block_envelope");
+  }
+  if (!record(input)) return input;
+  if (record(input.blocks) || typeof input.blocks === "string") {
+    input.blocks = [input.blocks];
+    repair?.("block_envelope");
+  }
+  if (!Array.isArray(input.blocks)) return input;
+  let changed = false;
+  for (const [i, block] of input.blocks.entries()) {
+    if (plainNarration(block)) {
+      input.blocks[i] = { kind: "narration", text: block };
+      changed = true;
+    } else if (record(block) && !("kind" in block)) {
+      if (block.type === "narration" || block.type === "dialogue") {
+        block.kind = block.type;
+        delete block.type;
+      } else if (writerSpeaker.safeParse(block.speaker).data) block.kind = "dialogue";
+      else if (block.speaker == null && plainNarration(block.text)) block.kind = "narration";
+      else continue;
+      changed = true;
+    }
+  }
+  if (changed) repair?.("block_kind");
+  if (input.ruling === null || (Array.isArray(input.ruling) && !input.ruling.length)) {
+    delete input.ruling;
+    repair?.("empty_ruling");
+  }
+  return input;
+}
+
+// Only move known wire fields. Never override a conflicting ruling.
+function normalizeStoryFields(input: Record<string, unknown>, rule: Record<string, unknown>,
+  prior: WriterBranch["exchanges"], repair?: (kind: ModelOutputRepair) => void) {
+  if (Array.isArray(input.blocks)) {
+    for (const b of input.blocks) {
+      if (!record(b) || b.kind !== "narration" || typeof b.text !== "string") continue;
+      if (b.speaker === null || b.speaker === "") {
+        delete b.speaker;
+        repair?.("empty_speaker");
+      }
+      // A spaced-out decode is recoverable without changing any characters.
+      // Leave quoted speech, deliberate line breaks and short pauses intact.
+      if (b.text.length > 16_000 || /[「『“"\r\n]/u.test(b.text)) continue;
+      const han = b.text.match(/\p{Script=Han}/gu)?.length ?? 0;
+      const gaps = /(?<=\p{Script=Han})[ \t]+(?=\p{Script=Han})/gu;
+      if (han >= 40 && (b.text.match(gaps)?.length ?? 0) > han / 4) {
+        b.text = b.text.replace(gaps, "");
+        repair?.("narration_spacing");
+      }
+    }
+  }
+  const movable = ["minutes", "response_point", "suggested_actions", "exchanges", "visibility", "identified",
+    "earlier_contact", "location_label", "appointments", "facts", "notes", "memories"];
+  const extra = Object.keys(input).filter(k => k !== "blocks" && k !== "ruling" && k !== "presentation");
+  if (extra.length && extra.every(k => movable.includes(k) &&
+      (!(k in rule) || JSON.stringify(input[k]) === JSON.stringify(rule[k])))) {
+    for (const k of extra) {
+      rule[k] = input[k];
+      delete input[k];
+    }
+    input.ruling = rule;
+    repair?.("ruling_fields");
+  }
+  for (const key of ["facts", "notes", "memories", "appointments", "exchanges", "items_received", "items_given",
+    "dispatches", "reflection_notes", "story_flags"]) {
+    if (rule[key] === null) {
+      delete rule[key];
+      repair?.("empty_list");
+    }
+  }
+  const point = rule.response_point;
+  if (record(point)) {
+    const n = point.question_from_block;
+    if (point.type === "npc_question_pending" && typeof n === "string" && /^[1-9]\d{0,5}$/u.test(n)) {
+      point.question_from_block = Number(n);
+      repair?.("question_number");
+    } else if ((point.type === "free_action" || point.type === "continue_allowed") && n === null) {
+      delete point.question_from_block;
+      repair?.("empty_question_slots");
+    }
+  }
+  // Do not turn a type correction into a ledger update or a second entry
+  // for a previously recorded item. Leave ambiguous batches for the writer.
+  const rows = rule.exchanges;
+  if (!prior || !Array.isArray(rows) || rows.length !== 1) return;
+  const row = rows[0];
+  if (!record(row) || typeof row.id !== "number" || !Number.isSafeInteger(row.id) || row.id < 0 ||
+      row.kind === "return" || row.key_item !== undefined ||
+      prior.some(e => e.id === String(row.id) || e.item === row.item)) return;
+  row.id = String(row.id);
+  repair?.("exchange_id");
+}
+
 export function parseWriterDraft(value: string, mode: "story" | "ooc" | "wait" = "story",
-  onRepair?: (kind: ModelOutputRepair) => void, playerAction?: string, branch?: { stage?: number; closedDay?: number }): {
+  onRepair?: (kind: ModelOutputRepair) => void, playerAction?: string, branch?: WriterBranch): {
   blocks: NarrativeProposal["blocks"]; ruling?: HostRuling; waited_minutes?: number; latin_words?: string[];
 } {
   let input: unknown;
@@ -601,22 +832,74 @@ export function parseWriterDraft(value: string, mode: "story" | "ooc" | "wait" =
     input = decodeModelOutput(value, false, onRepair, { allowOuterBraceClosure: mode !== "ooc" });
   } catch (error) {
     if (!(error instanceof ModelOutputSyntaxError)) throw error;
-    throw new WriterOutputError(error.message.replace(/^proposal /u, "writer "), error.kind);
+    if (mode !== "story" || !playerAction || error.kind !== "non_json_prose" ||
+        !plainNarration(value) || !value.trim().startsWith("你")) {
+      throw new WriterOutputError(error.message.replace(/^proposal /u, "writer "), error.kind);
+    }
+    input = { blocks: [{ kind: "narration", text: value.trim() }] };
+    onRepair?.("plain_narration");
+  }
+  if (mode === "story") {
+    input = storyEnvelope(input, onRepair);
+    if (record(input) && (record(input.ruling) || input.ruling === undefined)) {
+      stripDecorations(input, onRepair);
+      normalizeStoryFields(input, input.ruling ?? {}, branch?.exchanges, onRepair);
+      if (playerAction && branch?.knownFace) labelSingleReply(input, playerAction, onRepair);
+      if (playerAction && record(input.ruling)) {
+        normalizeReturnId(input.ruling, branch?.exchanges, playerAction, onRepair);
+        assignOrdinaryId(input.ruling, branch?.exchanges, onRepair);
+      }
+    }
   }
   // Decoding owns this fresh object. Resolve references before removing any block.
   if (mode !== "ooc" && record(input) && record(input.ruling)) {
     const rule = input.ruling;
+    if (mode === "story" && record(rule.sleep)) {
+      // Move an explicit duration only. Conflicts and unknown keys must still fail schema validation.
+      const sleep = rule.sleep;
+      let changed = false;
+      if (typeof sleep.minutes === "number" && (rule.minutes === undefined || rule.minutes === sleep.minutes)) {
+        rule.minutes = sleep.minutes;
+        delete sleep.minutes;
+        changed = true;
+      }
+      // A completed dream is already recorded. Never create either milestone from a misplaced flag.
+      if (branch?.firstDreamDone) {
+        for (const key of ["player_first_sleep", "first_dream_done"]) {
+          if (sleep[key] === true) {
+            delete sleep[key];
+            changed = true;
+          }
+        }
+      }
+      if (changed) onRepair?.("sleep_fields");
+    }
     const point = rule.response_point;
     if (mode === "story" && record(point) && "question_from_block" in point) {
       const n = point.question_from_block;
-      const block = Array.isArray(input.blocks) && typeof n === "number" && Number.isInteger(n) && input.blocks[n-1];
-      if (point.type !== "npc_question_pending" || Object.keys(point).some(k => !["type","question_from_block","asker_display_name"].includes(k)) ||
-          block?.kind !== "dialogue" || !writerSpeaker.safeParse(block.speaker).success ||
+      const blocks: unknown[] = Array.isArray(input.blocks) ? input.blocks : [];
+      let block = typeof n === "number" && Number.isInteger(n) ? blocks[n-1] : undefined;
+      let corrected = false;
+      // Writers sometimes count only dialogue or include a trailing pause. Never redirect a
+      // valid dialogue index, an out-of-range index, or a draft containing player speech.
+      if (record(block) && block.kind === "narration") {
+        const dialogue = blocks.filter(record).filter(b => b.kind === "dialogue");
+        const last = dialogue.at(-1);
+        if ((n === dialogue.length || n === blocks.length) && last &&
+            dialogue.every(b => writerSpeaker.safeParse(b.speaker).data) &&
+            dialogue.filter(b => typeof b.text === "string" && /[？?]/u.test(b.text)).length === 1 &&
+            typeof last.text === "string" && /[？?][」』”]?\s*$/u.test(last.text)) {
+          block = last;
+          corrected = true;
+        }
+      }
+      if (point.type !== "npc_question_pending" || Object.keys(point).some(k => !["type","question_from_block","question","asker_display_name"].includes(k)) ||
+          !record(block) || block.kind !== "dialogue" || ("question" in point && point.question !== block.text) || !writerSpeaker.safeParse(block.speaker).success ||
           typeof block.text !== "string" || !block.text.trim() || block.text.trim().length > 4096)
         throw new WriterOutputError("writer schema: $.ruling.response_point.question_from_block 必须单独指向从1起的非玩家对白，最多4096字");
       point.question = block.text.trim();
       delete point.question_from_block;
-      onRepair?.("question_from_block");
+      onRepair?.(corrected ? "question_index" : "question_from_block");
     }
     if ("presentation" in input && !("presentation" in rule) &&
         Object.keys(input).every(k => ["blocks","ruling","presentation"].includes(k) || (mode === "wait" && k === "waited_minutes"))) {
@@ -677,6 +960,16 @@ export function parseWriterDraft(value: string, mode: "story" | "ooc" | "wait" =
     throw new WriterOutputError("writer included modern elapsed minutes in wait prose");
   }
   if (mode === "ooc") return parsed.data;
+  const last = parsed.data.blocks.at(-1);
+  if (last?.kind === "narration") {
+    const stripped = last.text.replace(/\s*!\[\]\(插图\/(?:0[1-9]|1[0-5])\.图\)\s*$/u, "");
+    if (stripped !== last.text) {
+      if (stripped.trim()) last.text = stripped;
+      else if (parsed.data.blocks.length > 1) parsed.data.blocks.pop();
+      else throw new WriterOutputError("writer omitted prose");
+      onRepair?.("illustration_marker");
+    }
+  }
   trimOrphanDialogueQuote(parsed.data.blocks);
   const latin = writerLatinWords(parsed.data.blocks, "ruling" in parsed.data ? parsed.data.ruling?.ending?.outcome : undefined);
   return latin.length ? { ...parsed.data, latin_words: latin } : parsed.data;

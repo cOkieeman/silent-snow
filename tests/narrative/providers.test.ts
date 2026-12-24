@@ -29,6 +29,91 @@ function transport(body: unknown, status = 200) {
   return { request: vi.fn(async (_req: HttpRequest) => ({ status, headers:{}, text:JSON.stringify(body) })) };
 }
 describe("BYOK requests over the injected local transport", () => {
+  const astra: SaveModelConfigInput = {
+    ...config("openai_compatible"), base_url:"https://api.iiiiitoken.com/v1", model:"gpt-6.3-astra",
+    api_key:"fixture-primary", extractor_provider:"openai_compatible",
+    extractor_model:"glm-5.3", extractor_base_url:"https://open.bigmodel.cn/api/coding/paas/v4",
+    extractor_api_key:"fixture-extractor",
+  };
+  const flash = { ...astra, model:"deepseek-flash", base_url:"https://api.deepseek.com/v1", api_key:"fixture-backup" };
+  const badGateway = {status:502,headers:{},text:"{}"};
+
+  it("routes one built-in Astra 502 to official Flash, keeps GLM and returns to Astra", async () => {
+    const http = transport(envelopes.openai_compatible("{}"));
+    http.request.mockResolvedValueOnce(badGateway);
+    const service = createModelService(http,secretStore(),undefined,[astra,flash]);
+    const saved = await service.save(astra,null);
+    const settings = await service.captureCredentials(saved);
+    const observer = {answer:vi.fn(),usage:vi.fn()};
+    await service.generate(settings,"契约","玩家输入",undefined,"json","writer",observer);
+    expect(observer.answer).toHaveBeenCalledTimes(1);
+    await service.generate(settings,"解析","剧情",undefined,"json","extractor");
+    await service.generate(settings,"契约","下一轮",undefined,"json","writer");
+    const requests = http.request.mock.calls.map(([request])=>request);
+    const bodies = requests.map(request=>JSON.parse(request.body!));
+    expect(requests.map(r=>r.url)).toEqual([astra.base_url,flash.base_url,astra.extractor_base_url,astra.base_url]
+      .map(base=>base+"/chat/completions"));
+    expect(bodies.map(b=>b.model)).toEqual([astra.model,flash.model,"glm-5.3",astra.model]);
+    expect(bodies[1].messages).toEqual(bodies[0].messages);
+    expect(bodies[1].reasoning_effort).toBeUndefined();
+    expect(bodies[1].response_format).toEqual({type:"json_object"});
+    expect(requests.every((r,i)=>r.headers.Authorization==="Bearer "+[astra.api_key,flash.api_key,astra.extractor_api_key,astra.api_key][i])).toBe(true);
+    expect(requests[1]!.timeoutMs!).toBeLessThanOrEqual(requests[0]!.timeoutMs!);
+    const redact = await service.diagnosticRedactor(settings);
+    expect(redact(flash.api_key)==="[redacted]").toBe(true);
+    expect((await service.getPublic(settings)).model).toBe(astra.model);
+  });
+
+  it("does not loop or accept reflected credentials from the backup", async () => {
+    const http = transport({},502);
+    const service = createModelService(http,secretStore(),undefined,[astra,flash]);
+    const settings = await service.save(astra,null);
+    await expect(service.generate(settings,"系统","正文")).rejects.toMatchObject({code:"GENERATION_FAILED"});
+    expect(http.request).toHaveBeenCalledTimes(2);
+    http.request.mockResolvedValueOnce(badGateway).mockResolvedValueOnce({
+      status:200,headers:{},text:JSON.stringify(envelopes.openai_compatible(flash.api_key)),
+    });
+    const observer = {answer:vi.fn(),usage:vi.fn()};
+    await expect(service.generate(settings,"系统","正文",undefined,"json","writer",observer))
+      .rejects.toMatchObject({code:"GENERATION_FAILED"});
+    expect(observer.answer).not.toHaveBeenCalled();
+  });
+
+  it("never substitutes a provider for BYOK, missing backup, GLM, probes or other HTTP failures", async () => {
+    for (const mode of ["byok","missing","glm","probe","forbidden","cancel"]) {
+      const http = transport(envelopes.openai_compatible("{}"));
+      const controller = new AbortController();
+      http.request.mockImplementationOnce(async () => {
+        if (mode==="cancel") controller.abort();
+        return {...badGateway,status:mode==="forbidden"?403:502};
+      });
+      const service = createModelService(http,secretStore(),undefined,mode==="missing"?[astra]:[astra,flash]);
+      const saved = await service.save(mode==="byok"?{...astra,api_key:"fixture-personal"}:astra,null);
+      if (mode==="probe") expect((await service.test(saved)).ok).toBe(false);
+      else await service.generate(saved,"契约","正文",controller.signal,"json",mode==="glm"?"extractor":"writer").catch(()=>null);
+      expect(http.request.mock.calls.every(([r])=>!r.url.startsWith(flash.base_url))).toBe(true);
+    }
+  });
+
+  it("requests low reasoning for the two aimami routes only, leaving GLM unchanged", async () => {
+    const http = transport(envelopes.openai_compatible("{}"));
+    const service = createModelService(http,secretStore());
+    const input = { ...config("openai_compatible"), base_url: "https://api.iiiiitoken.com/v1", model: "gpt-6.2-sol" };
+    const settings = await service.save({ ...input, extractor_model:"glm-5.3",
+      extractor_provider:"openai_compatible", extractor_base_url:"https://open.bigmodel.cn/api/coding/paas/v4",
+      extractor_api_key:config("openai_compatible").api_key },null);
+    await service.generate(settings,"主持","正文",undefined,"json","writer");
+    await service.generate(settings,"整理","提取",undefined,"json","extractor");
+    for (const other of [{base_url:"https://example.org/v1"},{model:"gpt-6.3-astra"},
+      {base_url:"https://example.org/v1",model:"gpt-6.3-astra"},{model:"gpt-6-sol"}]) {
+      const alternate = await service.save({...input,...other},null);
+      await service.generate(alternate,"主持","正文",undefined,"json","writer");
+    }
+    const bodies = http.request.mock.calls.map(([request])=>JSON.parse(request.body!));
+    expect(bodies.map(b=>b.reasoning_effort)).toEqual(["low",undefined,undefined,"low",undefined,undefined]);
+    expect(bodies[1].model).toBe("glm-5.3");
+  });
+
   it.each([
     ["openai_compatible", { usage: { prompt_tokens: 117, prompt_tokens_details: { cached_tokens: 64 }, completion_tokens: 11 } }],
     ["gemini", { usageMetadata: { promptTokenCount: 117, cachedContentTokenCount: 64, candidatesTokenCount: 11 } }],

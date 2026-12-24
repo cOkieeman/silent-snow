@@ -3,7 +3,7 @@ import { StoryDateSchema, type HostChange, type NarrativeProposal, type StoryCon
 import { isTempleRearHall } from "../domain/calendar.js";
 import { unpunctuated } from "../domain/phrase-match.js";
 import { addStoryDays, compareStoryDates, compareStoryMoments as compare, describeStoryMoment,
-  storyMinuteForLabel, storyMoment } from "../domain/story-clock.js";
+  storyMinuteForLabel, storyMoment, traditionalTime } from "../domain/story-clock.js";
 import { currentEntries, eventWindow, gateAfternoon, reviewEvents,
   type EventEntry, type TimedCheck } from "./event-review.js";
 import { STORY_VERSION } from "@xueluo/contracts/public";
@@ -248,6 +248,38 @@ function previewMinutes(ctx: StoryContext) {
   return 120;
 }
 
+// At an already reached meeting place, a player can choose to keep waiting.
+// This does not change the appointment, infer a no-show or authorize travel.
+function chosenWait(ctx: StoryContext, now: StoryMoment, id: string): number {
+  if (ctx.command.command_type !== "player_action" || ctx.fate || ctx.decision || ctx.fact_edit ||
+      ctx.state.response_point.type !== "free_action") return 0;
+  const plan = ctx.state.host?.appointments?.find(a => a.id === id);
+  if (plan?.stage !== "agreed" || !plan.at || compare(plan.at, now) !== 0 ||
+      !plan.place || plan.place !== ctx.state.scene.location_label) return 0;
+  // The intent can be one beat in a longer action. Only a bounded pause
+  // at the agreed place is allowed here, never a meeting or a no-show.
+  const action = ctx.command.payload.text.replace(/「[^」]*」|“[^”]*”|『[^』]*』|"[^"]*"/gu, " ");
+  if (/不等|不再|不想|不愿|不打算|没等|未等|别等|无需|无须|放弃|离开|改约|取消|走开|若|假如|如果|是否|要不要|[?？]/u.test(action)) return 0;
+  const waits = [...action.matchAll(/(?:等候|等待|等|候)(?:了|着)?(?:她|他|林?翩翩)?(?:了)?(一刻钟?|两刻钟?|半个时辰|[1-9]\d?分钟|一阵子?|一会儿?|片刻|一小会儿?)/gu)];
+  const match = waits[0];
+  if (waits.length !== 1 || !match) return 0;
+  const before = action.slice(0, match.index).split(/[，,。！；\n]/u).at(-1)!;
+  if (/不|没|未|别|让|叫|请|嘱|提醒|以为|听说|答应|已经|她在|他在|翩翩在/u.test(before) ||
+      !/(?:^我?$|我|再|又|继续|原地|这里|这儿|留下|留在|仍|就地)/u.test(before)) return 0;
+  const duration = match[1]!;
+  if (duration.startsWith("半")) return 60;
+  if (duration.startsWith("两")) return 30;
+  if (duration.endsWith("分钟")) return Number.parseInt(duration, 10);
+  return 15; // upper bound for 片刻 etc., not an automatic time advance
+}
+
+function appointmentBoundary(remaining: number) {
+  const stop = remaining === 0
+    ? "现在正是约定时刻。若约定尚无进展，只写当下可感的一瞬，ruling.minutes 必须为 0，停给玩家决定。"
+    : "距约定还有 " + remaining + " 分钟。若约定尚无进展，正文最多写到约定时刻，ruling.minutes 不超过 " + remaining + "。";
+  return stop + "实际会面才在 ruling.appointments 沿用原 id 记 met。玩家明确决定取消或双方改约时照实更新，不强迫赴约，不虚构失约。";
+}
+
 function privateInstructions(ctx: StoryContext, checks: ReturnType<typeof reviewEvents>) {
   const { state } = ctx;
   const rules: string[] = [];
@@ -294,10 +326,49 @@ export async function trackEvents(ctx: StoryContext, manual: string, characters:
   // context, but it must never hide an appointment the player can still keep.
   const pastMeetings = new Set([...current.values()].flatMap(e =>
     e.kind === "appointment" && e.stage !== "proposed" && compare(e.at, now) < 0 ? [e.matter_id] : []));
-  return { manual: selected, checks, guidance: privateInstructions(ctx, checks), pastMeetings };
+  const guidance = privateInstructions(ctx, checks);
+  if (ctx.command.command_type === "player_action" && !ctx.decision && !ctx.fate) {
+    const labels = [...new Set(ctx.command.payload.text.match(exactTime) ?? [])].slice(0, 4);
+    if (labels.length) guidance.push("若需记录精确时刻，at.minute_of_day 换算为 " +
+      labels.map(s => s + "=" + storyMinuteForLabel(s)).join("、") + "。仅供换算，不代表已约定或已到时。");
+    const upcoming = [...current.values()].flatMap(e =>
+      e.kind === "appointment" && e.stage === "agreed" && compare(e.at, now) >= 0 ? [e] : []);
+    const remaining = Math.min(...upcoming.map(e => compare(e.at, now)));
+    const wait = upcoming.length === 1 && remaining === 0 && chosenWait(ctx, now, upcoming[0]!.matter_id);
+    if (wait) guidance.push("约定时刻已经到。玩家明确选择留在原地继续等候，若无新进展只写原地所见，ruling 只填 minutes，不超过 " + wait + "。不擅自判失约或会面。");
+    else if (remaining <= 120) guidance.push(appointmentBoundary(remaining));
+  }
+  return { manual: selected, checks, guidance, pastMeetings };
 }
 
 type Blocks = Readonly<NarrativeProposal["blocks"]>;
+
+const exactTime = /[子丑寅卯辰巳午未申酉戌亥](?:初|正)(?:[一二三]刻)?/gu;
+
+// Correct a 初/正 conversion slip only. All three pieces of evidence must
+// agree on one exact label. Never make an offer binding or change a date.
+export function alignAppointmentMinute(ctx: StoryContext, blocks: Blocks, rule: HostChange) {
+  const now = ctx.state.calendar?.clock;
+  if (!now || ctx.command.command_type !== "player_action" || ctx.decision || ctx.fate || ctx.fact_edit ||
+      rule.request_fate || rule.ending || rule.appointments?.length !== 1) return;
+  const row = rule.appointments[0]!;
+  if (row.stage !== "agreed" || !row.at || row.at_date ||
+      compareStoryDates(row.at.date, now.date) !== 1) return;
+  const speech = blocks.filter(b => b.kind === "dialogue");
+  if (!speech.length || speech.some(b => b.speaker !== "pianpian")) return;
+  const words = speech.map(b => b.text).join("。");
+  const action = ctx.command.payload.text;
+  const label = row.note.match(exactTime)?.[0];
+  if (!label || label.startsWith("子") || !action.includes("明日" + label) || !words.includes(label) ||
+      ![label+"便"+label, "好，明日"+label, "就定在"+label, "说定了，明日"+label].some(s => words.includes(s)) ||
+      [action, words, row.note].some(s => (s.match(exactTime) ?? []).some(t => t !== label) ||
+        /作罢|不行|改约|取消|推迟|提前|左右|前后|过后|之前|以后|大约|半刻|再议|未定|后日|[0-9]/u.test(s))) return;
+  const minute = storyMinuteForLabel(label);
+  if (minute === undefined || Math.abs(row.at.minute_of_day - minute) !== 60 ||
+      traditionalTime(row.at.minute_of_day)[0] !== label[0]) return;
+  row.at.minute_of_day = minute;
+  return true;
+}
 const shortName = (item: EventEntry) => item.matter_id.replace(/^gate:/u, "府门传话");
 const intermediary = /^(掌柜|店家|小二|店小二|门房)$/u;
 
@@ -422,7 +493,7 @@ function checkRetelling(ctx: StoryContext, current: Map<string, EventEntry>, upd
  *  receiving a note counts as accepting, attending or failing an invitation.
  *  The host may shorten the turn or report a still-open, obstructed errand. */
 export function checkEventAdvance(ctx: StoryContext, elapsedMinutes: number, notes: readonly string[] = [],
-  blocks: Blocks = [], changes: Pick<HostChange, "appointments" | "dispatches"> = {}) {
+  blocks: Blocks = [], changes: Pick<HostChange, "appointments" | "dispatches"> & { timeOnly?: boolean } = {}) {
   if (ctx.story_version !== STORY_VERSION || ctx.state.ending?.outcome) return;
   if (!elapsedMinutes && !changes.appointments?.length && !notes.length && !changes.dispatches?.length &&
       !ctx.state.mansion?.messages?.length && !ctx.state.host?.dispatches?.some(d => d.stage === "intermediary")) return;
@@ -490,7 +561,13 @@ export function checkEventAdvance(ctx: StoryContext, elapsedMinutes: number, not
       const revision = !structured && !change && update ? revised.get(name) : item.at;
       const at = revision && compare(revision, now) < 0 ? item.at : revision;
       if (at && compare(now, at) <= 0 && compare(end, at) > 0) {
-        return "将越过已约时辰。请停在决定点，或在 appointments 同名更新「" + item.matter_id + "」的实际进展，不替玩家赴约或判失约。" + JSON.stringify({ id: item.matter_id, stage:item.stage, now, at, appointments:changes.appointments ?? [] });
+        const wait = chosenWait(ctx, now, item.matter_id);
+        if (changes.timeOnly && !change && !update && wait > 0 && elapsedMinutes <= wait && compare(at, now) === 0 &&
+            blocks.length && blocks.every(b => b.kind === "narration") && !notes.length &&
+            !changes.dispatches?.length && !changes.appointments?.length &&
+            ![...current.values()].some(e => e !== item && e.kind === "appointment" && e.stage === "agreed" && compare(e.at,now) === 0)) continue;
+        return "将越过已约时辰。" + appointmentBoundary(compare(at, now)) +
+          "请停在决定点，或在 appointments 同名更新「" + item.matter_id + "」的实际进展，不替玩家赴约或判失约。" + JSON.stringify({ id: item.matter_id, stage:item.stage, now, at, appointments:changes.appointments ?? [] });
       }
       continue;
     }

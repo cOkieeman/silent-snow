@@ -825,6 +825,7 @@ export function getOrCreateMobileEngineRuntime(): Promise<DynamicCodexRuntime> {
       const recallUrl = new URL('./recall/worker-web.js', engineUrl);
       const mod = (await import(/* @vite-ignore */ engineUrl)) as {
         createDevelopmentGameRuntime: (ports: {
+          builtinWriters: BuiltinModelRecord[];
           sqlite: MobileSqliteDriver;
           http: MobileHttpTransport;
           secrets: MobileSecretStore;
@@ -834,14 +835,16 @@ export function getOrCreateMobileEngineRuntime(): Promise<DynamicCodexRuntime> {
       };
       const sqlite = mobileSqliteSingleton ?? (await createCapacitorSqliteDriver('xueluo_local'));
       mobileSqliteSingleton = sqlite;
+      const profiles = await loadMobileBuiltinProfiles();
       const rt = await mod.createDevelopmentGameRuntime({
+        builtinWriters: profiles,
         sqlite,
         recallEncoder: createRecallClient(() => new Worker(recallUrl, { type: 'module' })),
         http: createCapacitorHttpTransport(),
         secrets: getMobileSecretStoreSingleton(),
         storySource: createMobileStorySourceLoader('./xueluo-story/')
       });
-      const builtin = resolveMobileBuiltin(await loadMobileBuiltinProfiles());
+      const builtin = resolveMobileBuiltin(profiles);
       if (builtin) {
         try {
           const cur = (await rt.getModelConfig()) as { has_api_key?: boolean };

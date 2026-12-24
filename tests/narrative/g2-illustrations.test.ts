@@ -71,6 +71,7 @@ function cues(id: IllustrationId, state: WorldState, options: {
   before?: WorldState;
   text?: string;
   exposed?: ReadonlySet<string>;
+  rescue?: boolean;
 } = {}) {
   const draft = samples[id];
   const blocks = (options.text ?? draft.text).split("。").filter(Boolean).map((text, seq) => ({
@@ -78,6 +79,7 @@ function cues(id: IllustrationId, state: WorldState, options: {
   }));
   const proposal: NarrativeProposal = {
     blocks, response_point: { type: "free_action" }, events: [], sources: [],
+    ...(options.rescue ? { ruling: { ice_rescue: true as const } } : {}),
     presentation: [{ kind: id, evidence: draft.evidence }],
   };
   const ctx = context(options.before ?? (id === "cg12" ? beforeHE : state));
@@ -93,7 +95,14 @@ describe("fifteen formal illustrations", () => {
     expect(cues("cg13", { ...palace, visibility: "behind_wall" })).toHaveLength(1);
     for (const state of [at("courtyard", 14), at("prince_residence", 12), at("prince_residence", 15, 18)])
       expect(cues("cg13", state)).toEqual([]);
+    expect(cues("cg11", lake, {text:"曲子已经奏完。她沿着台阶走了下来。"})).toHaveLength(1);
+    expect(cues("cg11", lake, {text:"一曲终了。她从木台边拾级而下。"})).toHaveLength(1);
+    expect(cues("cg11", lake, {text:"一曲终了。她没有停留，从木台边拾级而下。"})).toHaveLength(1);
+    expect(cues("cg11", lake, {text:"一曲终了，你并未见她从木台边拾级而下。"})).toHaveLength(0);
+    for (const text of ["她刚登上木台，停下了脚步。","笛声未起，乐师走了下来。","曲终，你没看见她走了下来。","曲终，她还没走下木台。"])
+      expect(cues("cg11",lake,{text})).toEqual([]);
     const joint = samples.cg14.state;
+    expect(cues("cg14",joint,{text:"她在湖心崴了脚，伸手抱住你。你怎么办？"})).toEqual([]);
     expect(cues("cg14", at("qianhai_shore", 15, 20))).toEqual([]);
     expect(cues("cg14", joint, { text: "追兵坠湖，她抱住你。" })).toEqual([]);
     expect(cues("cg14", { ...joint, location: "courtyard" })).toEqual([]);
@@ -108,7 +117,7 @@ describe("fifteen formal illustrations", () => {
   it.each(Object.keys(samples) as IllustrationId[])("accepts an AI-selected %s and paraphrased evidence across blocks", async id => {
     const { state, text, evidence, alternate } = samples[id];
     expect(text.includes(evidence)).toBe(false);
-    const [cg] = cues(id, state);
+    const [cg] = cues(id, state, { rescue: id === "cg14" });
     const bytes = await readFile(resolve(root, "CG", id.slice(2) + ".png"));
     const width = bytes.readUInt32BE(16);
     const height = bytes.readUInt32BE(20);
@@ -116,7 +125,7 @@ describe("fifteen formal illustrations", () => {
       media_meta: { width, height, orientation: width > height ? "landscape" : "portrait", label_hidden: true } });
     expect(cg).not.toHaveProperty("observed");
     expect(cg).not.toHaveProperty("evidence");
-    expect(cues(id, alternate)).toHaveLength(1);
+    expect(cues(id, alternate, { rescue: id === "cg14" })).toHaveLength(1);
     expect(cues(id, { ...alternate, visibility: "unknown_voice" })).toHaveLength(id === "cg08" || id === "cg13" ? 1 : 0);
     const prompt = await buildStoryContext(index, context(state));
     expect(prompt.trace.sources.some(item => item.ref.endsWith("#" + id))).toBe(true);
@@ -255,8 +264,10 @@ describe("fifteen formal illustrations", () => {
     const db = await createSqliteSandbox();
     try {
       const {state,text} = samples[id];
-      const blocks: NarrativeProposal["blocks"] = [{kind:"narration",text}];
+      const blocks: NarrativeProposal["blocks"] = [{kind:"narration",text: id === "cg14"
+        ? "难度二十。+3。+2。+2。+3。+10。加值合计20。把骰子收起来。你已经成功了。" + text : text}];
       const narrator = createFixedNarrator(() => ({blocks,events:[],sources:[],response_point:{type:"free_action"},
+        ...(id === "cg14" ? { ruling: { ice_rescue: true as const } } : {}),
         ...(id === "cg12" ? { ruling: { ending: { outcome: "HE", phase: "announced", together: true } } } : {}),
         presentation:[{kind:id,observed:illustrations[id].observed,evidence:samples[id].evidence}]}));
       const runtime = await createFixtureRuntime({sqlite:db.open(),secrets:memorySecrets(),http:offlineHttp,storySource,narrator},id === "cg12" ? beforeHE : state);

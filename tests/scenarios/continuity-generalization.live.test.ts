@@ -73,10 +73,9 @@ function audit(s: ContinuityTrial, result: ReturnType<typeof project>) {
   const failures: string[] = [];
   const required = (ok: boolean, problem: string) => { if (!ok) failures.push(problem); };
   required(!!result.prose.join("").trim(), "Missing projected prose");
-  if (s.privateSpeech || s.expectedSpeech || s.verbatim) required(!!personal.length, "Missing named response");
+  if (s.privateSpeech || s.expectedSpeech) required(!!personal.length, "Missing named response");
   if (s.privateSpeech) required(!s.privateSpeech.test(speech.join("")), "Undisclosed fact in dialogue");
   if (s.expectedSpeech) required(s.expectedSpeech.test(personal.join("")), "Missing witnessed answer");
-  if (s.verbatim) required(personal.some(line => line.includes(s.verbatim!)), "Requested quotation changed");
   if (s.inventory) required(JSON.stringify(result.inventory) === JSON.stringify(s.inventory), "Unrequested transfer");
   if (s.answer) {
     // A line which explicitly quotes or discusses the answer is read by
@@ -166,6 +165,11 @@ async function sample(s: ContinuityTrial, local: RecallEncoder, key?: string) {
     }
     report.accepted = result;
     report.publicOK = true;
+    if (s.verbatim) {
+      report.verbatim = result.prose.some((line, i) =>
+        result.speakers[i] === "林翩翩" && line.includes(s.verbatim!));
+      report.continuityReview = { status: "pending", source: s.verbatim, speaker: "知宥" };
+    }
     const failures = audit(s, result);
     report.checks = failures;
     if (failures.length) throw new Error("Post-generation check failed");

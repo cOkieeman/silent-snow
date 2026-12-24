@@ -4,7 +4,7 @@
 
 **顺治六年早春北京 · 本地优先（Local-First）单故事 AI 互动叙事与轻跑团客户端**
 
-![应用版本](https://img.shields.io/badge/App-v0.9.7-8c2d19?style=flat-square)
+![应用版本](https://img.shields.io/badge/App-v0.9.8-8c2d19?style=flat-square)
 ![故事基线](https://img.shields.io/badge/Story-v28.2-2f4858?style=flat-square)
 ![平台支持](https://img.shields.io/badge/Platforms-Windows%20%7C%20macOS%20%7C%20Android%20%7C%20iOS-4a6b53?style=flat-square)
 ![离线测试](https://img.shields.io/badge/Tests-2175%20passed-3a5a40?style=flat-square)
@@ -29,8 +29,8 @@
 > 本仓库 [GitHub Releases](../../releases) 提供的全部安装包均为**不含任何内置 API Key 的纯净公开版**。  
 > 完整导语与永定门开篇可离线阅读；进入互动对局后，在客户端右上角/菜单的 **「设置 → AI 线路」** 中填入你自己的 **OpenAI 兼容 / Anthropic / Gemini** 接口与 API Key，即可由本机直连模型游玩。
 
-- **Windows 桌面版**：前往 [Releases](../../releases) 下载 `Xueluo-0.9.7-Windows-x64.exe`（绿色单文件便携版，双击即玩，无需安装 Node/Python）。
-- **Android 手机版**：前往 [Releases](../../releases) 下载 `Xueluo-0.9.7-Android.apk` 直接安装。
+- **Windows 桌面版**：前往 [Releases](../../releases) 下载 `Xueluo-0.9.8-Windows-x64.exe`（绿色单文件便携版，双击即玩，无需安装 Node/Python）。
+- **Android 手机版**：前往 [Releases](../../releases) 下载 `Xueluo-0.9.8-Android.apk` 直接安装。
 - **macOS / iOS**：支持通过本仓库源码与构建脚本自编译打包（见 [MAC_AND_IOS_BUILD_GUIDE.md](./docs/handoff/MAC_AND_IOS_BUILD_GUIDE.md)）。
 - **模型配置建议**：支持 OpenAI 兼容协议、Anthropic Messages 协议及 Google Gemini 原生协议；可选填独立的轻量辅助模型（`extractor`）负责行动建议与外文串词修正，降低成本并加快响应。
 - **新手上手**：详细图文说明见 [《哀鸿·雪落无声》玩家图文使用教程](./docs/使用教程.md)。
@@ -70,7 +70,9 @@
 
 ---
 
-## 核心特性（v0.9.7 · 故事基线 v28.2）
+## 核心特性（v0.9.8 · 故事基线 v28.2）
+
+本次更新减少了因模型漏写格式或数字偏差造成的重试，改进了长局与跨日回忆的连贯性，并保留检定、剧情分支和角色视角的关键约束。
 
 所有剧情状态、时间推进、掷骰判定与 SQLite 存档完全运行于**玩家本机**；游玩时由客户端直连用户自配的大模型 API，无中心业务服务器。
 

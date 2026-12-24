@@ -49,6 +49,58 @@ function run(draft: unknown, annotation?: unknown, context = ctx, controller = n
 }
 
 describe("host-owned rulings", () => {
+  it("keeps the same prose and transcribes missing rulings without asking for a new story", async () => {
+    const text = blocks[0]!.text;
+    for (const draft of [blocks, blocks[0], { blocks: { text }, ruling: null },
+      { blocks: [text], ruling: [] }, { blocks: [{ type: "narration", text }] }]) {
+      const { calls, proposal } = run(draft, { ruling });
+      await expect(proposal).resolves.toMatchObject({ blocks, ruling });
+      expect(calls.map(c => c.role)).toEqual(["writer", "extractor"]);
+      expect(JSON.parse(calls[1]!.user).blocks).toEqual(blocks);
+    }
+  });
+
+  it("accepts complete unwrapped narration on an ordinary action only, never inventing a ruling", () => {
+    const value = "你走到檐下。雨水顺着瓦沟往下流。";
+    const parse = (s: string, mode: "story" | "ooc" | "wait" = "story") =>
+      parseWriterDraft(s, mode, undefined, "我去檐下避雨。");
+    expect(parse(value)).toEqual({ blocks: [{ kind: "narration", text: value }] });
+    for (const s of ["你说：「就这么定了。」", "你该输出以下格式。", "你走到檐下，",
+      value + '{"ruling":', "你看了眼门外。私记留到下一轮。"]) expect(() => parse(s)).toThrow(WriterOutputError);
+    for (const mode of ["wait", "ooc"] as const) expect(() => parse(value, mode)).toThrow(WriterOutputError);
+    expect(() => parseWriterDraft(value)).toThrow(WriterOutputError);
+  });
+
+  it("keeps a raw paragraph through extraction and approval instead of generating another story", async () => {
+    const text = "你走到染坊门前。门口靠着一捆线。";
+    const calls: string[] = [];
+    const models = createModelService(offlineHttp, memorySecrets());
+    models.generate = async (_settings, _system, user, _signal, _format, role) => {
+      calls.push(role!);
+      if (role === "writer") return text;
+      expect(JSON.parse(user).blocks).toEqual([{ kind: "narration", text }]);
+      expect(user).not.toMatch(/后台旧账|未公开的独白/u);
+      return JSON.stringify({ ruling: { minutes: 2 } });
+    };
+    const narrator = createModelNarrator(models, index, async () => null);
+    const proposal = await narrator.propose(ctx, new AbortController().signal, p => { approveNarrative(ctx, p); });
+    expect(proposal).toMatchObject({ blocks: [{ kind: "narration", text }], ruling: { minutes: 2 } });
+    expect(calls).toEqual(["writer", "extractor"]);
+  });
+
+  it("recovers explicit speaker and flat ruling fields without inventing dialogue or merging conflicting facts", () => {
+    const parse = (input: unknown) => parseWriterDraft(JSON.stringify(input));
+    const text = "客官要什么？";
+    expect(parse({ blocks: { text, speaker: "guard" }, minutes: 3,
+      response_point: { type: "npc_question_pending", question_from_block: "1" } }))
+      .toMatchObject({ blocks: [{ kind: "dialogue", speaker: "guard", text }],
+        ruling: { minutes: 3, response_point: { type: "npc_question_pending", question: text } } });
+    for (const input of [{ blocks: [{ text }] }, { blocks: [{ text, speaker: "玩家" }] },
+      { blocks: [{ text, speaker: "不明来客" }] }, { blocks, raw_roll: 18 }, { blocks, minutes: 9, ruling: { minutes: 4 } },
+      { blocks: [{ type: "dialogue", ...blocks[0] }] }, { blocks: [{ ...blocks[0], private: true }] }])
+      expect(() => parse(input)).toThrow(WriterOutputError);
+  });
+
   it.each([true, false])("changes a repeated format correction inside the three writer calls (final valid=%s)", async valid => {
     const models = createModelService(offlineHttp, memorySecrets());
     const requests: { system: string; user: string }[] = [];

@@ -15,7 +15,10 @@ const proseFields = new Set([
 const proseLists = new Set(["facts", "notes"]);
 
 type RepairKind = "unescaped_quote" | "trailing_comma";
-export type ModelOutputRepair = RepairKind | "raw_line_break" | "empty_question_slots" | "missing_closing_brace" | "hoisted_presentation" | "deduped_waited_minutes" | "omitted_completed_closed_day" | "question_from_block" | "player_echo";
+export type ModelOutputRepair = RepairKind | "raw_line_break" | "empty_question_slots" | "missing_closing_brace" | "hoisted_presentation" | "deduped_waited_minutes" | "omitted_completed_closed_day" | "question_from_block" | "question_index" | "sleep_fields" | "illustration_marker" | "player_echo"
+  | "extra_closing_brace" | "ruling_fields" | "exchange_id" | "question_number"
+  | "narration_spacing" | "empty_speaker" | "block_envelope" | "block_kind" | "empty_ruling" | "plain_narration"
+  | "empty_list" | "return_id" | "wire_decoration" | "single_reply" | "ordinary_exchange_id";
 type SyntaxKind = RepairKind | "empty_document" | "non_json_prose" | "truncated" | "trailing_content" |
   "invalid_escape" | "invalid_separator" | "invalid_syntax";
 
@@ -209,7 +212,19 @@ export function decodeModelOutput(
     if (close) onRepair?.("missing_closing_brace");
   } catch (error) {
     const repairs = new Set<ModelOutputRepair>();
-    const repaired = repairFormatting(body, repairs);
+    let repaired = repairFormatting(body, repairs);
+    // Permit exactly one surplus outer brace on an otherwise complete writer
+    // envelope. Never search for, or choose between, multiple JSON documents.
+    if (options.allowOuterBraceClosure && repaired.endsWith("}")) {
+      const shorter = repaired.slice(0, -1);
+      try {
+        const envelope = JSON.parse(shorter);
+        if (record(envelope) && Array.isArray(envelope.blocks) && record(envelope.ruling)) {
+          repaired = shorter;
+          repairs.add("extra_closing_brace");
+        }
+      } catch { /* Keep the original syntax error. */ }
+    }
     const kind = repairs.has("unescaped_quote") ? "unescaped_quote" : repairs.has("trailing_comma") ? "trailing_comma" : undefined;
     if (repaired === body) throw new ModelOutputSyntaxError(body, error, kind);
     try {

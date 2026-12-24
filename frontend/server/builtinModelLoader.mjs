@@ -271,10 +271,10 @@ export function loadBuiltinFromEnvFile(envFilePath) {
   return loadBuiltinProfilesFromEnvFile(envFilePath)[0] ?? null;
 }
 
-export function loadBuiltinProfiles(frontendRoot) {
+function loadConfiguredProfiles(frontendRoot) {
   // 1. Prefer live local `.env.builtin.local` during dev
   const devProfiles = loadBuiltinProfilesFromEnvFile(path.join(frontendRoot, '.env.builtin.local'));
-  if (devProfiles.length > 0) return devProfiles;
+  if (devProfiles.length > 0) return withLocalWriters(devProfiles);
 
   // 2. Packaged desktop asset, outside the renderer's static directory.
   const stagedPath = path.join(frontendRoot, 'dist-electron', 'runtime-preset.bin');
@@ -285,6 +285,72 @@ export function loadBuiltinProfiles(frontendRoot) {
   } catch {
     return [];
   }
+}
+
+// Only the development host and an explicitly requested private build read these
+// variables. Packaged clients use the authenticated preset without host overrides.
+function withLocalWriters(profiles) {
+  const value = process.env.aimami?.trim();
+  const official = process.env.DEEPSEEK_API_KEY?.trim();
+  // Never fall back to the paid writer for extraction if the GLM slot is missing.
+  const extractor = profiles.find(p => p.id === 'builtin_1' && p.provider === 'openai_compatible' &&
+    p.base_url === 'https://open.bigmodel.cn/api/coding/paas/v4' && p.model === 'glm-5.3');
+  if (!extractor) return profiles;
+  const base_url = 'https://api.iiiiitoken.com/v1';
+  const runtime = {
+    provider: 'openai_compatible', base_url, api_key: value, timeout_seconds: 180,
+    extractor_provider: extractor.provider,
+    extractor_base_url: extractor.base_url,
+    extractor_model: extractor.model,
+    extractor_api_key: extractor.api_key
+  };
+  const list = [...profiles];
+  const hosted = list.findIndex(p => p.provider === 'anthropic' &&
+    p.base_url === 'https://api.minimaxi.com/anthropic/v1' && p.model === 'DeepSeek-Flash');
+  if (official && !list.some(p => p.base_url === 'https://api.deepseek.com/v1' && p.model === 'deepseek-flash')) {
+    const flash = {
+      ...runtime, id: list[hosted]?.id ?? 'builtin_deepseek_official',
+      label: 'DeepSeek Flash（官方）', model: 'deepseek-flash',
+      base_url: 'https://api.deepseek.com/v1', api_key: official,
+      is_default: Boolean(list[hosted]?.is_default)
+    };
+    if (hosted >= 0) list[hosted] = flash;
+    else if (!list.some(p => p.id === flash.id)) list.push(flash);
+  }
+  if (!value) return list;
+  const routes = [
+    { id: 'builtin_aimami_sol', model: 'gpt-6.2-sol', label: 'GPT-6.2 Sol' },
+    { id: 'builtin_aimami_astra', model: 'gpt-6.3-astra', label: 'GPT-6.3 Astra' }
+  ];
+  for (const route of routes) {
+    if (!list.some(p => p.id === route.id || (p.model === route.model && p.base_url === base_url))) {
+      list.push({ ...runtime, ...route });
+    }
+  }
+  const primary = list.find(p => p.model === 'gpt-6.3-astra' && p.base_url === base_url &&
+    p.provider === runtime.provider && p.extractor_provider === extractor.provider &&
+    p.extractor_model === extractor.model && p.extractor_base_url === extractor.base_url &&
+    p.extractor_api_key === extractor.api_key);
+  if (!primary) return list;
+  return list.map(p => ({ ...p, is_default: p === primary }));
+}
+
+export function loadBuiltinProfiles(frontendRoot) {
+  return loadConfiguredProfiles(frontendRoot);
+}
+
+export function loadEditorProfiles(envFilePath) {
+  const profiles = withLocalWriters(loadBuiltinProfilesFromEnvFile(envFilePath));
+  const active = resolveBuiltinProfile(profiles);
+  const backup = profiles.find(p => p.model === 'deepseek-flash' && p.base_url === 'https://api.deepseek.com/v1');
+  if (active?.model !== 'gpt-6.3-astra' || active.base_url !== 'https://api.iiiiitoken.com/v1' ||
+      !backup || active.api_key === backup.api_key ||
+      ![active, backup].every(p => p.provider === 'openai_compatible' && p.api_key &&
+        p.extractor_provider === 'openai_compatible' && p.extractor_model === 'glm-5.3' &&
+        p.extractor_base_url === 'https://open.bigmodel.cn/api/coding/paas/v4' && p.extractor_api_key)) {
+    throw new Error('Editor build requires aimami, DEEPSEEK_API_KEY and GLM slot 1.');
+  }
+  return profiles;
 }
 
 export function resolveBuiltinProfile(profiles, profileId) {

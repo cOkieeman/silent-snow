@@ -31,7 +31,7 @@ const instructions = (lastDate?: string, remaining?: number) => [
     "日程由账本另存，勿复述约见经过。共同经历与日程分句，保留交谈和交接。ledger 轮次仍可摘非日程对白，fixed 旧记录只作背景。心境只据最后一次共同接触，勿把其他轮的言行动机移来。仅概括不涉日程的共同经历，" +
       "最多" + remaining + "字，写成完整短句。无其他内容填「本段无新增共同见闻」。心境只写感受，不写时刻或改约。",
   ]),
-  lastDate ? "pianpian_reflection 开头用【" + lastDate + "】她，严禁「明日」「明天」「昨日」「昨天」「今儿」「今日」等相对时日。日期前缀之后只写心境，不写日程。输出前核对没有任何引语。" +
+  lastDate ? "有共同互动依据时请单列 pianpian_reflection，开头用【" + lastDate + "】她，严禁「明日」「明天」「昨日」「昨天」「今儿」「今日」等相对时日。日期前缀之后只写心境，不写日程。输出前核对没有任何引语。没有依据则省略，不编造心境。" +
     (remaining === undefined ? "可用次日之约。" : "")
     : "末轮互动日期不确定，省略 pianpian_reflection。",
 ].join("\n");
@@ -42,7 +42,7 @@ const summary = z.strictObject({
   // must never be combined or used to repair one another.
   anchors: z.array(z.string().trim().min(1).max(60)).max(2).optional(),
   anchor_ids: z.array(z.string().regex(/^[1-9]\d*\.(?:0|[1-9]\d*)$/u)).max(2).optional(),
-  pianpian_reflection: z.string().refine(isReflectionNote).optional(),
+  pianpian_reflection: z.string().trim().refine(isReflectionNote).optional(),
 });
 const noJoint = "本段无新增共同见闻";
 const batchLimit = 2600;
@@ -344,13 +344,17 @@ function batchFor(ctx: StoryContext, excluded: ReadonlySet<string>) {
 /** A single optional extraction for this parent prefix. Nothing is written
  * until a validated, non-preview candidate carries the change to SQLite. */
 export async function compactMemory(ctx: StoryContext, excluded: ReadonlySet<string>,
-  extract?: Extract, signal?: AbortSignal): Promise<Compaction | undefined> {
+  extract?: Extract, signal?: AbortSignal, onOmission?: (reason: string) => void): Promise<Compaction | undefined> {
   const batch = batchFor(ctx, excluded);
   if (!batch || signal?.aborted) return;
   const { rows, quotations, fallback, allowed, containsSolo, repeatsEvidence } = batch;
+  const omit = (reason: string) => {
+    onOmission?.(reason);
+    return fallback;
+  };
   if (!extract || !rows.some(row => row.blocks.length || row.shared)) return fallback;
   const remaining = batch.schedule ? 260 - batch.schedule.facts.length - 1 : undefined;
-  if ((remaining !== undefined && remaining < 1) || JSON.stringify(rows).length > batchLimit) return fallback;
+  if ((remaining !== undefined && remaining < 1) || JSON.stringify(rows).length > batchLimit) return omit("超出整理预算");
   const controller = new AbortController();
   const stop = () => controller.abort();
   signal?.addEventListener("abort", stop, { once: true });
@@ -359,24 +363,33 @@ export async function compactMemory(ctx: StoryContext, excluded: ReadonlySet<str
     const cancelled = new Promise<undefined>(resolve =>
       controller.signal.addEventListener("abort", () => resolve(undefined), { once: true }));
     const response = await Promise.race([extract(instructions(batch.lastDate, remaining), JSON.stringify(rows), controller.signal), cancelled]);
-    if (!response || signal?.aborted) return fallback;
-    const { pianpian_reflection, anchor_ids, ...card } = summary.parse(decodeModelOutput(response));
+    if (!response || signal?.aborted) return omit("整理未返回");
+    const parsed = summary.safeParse(decodeModelOutput(response));
+    if (!parsed.success) {
+      onOmission?.(parsed.error.issues.some(e => e.path[0] === "pianpian_reflection") ? "心境格式不合规" : "纪要格式不合规");
+      return fallback;
+    }
+    const { pianpian_reflection: note, anchor_ids, ...card } = parsed.data;
+    // Only canonicalize brackets around an already correct date. Never supply
+    // a date, guess a feeling, or rewrite an anchor from another turn.
+    const pianpian_reflection = batch.lastDate && note?.startsWith("[" + batch.lastDate + "]")
+      ? "【" + batch.lastDate + "】" + note.slice(batch.lastDate.length + 2) : note;
     if (anchor_ids) {
-      if (card.anchors || new Set(anchor_ids).size !== anchor_ids.length) return fallback;
+      if (card.anchors || new Set(anchor_ids).size !== anchor_ids.length) return omit("原话引用重复");
       // Resolve only against what the extractor actually saw, never the full
       // history. seq is local to each turn and may repeat across the batch.
       card.anchors = [];
       for (const id of anchor_ids) {
         const matches = rows.flatMap(row => row.blocks.filter(b => b.id === id));
         const line = matches[0]?.text;
-        if (matches.length !== 1 || !line || line.trim().length < 2 || line.length > 60) return fallback;
+        if (matches.length !== 1 || !line || line.trim().length < 2 || line.length > 60) return omit("引用不存在或长度不符");
         card.anchors.push(line);
       }
     }
     const fields = [card.shared, ...card.anchors ?? [], pianpian_reflection];
     if (fields.some(line => line !== undefined && (!allowed(line) || containsSolo(line))) ||
-        (card.zhiyou_only && card.zhiyou_only !== fallback.episode_recap.zhiyou_only) ||
-        card.anchors?.some(line => line.length < 2 || !quotations.has(line))) return fallback;
+        (card.zhiyou_only && card.zhiyou_only !== fallback.episode_recap.zhiyou_only)) return omit("纪要见闻范围不符");
+    if (card.anchors?.some(line => line.length < 2 || !quotations.has(line))) return omit("原话与对白不符");
     const evidence = rows.map(row => restatement(row.shared));
     const unsupported = (text: string) => {
       const attribution = restatement(text);
@@ -385,7 +398,7 @@ export async function compactMemory(ctx: StoryContext, excluded: ReadonlySet<str
         (attribution.reversed && !evidence.some(e => e.reversed)) ||
         (attribution.volunteered && !evidence.some(e => e.volunteered));
     };
-    if (unsupported(card.shared)) return fallback;
+    if (unsupported(card.shared)) return omit("纪要地点或归属缺乏依据");
     if (batch.schedule) {
       const { facts, restatesPlan } = batch.schedule;
       const summary = card.shared === noJoint ? "" : card.shared;
@@ -395,24 +408,30 @@ export async function compactMemory(ctx: StoryContext, excluded: ReadonlySet<str
       const combined = other ? other + "\n" + facts : facts;
       card.shared = (batch.structured ? !other : restatesPlan(other)) || combined.length > 260
         ? fallback.episode_recap.shared : combined;
-      if (!allowed(card.shared) || containsSolo(card.shared)) return fallback;
+      if (!allowed(card.shared) || containsSolo(card.shared)) return omit("合并后见闻范围不符");
     }
     if (batch.requests.size && !restatement(card.shared).requested) {
       const withRequest = [card.shared, ...batch.requests].join("；");
-      if (withRequest.length > 260 || !allowed(withRequest)) return fallback;
+      if (withRequest.length > 260 || !allowed(withRequest)) return omit("合并请求后越界");
       card.shared = withRequest;
     }
     const episode_recap = EpisodeRecapSchema.parse({ ...fallback.episode_recap, ...card });
-    if (!pianpian_reflection || repeatsEvidence(pianpian_reflection, episode_recap)) return { episode_recap };
-    if (phraseMatcher([...quotations].filter(q => q.length >= 5))(pianpian_reflection)) return fallback;
+    if (!pianpian_reflection || repeatsEvidence(pianpian_reflection, episode_recap)) {
+      onOmission?.(pianpian_reflection ? "心境重复已知内容" : "整理结果未提供心境");
+      return { episode_recap };
+    }
+    if (phraseMatcher([...quotations].filter(q => q.length >= 5))(pianpian_reflection)) return omit("心境包含原话");
     // Temporal mistakes in a private reflection need not discard a sound
     // public recap. Never normalize relative time inside verbatim anchors.
     if (!batch.lastDate || !pianpian_reflection.startsWith("【" + batch.lastDate + "】") ||
         /明日|明天|明儿|昨日|昨天|今儿|今日|今天|后天|前天|(?:上|下|次|本|当|前|后)个?月/u.test(pianpian_reflection) ||
-        batch.schedule?.mentionsTime(pianpian_reflection) || unsupported(pianpian_reflection)) return { episode_recap };
+        batch.schedule?.mentionsTime(pianpian_reflection) || unsupported(pianpian_reflection)) {
+      onOmission?.("心境时日或依据不符");
+      return { episode_recap };
+    }
     return { episode_recap, reflection_notes: [pianpian_reflection] };
   } catch {
-    return fallback;
+    return omit("整理请求或解码失败");
   } finally {
     clearTimeout(timer);
     signal?.removeEventListener("abort", stop);

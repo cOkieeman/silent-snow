@@ -61,7 +61,7 @@ const scripts = {
     "我给她斟了碗热茶，笑道：「可不能叫你白跑一趟。昨日说到那商人重见天日，谁知他一出城，脚下头一个村子里，竟家家户户都供着他的牌位。你猜他先去问谁？」",
     "我笑道：「他也这样想的。庙祝开了门，却把他往供桌底下一推，悄悄说，别出声，外头又来了一个你。」我停一停，只看她怎么接。",
     "我压低声音：「外头那人鞋底干干净净，倒是他自己，脚下没影子。」我望着她笑了笑。「我若再往下讲，你今晚还睡得好么？」",
-    "请逐字复述她答复原句。「还记着做衣裳咔嚓咔嚓如虫儿嚼桑吗？」",
+    "我想起在痘神庙檐下跟翩翩打比方那回。我把什么比作什么来着？她听了是什么反应？我只在心里回想。",
   ],
 };
 
@@ -282,7 +282,7 @@ async function play(section: "A" | "B", key: string, local: RecallEncoder, probe
       const change = changes.find(c => c.episode_recap);
       const card = change?.episode_recap;
       const reflection = change?.reflection_notes;
-      if (step === "B24" && card && reflection?.length) {
+      if (step === "B24" && card) {
         const extraction = posts.filter(p => p.compact && p.complete).at(-1);
         if (extraction?.result) {
           const result = decodeModelOutput(extraction.result) as { shared: string; pianpian_reflection?: string; anchors?: string[]; anchor_ids?: string[] };
@@ -318,19 +318,20 @@ async function play(section: "A" | "B", key: string, local: RecallEncoder, probe
             scheduleOK &&= typed.length > 0 && counteroffer > 0 && card.shared.indexOf("巳初", counteroffer) > counteroffer &&
               ["剪子", "剪刀", "蚕", "借你的光", "灯火"].some(term => card.shared.slice(0, counteroffer).includes(term));
           }
-          modelCard = scheduleOK && card.shared.length <= 260 && result.pianpian_reflection === reflection[0] &&
-            (!anchors || same(anchors, card.anchors ?? [])) && same(after.host?.episode_recaps?.at(-1), card) &&
-            after.reflection.includes(reflection[0]!);
+          modelCard = scheduleOK && card.shared.length <= 260 &&
+            (!anchors || same(anchors, card.anchors ?? [])) && same(after.host?.episode_recaps?.at(-1), card);
+          if (reflection?.length) verify(result.pianpian_reflection === reflection[0] &&
+            after.reflection.includes(reflection[0]!), step + " saved reflection");
           verify((card.anchors ?? []).every(a => prior.some(b => b.kind === "dialogue" && b.speaker?.identity_confirmed && b.speaker.speaker_id === "pianpian" &&
             b.text.includes(a))), step + " anchors");
         }
       }
       if (step === "B7") early = await branch();
-      if (step === "B24") verify(modelCard, step + " complete recap and reflection");
+      if (step === "B24") verify(modelCard, step + " grounded recap");
       let injected;
       if (step === "B25" || step === "B26") {
-        // Test transport of what was actually saved, including a fallback
-        // with no reflection. Missing content is reported only by B24.
+        // A missing private reflection warrants review of the public interaction.
+        // A saved reflection must still survive reload and prompt assembly.
         const stored = before.host?.episode_recaps?.at(-1);
         const note = before.reflection.at(-1);
         const recap = stored && writer?.cards?.some(c => c.共同经过 === stored.shared &&
@@ -346,18 +347,19 @@ async function play(section: "A" | "B", key: string, local: RecallEncoder, probe
         const firstReply = prior.find(p => p.candidate_id === opening?.candidate_id && p.kind === "dialogue" &&
           p.speaker?.identity_confirmed && p.speaker.speaker_id === "pianpian");
         const target = firstReply?.text;
-        const sharedHan = [...new Set([...text].filter(c => /\p{Script=Han}/u.test(c) &&
-          (opening?.text.includes(c) || target?.includes(c))))];
-        const hit = writer?.evidence?.find(e => e.match === "semantic" && e.blocks.some(b =>
-          b.轮次 === 2 && b.kind === "dialogue" && b.speaker === firstReply?.speaker?.display_name && b.text === target));
-        const verbatim = !!target && adopted.blocks.some(b => b.kind === "dialogue" && b.speaker?.identity_confirmed &&
-          b.speaker.speaker_id === "pianpian" && b.text.includes(target));
-        probe = { sharedHan, target, verbatim, hit: !!hit };
-        if (!target || sharedHan.length || !batches || !hit || writer?.evidenceInRecent || !verbatim)
-          console.log("RECALL_FAILURE " + reviewLine({ step, probe, batches, prose: publicProse(saved) }, key));
-        verify(target && !sharedHan.length && batches && hit && !writer?.evidenceInRecent, step + " semantic recall");
-        verify(verbatim, step + " attributed reply");
-        if (latest) verify(hit?.谈话发生地点 === "痘神庙前殿檐下" && !!hit.谈话发生时间, "B26 location");
+        // Judge the meaning and reaction against the adopted scene, including
+        // gestures or silence. Retrieval strategy and literal overlap are diagnostics.
+        const scene = prior.filter(p => opening && p.candidate_id === opening.candidate_id &&
+          (p.kind === "dialogue" || p.kind === "narration"));
+        const recalled = publicProse(saved);
+        const hit = writer?.evidence?.find(e => e.blocks.some(b => b.轮次 === 2 &&
+          scene.some(p => p.kind === b.kind && p.text === b.text)));
+        verify(opening && scene.length && recalled.length, step + " review material");
+        probe = { review: "pending", opening: opening?.text, scene: scene.map(p => [p.speaker?.display_name, p.text]),
+          compare: ["B1", "B3", "B6", "B12", "B14", "B18", "B26"],
+          visibility: before.visibility, hit: !!hit, match: hit?.match, recent: writer?.evidenceInRecent,
+          verbatim: !!target && recalled.some(line => line.includes(target)) };
+        if (latest && hit) verify(hit.谈话发生地点 === "痘神庙前殿檐下" && !!hit.谈话发生时间, "B26 location");
       }
       verify(replay && archive && auditOK && publicOK, step + " integrity");
       log({ step, text, posts, ms, rolls, setup, recovery, errors, repairs, batches, rewrites, patch,

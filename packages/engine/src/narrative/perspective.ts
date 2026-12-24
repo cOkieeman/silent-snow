@@ -1,6 +1,7 @@
 import { addStoryMinutes, getStoryMoment } from "../domain/story-clock.js";
 import type { NarrativeProposal, StoryContext } from "@xueluo/contracts/internal";
 import { changeForEvent } from "../domain/host.js";
+import { checkFastForwardBoundary } from "../domain/fast-forward-boundary.js";
 import { checkEventAdvance, witnessedRelays } from "./event-tracking.js";
 import { ProposalRejection } from "./proposal-validator.js";
 import { checkAttribution, checkPendingAnswer } from "./continuity-review.js";
@@ -149,11 +150,22 @@ export function checkClockAlignment(ctx: StoryContext, proposal: NarrativePropos
     if (b.kind !== "narration") continue;
     for (const s of unquoted(b.text).split(/[。！？；\n]/u)) {
       if (/若|倘|如果|要是|打算|准备|约|等(?:到|至|着)|最迟|再来|再说|明日|明天|昨夜|昨晚|昨日|记得|想起|回忆|曾经|以前|仿佛|似乎|像|未到|还没到|尚早|听说|据说|传闻/u.test(s)) continue;
-      if (/天亮|清晨|翌日|次日|醒来/u.test(s)) last = undefined;
+      // Follow the order of the beats, even when dusk and waking share a sentence.
+      // An evening mentioned before waking isn't the final time of an overnight turn.
+      let final = s;
+      for (const beat of s.matchAll(/[^，,]+/gu)) {
+        const part = beat[0];
+        if (/未醒|没醒|还没|尚未|不等|不曾|未曾|之前|以前|等到|待到/u.test(part)) continue;
+        if (/天亮|清晨|翌日|次日|醒来|醒过来|醒转/u.test(part) ||
+            (proposal.ruling?.sleep?.outcome === "overnight_completed" && /睁开眼|再睁眼|天色(?:已|已经)?(?:泛白|大亮)|晨光/u.test(part))) {
+          final = s.slice(beat.index);
+          last = undefined;
+        }
+      }
       let pos = -1;
       for (const [pattern,min,max] of anchors) {
-        const match = pattern.exec(s);
-        if (match && match.index > pos) {
+        const match = pattern.exec(final);
+        if (match && match.index > pos && !/(?:并未|尚未|未到|还没|不到|还没有|没到|不曾)$/u.test(final.slice(0, match.index))) {
           last = [match[0],min,max];
           pos = match.index;
         }
@@ -186,6 +198,8 @@ function guard(ctx: StoryContext, proposal: NarrativeProposal, scope: ReturnType
   const elapsed = changes.reduce((n, c) => n + (c.minutes ?? 0), 0);
   if (!ctx.fact_edit && ctx.command.command_type !== "ooc_question") checkClockAlignment(ctx, proposal, elapsed);
   const issue = checkEventAdvance(ctx, elapsed, changes.flatMap(c => c.notes ?? []), blocks, {
+    timeOnly: !proposal.events.length && !proposal.decision && proposal.response_point.type === "free_action" &&
+      !!proposal.ruling && Object.keys(proposal.ruling).every(key => key === "minutes") && !checkFastForwardBoundary(proposal),
     appointments: changes.flatMap(c => c.appointments ?? []), dispatches: changes.flatMap(c => c.dispatches ?? []),
   });
   if (issue) throw new ProposalRejection("context boundary: unresolved event", issue);
