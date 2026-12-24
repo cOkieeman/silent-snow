@@ -177,6 +177,7 @@ try {
 $releaseDir = Join-Path $frontendDir 'release'
 New-Item -ItemType Directory -Force -Path $releaseDir | Out-Null
 $pkg = Get-Content (Join-Path $frontendDir 'package.json') -Raw | ConvertFrom-Json
+$pkg.version = $pkg.version.Replace('+','.')
 $outApk = Join-Path $releaseDir ("雪落无声_{0}_Android_{1}.apk" -f $pkg.version, $BuildType)
 if (Test-Path $outApk) { Remove-Item -LiteralPath $outApk -Force }
 Copy-Item -LiteralPath $srcApk -Destination $outApk -Force

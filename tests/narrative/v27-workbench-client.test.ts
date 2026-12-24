@@ -42,6 +42,25 @@ beforeEach(() => {
 afterEach(() => { vi.unstubAllGlobals(); });
 
 describe("v28.2 workbench imports", () => {
+  it("shares installed mobile books across reads while keeping writer changes live", async () => {
+    const overrides: Record<string, string> = {};
+    const loader = mobile.createMobileStorySourceLoader("./xueluo-story/", overrides);
+    const [text, bytes] = await Promise.all([loader.readText(manifest), loader.readBytes(manifest)]);
+    expect(text).toBe(manifestText);
+    bytes.fill(0);
+    overrides[manifest] = "edited";
+    expect(await loader.readText(manifest)).toBe("edited");
+    delete overrides[manifest];
+    expect(await loader.readText(manifest)).toBe(manifestText);
+    expect(fetch).toHaveBeenCalledTimes(1);
+  });
+  it("evicts a failed mobile asset read for a subsequent retry", async () => {
+    vi.mocked(fetch).mockResolvedValueOnce(new Response("", { status: 503 }));
+    const loader = mobile.createMobileStorySourceLoader();
+    await expect(loader.readText(manifest)).rejects.toMatchObject({ code: "EAGAIN" });
+    await expect(loader.readText(manifest)).resolves.toBe(manifestText);
+    expect(fetch).toHaveBeenCalledTimes(2);
+  });
   it("retains both same-named volumes, accepts the manifest and skips non-writer files without reading them", async () => {
     const ignored = upload("稿件/02_替身.md", "private placeholder");
     const detailed = (await story("详本/15.md")) + "\n详本修改";

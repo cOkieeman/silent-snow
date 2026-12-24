@@ -97,7 +97,7 @@ function parseArgs(argv) {
 function readVersions(repoRoot) {
   const pkgPath = path.join(repoRoot, "frontend", "package.json");
   const pkg = JSON.parse(fs.readFileSync(pkgPath, "utf8"));
-  const appVersion = String(pkg.version || "").trim();
+  const appVersion = String(pkg.version || "").trim().replace("+", ".");
   if (!appVersion) throw new Error("Missing frontend/package.json version");
 
   const publicTs = fs.readFileSync(path.join(repoRoot, "packages", "contracts", "src", "public.ts"), "utf8");

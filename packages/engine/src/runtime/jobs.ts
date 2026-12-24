@@ -21,6 +21,7 @@ import { storyHistoryCharacters } from "../narrative/writer.js";
 import { reportedKnowledge, reviewNarrativeBoundaries } from "../narrative/perspective.js";
 import { manualPath, ruleSources } from "../retrieval/index.js";
 import { ensureFateChoice } from "./fate.js";
+import { isStoryFailure, retryBusy, runtimeFailure, sqliteFault } from "./recovery.js";
 import { decisionView, failure, GameRuntimeError, loadBranch, loadCandidate, loadDecision, loadTurn, readingResponse } from "./projection.js";
 import { canonicalJson, newId } from "./records.js";
 import type { AttemptRow, BranchRow, CampaignRow, CandidateRow, DecisionRow, JobRow, TurnRow } from "./records.js";
@@ -196,7 +197,7 @@ export class JobRunner {
 
   private async claim(campaignId: string, turnId: string, anchorSession: number, controller: AbortController): Promise<ClaimedJob | null> {
     let prepared: ClaimedJob | undefined;
-    const acquire = (reportFailure = false) => this.repo.transaction(async (tx) => {
+    const acquire = (failed?: { error: unknown }) => this.repo.transaction(async (tx) => {
       const campaign = await tx.getCampaign<CampaignRow>(campaignId);
       const job = await tx.get<JobRow>("jobs", campaignId, turnId);
       if (!campaign || !job || campaign.active_branch_id !== job.branch_id || campaign.session_revision !== anchorSession ||
@@ -207,13 +208,16 @@ export class JobRunner {
       if (prepared && job.status === "running" && job.token === prepared.job.token) return prepared;
       if (job.status !== "queued" && job.status !== "needs_recovery") return null;
       const turn = await loadTurn(tx, campaignId, turnId);
-      if (reportFailure) {
+      if (failed) {
         job.status = "failed";
         job.token = null;
         turn.phase = turn.adopted_id ? "committed" : "failed";
         if (turn.adopted_id) branch.pending_turn_id = null;
         campaign.session_revision++;
-        turn.error = failure("STORAGE_ERROR", campaign, branch);
+        const detail = runtimeFailure(failed.error, "claim");
+        turn.error = detail.retryable && !turn.adopted_id
+          ? { ...detail, recovery: "get_turn", message: "本轮未能开始。可重试本轮，已锁定的骰点会保留。" }
+          : detail;
         await tx.put("jobs", campaignId, job.job_id, job);
         await tx.put("turns", campaignId, turnId, turn);
         await updateBranch(tx, campaign, branch);
@@ -310,16 +314,17 @@ export class JobRunner {
       } };
       return prepared;
     });
-    for (let attempt = 0; attempt < 2; attempt++) {
+    try { return await retryBusy(() => acquire()); }
+    catch {
+      // Reconcile a missing acknowledgement with the original token before failing the turn.
       try { return await acquire(); }
-      catch { /* No model call has started. Reconcile ownership before retrying. */ }
+      catch (error) { return acquire({ error }); }
     }
-    return acquire(true);
   }
 
   private async withClaim(claim: ClaimedJob, work: (tx: StoryTransaction, campaign: CampaignRow, branch: BranchRow, turn: TurnRow, job: JobRow, attempt: AttemptRow) => Promise<void>): Promise<void> {
     const { campaign_id, turn_id, branch_id, token, anchor_state, anchor_session } = claim.job;
-    await this.repo.transaction(async (tx) => {
+    await retryBusy(() => this.repo.transaction(async (tx) => {
       const campaign = await tx.getCampaign<CampaignRow>(campaign_id);
       const job = await tx.get<JobRow>("jobs", campaign_id, turn_id);
       if (!campaign || !job || job.status !== "running" || job.token !== token ||
@@ -330,7 +335,7 @@ export class JobRunner {
       const attempt = await tx.get<AttemptRow>("attempts", campaign_id, claim.context.generation_attempt_id);
       if (!attempt || attempt.status !== "running") return;
       await work(tx, campaign, branch, turn, job, attempt);
-    });
+    }));
   }
 
   private async perform(campaignId: string, turnId: string, anchorSession: number): Promise<void> {
@@ -525,7 +530,9 @@ export class JobRunner {
   private async failJob(claim: ClaimedJob, error: unknown, stage: "Narration" | "Commit",
     amendTrace: (attempt: AttemptRow, patch: Partial<TurnSourceTrace>) => void): Promise<void> {
     const external = error && typeof error === "object" && "code" in error ? error.code : undefined;
-    const code = error instanceof GameRuntimeError ? error.detail.code :
+    const local = isStoryFailure(error) || sqliteFault(error)
+      ? runtimeFailure(error, stage === "Commit" ? "commit" : "narration") : undefined;
+    const code = local ? local.code : error instanceof GameRuntimeError ? error.detail.code :
       error instanceof InvalidProposal || external === "INVALID_PROPOSAL" ? "INVALID_PROPOSAL" :
       external === "MODEL_NOT_CONFIGURED" || external === "MODEL_NETWORK_ERROR" ? external : "GENERATION_FAILED";
     let summary: string | undefined;
@@ -542,7 +549,12 @@ export class JobRunner {
       campaign.session_revision++;
       turn.phase = claim.previewOnly ? "committed" : "failed";
       if (claim.previewOnly) branch.pending_turn_id = null;
-      turn.error = failure(code, campaign, branch);
+      turn.error = local ? { ...local, state_version: branch.state_version, session_revision: campaign.session_revision }
+        : failure(code, campaign, branch);
+      if (local?.retryable && !claim.previewOnly) {
+        turn.error.recovery = "get_turn";
+        if (code === "STORAGE_ERROR") turn.error.message = "本轮未能保存。请重试本轮，已锁定的骰点会保留。";
+      }
       job.status = "failed";
       job.token = null;
       attempt.status = "failed";

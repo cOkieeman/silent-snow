@@ -1,7 +1,7 @@
 {
   "name": "xueluo-frontend",
   "private": true,
-  "version": "0.9.8",
+  "version": "0.9.9+1",
   "type": "module",
   "main": "electron/main.mjs",
   "scripts": {
@@ -14,8 +14,8 @@
     "build:engine:mobile": "node ./scripts/build-android-engine-bundle.mjs",
     "desktop": "npm run build && npm run build:engine && npm run build:icon && electron .",
     "desktop:launch": "electron .",
-    "pack:win": "npm run build && npm run build:engine && node ./scripts/stage-builtin-model.mjs && npx electron-builder --config electron-builder.json --win",
-    "pack:mac": "npm run build && npm run build:engine && node ./scripts/stage-builtin-model.mjs && npx electron-builder --config electron-builder.json --mac",
+    "pack:win": "npm run build && npm run build:engine && node ./scripts/stage-builtin-model.mjs && npx electron-builder --config electron-builder.cjs --win",
+    "pack:mac": "npm run build && npm run build:engine && node ./scripts/stage-builtin-model.mjs && npx electron-builder --config electron-builder.cjs --mac",
     "release:win": "powershell -NoProfile -ExecutionPolicy Bypass -File ./scripts/build-win-release.ps1",
     "release:android": "powershell -NoProfile -ExecutionPolicy Bypass -File ./scripts/build-android-release.ps1",
     "release:mac": "bash ./scripts/build-mac-release.sh",

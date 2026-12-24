@@ -127,6 +127,7 @@ function makeOpId(): string {
 
 export function useGameSession() {
   const platform = useRef(getPlatformInfo()).current;
+  const [startup, setStartup] = useState<'engine' | 'save' | 'ready' | 'failed'>('engine');
 
   const [engineKind, setEngineKind] = useState<EngineBackendKind>('demo_fixture');
   const [realEngineAvailable, setRealEngineAvailable] = useState(false);
@@ -187,6 +188,7 @@ export function useGameSession() {
   } | null>(null);
   const pendingBranchSeedRef = useRef<string | null>(null);
   const refreshSeqRef = useRef(0);
+  const syncedFailureRef = useRef<string | null>(null);
   const recordCgExposureRef = useRef<(cue: PresentationCue) => Promise<void>>(async () => undefined);
 
   const activeRouteKey = snapshot ? `${snapshot.campaign_id}:${snapshot.branch_id}` : '';
@@ -340,7 +342,8 @@ export function useGameSession() {
       rt: GameRuntimePort,
       campaignId: string,
       surfaceTurnError = false,
-      seedExistingCues = false
+      seedExistingCues = false,
+      explicitSync = false
     ) => {
       const seq = ++refreshSeqRef.current;
       const [snap, brList, list] = await Promise.all([
@@ -350,7 +353,7 @@ export function useGameSession() {
       ]);
       const hist = await rt.getHistory(campaignId, snap.branch_id);
       // Drop stale out-of-order responses so SSE / fallback poll never clobbers newer state
-      if (seq !== refreshSeqRef.current) return snap;
+      if (seq !== refreshSeqRef.current) return;
       setSnapshot(snap);
       setBlocks(hist.blocks);
       const effectiveCues = snap.approved_cues ?? hist.cues;
@@ -379,11 +382,20 @@ export function useGameSession() {
         inspectAndRevealCg(nextRouteKey, unseenCues);
       }
 
-      if (surfaceTurnError && (snap.turn_phase === 'failed' || snap.turn_phase === 'stopped')) {
+      const failed = snap.turn_phase === 'failed' || snap.turn_phase === 'stopped';
+      const failureKey = JSON.stringify([campaignId, snap.branch_id, snap.current_turn_id, snap.session_revision]);
+      if (!failed) syncedFailureRef.current = null;
+      if (failed && explicitSync) syncedFailureRef.current = failureKey;
+      if (surfaceTurnError && failed && syncedFailureRef.current !== failureKey) {
         try {
           const detail = await rt.getTurn(campaignId, snap.current_turn_id);
-          if (detail.error) {
-            setErrorBanner(detail.error);
+          if (seq === refreshSeqRef.current && detail.error) {
+            // Older saves routed a failed turn to sync, which just read the same error again.
+            const canRetry = detail.error.error_code === 'STORAGE_ERROR' && detail.error.retryable &&
+              snap.allowed_commands.includes('regenerate_latest');
+            lastRetryableCmdRef.current = null;
+            setErrorBanner(canRetry ? { ...detail.error, recovery_action: 'retry_same_operation',
+              message: '本轮未能完成，可重试本轮。已锁定的骰点会保留。' } : detail.error);
           }
         } catch {
           // ignore
@@ -440,24 +452,48 @@ export function useGameSession() {
 
   // Bootstrap asset manifest + probe real Codex local SQLite engine
   useEffect(() => {
+    let cancelled = false;
+    const started = Date.now();
     void (async () => {
-      const [mf, probe] = await Promise.all([
+      const savedPref = getSavedEnginePreference();
+      const requireLocal = savedPref === 'real_local_engine' &&
+        (platform.isNativeMobile || window.xueluoDesktop?.isElectron);
+      const [mf, initialProbe] = await Promise.all([
         loadPublicAssetManifest().catch(() => null),
         probeLocalEngineHost()
       ]);
+      if (cancelled) return;
+      // A native host may still be attaching SQLite. A failed boot must not
+      // silently replace a player's real history with the demo campaign.
+      let probe = initialProbe;
+      if (requireLocal && !probe.available) {
+        await new Promise(resolve => setTimeout(resolve, 350));
+        if (cancelled) return;
+        probe = await probeLocalEngineHost();
+        if (cancelled) return;
+        if (!probe.available) throw new Error('local engine unavailable');
+      }
       setManifest((prev) => prev ?? mf);
       setRealEngineAvailable(probe.available);
       setSqliteFileHint(probe.sqliteFile ?? null);
 
-      const savedPref = getSavedEnginePreference();
+      setStartup('save');
       const targetKind: EngineBackendKind =
         probe.available && savedPref === 'real_local_engine'
           ? 'real_local_engine'
           : 'demo_fixture';
       const rt = setActiveEngineKind(targetKind, false);
       await initializeWithRuntime(rt, targetKind);
-    })();
-  }, [initializeWithRuntime]);
+      if (cancelled) return;
+      setStartup('ready');
+      recordDiagnosticEvent('stage', '游戏启动完成', { duration_ms: Date.now() - started });
+    })().catch(() => {
+      if (cancelled) return;
+      recordDiagnosticEvent('stage', '游戏启动未完成', { duration_ms: Date.now() - started }, 'warn');
+      setStartup('failed');
+    });
+    return () => { cancelled = true; };
+  }, [initializeWithRuntime, platform.isNativeMobile]);
 
   // Retry loading public asset manifest on view navigation if initial load failed (e.g. transient 503)
   useEffect(() => {
@@ -583,7 +619,7 @@ export function useGameSession() {
   const switchEngineKind = useCallback(
     async (kind: EngineBackendKind) => {
       if (kind === 'real_local_engine' && !realEngineAvailable) {
-        showToast('未检测到本地 SQLite 引擎宿主，当前使用公开夹具模式。');
+        showToast('未连接到本地存档引擎，当前为离线演示模式。');
         return;
       }
       setBusy(true);
@@ -753,7 +789,7 @@ export function useGameSession() {
             );
           }
           if (res.idempotent_replay) {
-            showToast('已按原操作编号幂等恢复结果，未重复推进。');
+            showToast('已恢复刚才的结果，没有重复推进。');
           }
         }
         return true;
@@ -1134,10 +1170,28 @@ export function useGameSession() {
   }, [dispatchCommand, loadCampaign, snapshot]);
 
   const syncAfterConflict = useCallback(async () => {
-    if (!snapshot) return;
-    await loadCampaign(snapshot.campaign_id, false);
-    showToast('已同步至最新局面，未发送草稿仍保留在输入框中。');
-  }, [snapshot, loadCampaign, showToast]);
+    if (!snapshot || busy) return;
+    setBusy(true);
+    try {
+      const synced = await refreshActiveCampaign(runtime, snapshot.campaign_id, false, true, true);
+      if (!synced) return;
+      lastRetryableCmdRef.current = null;
+      setErrorBanner(null);
+      const failed = synced.turn_phase === 'failed' || synced.turn_phase === 'stopped';
+      recordDiagnosticEvent('command', '同步存档成功', { phase: synced.turn_phase, state_version: synced.state_version });
+      showToast(failed && synced.allowed_commands.includes('regenerate_latest')
+        ? '已同步存档。上次行动尚未完成，可点「重试本轮」。'
+        : '已同步至最新局面，未发送草稿仍保留在输入框中。');
+      await flushPendingExposures(runtime, snapshot.campaign_id);
+    } catch (err) {
+      const detail = (err as { runtimeError?: RuntimeErrorPayload } | null)?.runtimeError;
+      recordDiagnosticEvent('command', '同步存档失败', { error_code: detail?.error_code ?? 'UNKNOWN' }, 'warn');
+      setErrorBanner(detail ?? { error_code: 'STORAGE_ERROR', message: '同步未完成，请稍后重试。草稿仍保留。',
+        recovery_action: 'sync_player_state', retryable: true });
+    } finally {
+      setBusy(false);
+    }
+  }, [snapshot, busy, runtime, refreshActiveCampaign, flushPendingExposures, showToast]);
 
   const recordCgDisplayed = useCallback(
     async (cue: PresentationCue) => {
@@ -1346,6 +1400,7 @@ export function useGameSession() {
   );
 
   return {
+    startup,
     platform,
     runtime,
     engineKind,

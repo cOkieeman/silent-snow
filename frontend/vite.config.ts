@@ -48,7 +48,7 @@ export default defineConfig({
   }],
   base: './',
   define: {
-    __APP_VERSION__: JSON.stringify(frontendPkg.version || '0.2.1')
+    __APP_VERSION__: JSON.stringify((frontendPkg.version || '0.2.1').replace('+', '.'))
   },
   resolve: {
     alias: {

@@ -6,6 +6,12 @@
 
 从 0.9.3 起，新机器首次构建带语义回查的版本前，在仓库根目录执行 `node scripts/prepare-recall-model.mjs`。之后可用 `node scripts/prepare-recall-model.mjs --check` 离线核对。打包时检查日志是否显示 `BGE enabled`，缺少模型时只启用文字回查。此模型与内置体验线路分开，纯净包也能使用。
 
+### 补丁版本号
+
+四段版本如 `0.9.9.1` 在 `frontend/package.json` 和锁文件里写成 `0.9.9+1`。客户端、产物名和发布标签使用四段数字。桌面构建从 `electron-builder.cjs` 加载配置，保留第四段。普通三段版本仍按原格式填写。
+
+Android 从 `0.9.9.1` 开始预留末两位给补丁号。例如 `0.9.9` 的版本码是 909，`0.9.9.1` 为 90901，`0.9.10` 为 91000。正式发布前核对签名证书与上一版一致，并确认版本码递增。
+
 ## 1. Windows PC 独立 `.exe` 构建
 
 - **最简单方式**：直接双击 [frontend/一键打包PC版.cmd](../../frontend/一键打包PC版.cmd)
@@ -15,7 +21,15 @@
   ```
 - **产物位置**（统一落在 `frontend/release/`）：
   - `frontend/release/win-unpacked/雪落无声.exe`（免解压秒开版，可直接右键「发送到 → 桌面快捷方式」）
-  - `frontend/release/雪落无声_<frontend/package.json 版本>_绿色便携版.exe`（单文件独立便携版，默认 0 密钥纯净包）
+  - `frontend/release/雪落无声_<客户端版本>_绿色便携版.exe`（单文件独立便携版，默认 0 密钥纯净包）
+
+### 启动与缓存复验
+
+本版源码的单文件启动器由 Windows PowerShell 和 .NET Framework 4.8 自带的 x64 C# 编译器生成。构建时先生成 `win-unpacked`，再嵌入程序文件和 SHA-256 清单。执行 `node --test scripts/windows/smoke-launcher.mjs` 可以在临时目录复验启动器，无需使用玩家数据。
+
+- 首次启动显示解压进度。程序缓存在 `%LOCALAPPDATA%\Xueluo\Portable`，按版本和文件清单区分。同一版本的不同内容也会分开。当前每份约 324 MiB，旧缓存保留。已发布的旧单文件包仍使用其原启动器。
+- 重启时校验清单，完整则直接复用。未写完、缺损或被改动的副本不会启动。退出所有客户端后可单独清理此目录下的程序缓存，下次启动会重新解压。不要删除存档目录。
+- Windows 和 macOS 的客户端窗口、Android 的 WebView 使用同一启动页。引擎探测失败会自动再试一次，仍失败时可手动重新启动。测试时应核对原存档的局次、回合和修订号，避免把演示数据误判为恢复成功。
 
 ## 2. Android 独立 `.apk` 构建
 
