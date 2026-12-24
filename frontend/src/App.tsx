@@ -83,6 +83,25 @@ export function App() {
     }
   };
 
+  if (session.startup !== 'ready') {
+    const failed = session.startup === 'failed';
+    return (
+      <div className="snow-start" role={failed ? 'alert' : 'status'}>
+        <strong>雪落无声</strong>
+        <span>{failed ? '本地游戏未能启动。请重试，无需删除存档。'
+          : session.startup === 'save' ? '正在读取本地进度…' : '正在启动本地引擎…'}</span>
+        {failed ? (
+          <div>
+            <button type="button" onClick={() => window.location.reload()}>重新启动</button>
+            {window.xueluoDesktop && (
+              <button type="button" onClick={() => void window.xueluoDesktop?.windowControl.close()}>退出</button>
+            )}
+          </div>
+        ) : <i aria-hidden="true" />}
+      </div>
+    );
+  }
+
   return (
     <MotionConfig
       reducedMotion={session.effectiveReducedMotion ? 'always' : 'never'}

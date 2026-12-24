@@ -253,7 +253,7 @@ export function HistoryArchiveView({ session, active = true }: HistoryArchiveVie
         <div className="page-container">
           <div className="page-head">
             <div>
-              <h1 className="page-title">旧卷</h1>
+              <h1 className="page-title">画廊与回顾</h1>
               <p className="page-subtitle">暂无游玩记录</p>
             </div>
           </div>
@@ -361,8 +361,8 @@ export function HistoryArchiveView({ session, active = true }: HistoryArchiveVie
                 <h2 className="archive-gallery-heading">画卷典藏</h2>
                 <p className="archive-gallery-sub">
                   {isWriterPreviewAll
-                    ? '编剧模式已开放全部 7 卷重演预览，点击即可体验展卷那一刻'
-                    : '亲历关键瞬间后自动收录，点击可重演展卷那一刻并回到此幕'}
+                    ? `编剧模式已开放全部 ${TOTAL_CG_SLOTS} 张画卷预览，点击即可重看`
+                    : '亲历关键瞬间后自动收录，点击可重看并回到此幕'}
                 </p>
               </div>
             </div>
@@ -785,7 +785,7 @@ export function HistoryArchiveView({ session, active = true }: HistoryArchiveVie
         title="从此节点另起支线？"
         description={
           pendingBacktrackItem
-            ? `将从「${pendingBacktrackItem.sceneHeader} · #${pendingBacktrackItem.turnNum}」处分叉出一条新脉络并切回行记，原分支记录会完整保留在旧卷中。`
+            ? `将从「${pendingBacktrackItem.sceneHeader} · #${pendingBacktrackItem.turnNum}」另开一条支线并回到游玩，原路线记录仍会保留在「画廊与回顾」中。`
             : ''
         }
         confirmLabel="另起支线"

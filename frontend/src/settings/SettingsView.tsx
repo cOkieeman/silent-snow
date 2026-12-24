@@ -2,6 +2,7 @@ import { STORY_VERSION } from '@xueluo/contracts';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { getDemoFaultController } from '../api/adapter';
 import type { ConnectionTestResult, ModelOption, ModelProviderKind } from '../contracts/public';
+import { PUBLIC_CG_CATALOG } from '../history/cgCatalog';
 import {
   IconArchive,
   IconBookOpen,
@@ -146,6 +147,30 @@ export function SettingsView({ session, active = true }: SettingsViewProps) {
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const { recordScroll } = usePreserveScroll(scrollRef, active);
   const [activeTab, setActiveTab] = useState<SettingsTabKey>('appearance');
+  const [writerTabUnlocked, setWriterTabUnlocked] = useState(false);
+  const versionTapRef = useRef<{ count: number; lastAt: number }>({ count: 0, lastAt: 0 });
+  const showWriterTab = writerTabUnlocked || prefs.developerMode;
+  const showDevDebugSection = import.meta.env.DEV || session.engineKind !== 'real_local_engine';
+
+  useEffect(() => {
+    if (activeTab === 'writer' && !showWriterTab) {
+      setActiveTab('appearance');
+    }
+  }, [activeTab, showWriterTab]);
+
+  const handleVersionTap = () => {
+    if (showWriterTab) return;
+    const now = Date.now();
+    const withinWindow = now - versionTapRef.current.lastAt < 2000;
+    const nextCount = withinWindow ? versionTapRef.current.count + 1 : 1;
+    versionTapRef.current = { count: nextCount, lastAt: now };
+    if (nextCount >= 5) {
+      versionTapRef.current = { count: 0, lastAt: 0 };
+      setWriterTabUnlocked(true);
+      setActiveTab('writer');
+      session.showToast('已显示编剧模式');
+    }
+  };
   const handledRequest = useRef(0);
   useEffect(() => {
     if (!active || handledRequest.current === session.modelSettingsRequest) return;
@@ -308,7 +333,7 @@ export function SettingsView({ session, active = true }: SettingsViewProps) {
     setTestResult(null);
     setProfileHostHint(
       prevHost !== nextHost
-        ? '已切换至不同服务商线路；本机仅存一份主密钥，如测试未通过请填入该线路对应 API Key。'
+        ? '已换了服务商，本机只存一份 API Key，如果测试不通请填对应密钥。'
         : null
     );
     await session.saveModelSettings({
@@ -398,22 +423,22 @@ export function SettingsView({ session, active = true }: SettingsViewProps) {
     try {
       const payload = await session.exportDiagnosticLog(format);
       const res = await exportTextFile({
-        title: format === 'md' ? '导出优化诊断日志' : '导出诊断数据 (JSON)',
+        title: format === 'md' ? '导出反馈日志' : '导出日志数据 (JSON)',
         defaultName: payload.filename,
         mimeType: payload.mimeType,
         content: payload.content,
         filters:
           format === 'md'
-            ? [{ name: 'Markdown 诊断日志', extensions: ['md', 'txt'] }]
-            : [{ name: 'JSON 诊断数据', extensions: ['json'] }]
+            ? [{ name: 'Markdown 日志', extensions: ['md', 'txt'] }]
+            : [{ name: 'JSON 日志', extensions: ['json'] }]
       });
       if (res.saved) {
-        session.showToast(res.message || '诊断日志已导出（已自动脱敏，不含密钥）');
+        session.showToast(res.message || '反馈日志已导出（不含 API Key）');
       } else if (!res.canceled && res.message) {
         session.showToast(res.message);
       }
     } catch (err) {
-      session.showToast(err instanceof Error ? err.message : '导出诊断日志失败');
+      session.showToast(err instanceof Error ? err.message : '导出日志失败');
     } finally {
       setExportingLog(false);
     }
@@ -425,10 +450,10 @@ export function SettingsView({ session, active = true }: SettingsViewProps) {
       const payload = await session.exportDiagnosticLog('md');
       const ok = await shareTextNatively(payload.filename, payload.content);
       if (!ok) {
-        session.showToast('当前环境不支持直接分享，请使用「导出日志 (.md)」');
+        session.showToast('当前环境不支持直接分享，请改用「导出日志 (.md)」');
       }
     } catch (err) {
-      session.showToast(err instanceof Error ? err.message : '分享诊断日志失败');
+      session.showToast(err instanceof Error ? err.message : '分享日志失败');
     } finally {
       setExportingLog(false);
     }
@@ -555,21 +580,23 @@ export function SettingsView({ session, active = true }: SettingsViewProps) {
               <span className="tab-label-full">AI 线路</span>
               <span className="tab-label-short">线路</span>
             </button>
-            <button
-              type="button"
-              role="tab"
-              aria-selected={activeTab === 'writer'}
-              className={`settings-tab-btn ${activeTab === 'writer' ? 'is-active' : ''}`}
-              onClick={() => {
-                audioEngine.playUiSfx('paper');
-                setActiveTab('writer');
-              }}
-            >
-              <IconEdit size={14} />
-              <span className="tab-label-full">编剧模式</span>
-              <span className="tab-label-short">编剧</span>
-              {prefs.developerMode && <span className="settings-tab-dot" aria-hidden="true" />}
-            </button>
+            {showWriterTab && (
+              <button
+                type="button"
+                role="tab"
+                aria-selected={activeTab === 'writer'}
+                className={`settings-tab-btn ${activeTab === 'writer' ? 'is-active' : ''}`}
+                onClick={() => {
+                  audioEngine.playUiSfx('paper');
+                  setActiveTab('writer');
+                }}
+              >
+                <IconEdit size={14} />
+                <span className="tab-label-full">编剧模式</span>
+                <span className="tab-label-short">编剧</span>
+                {prefs.developerMode && <span className="settings-tab-dot" aria-hidden="true" />}
+              </button>
+            )}
           </nav>
         </div>
 
@@ -589,8 +616,8 @@ export function SettingsView({ session, active = true }: SettingsViewProps) {
                   <span className="mac-row-label">连接方式</span>
                   <span className="mac-row-desc">
                     {modelMode === 'builtin'
-                      ? '当前使用内置体验线路，无需自行配置密钥'
-                      : '自定义填写你的大模型 API 接口与密钥'}
+                      ? '使用内置线路，无需配置 API Key'
+                      : '填写自己的大模型接口与 API Key'}
                   </span>
                 </div>
                 <div className="segmented-control">
@@ -605,7 +632,7 @@ export function SettingsView({ session, active = true }: SettingsViewProps) {
                       }
                     }}
                   >
-                    内置体验
+                    内置线路
                   </button>
                   <button
                     type="button"
@@ -626,8 +653,8 @@ export function SettingsView({ session, active = true }: SettingsViewProps) {
                 {builtinModel.profiles.length > 1 && (
                   <div className="mac-row">
                     <div className="mac-row-info">
-                      <span className="mac-row-label">内置线路</span>
-                      <span className="mac-row-desc">点选即可切换不同内置模型，无需自行配置密钥</span>
+                      <span className="mac-row-label">选择内置模型</span>
+                      <span className="mac-row-desc">点一下即可切换</span>
                     </div>
                     <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
                       {builtinModel.profiles.map((prof) => {
@@ -664,7 +691,7 @@ export function SettingsView({ session, active = true }: SettingsViewProps) {
 
                 <div className="mac-row">
                   <div className="mac-row-info">
-                    <span className="mac-row-label">{builtinModel.label || '内置体验模型'}</span>
+                    <span className="mac-row-label">{builtinModel.label || '内置线路'}</span>
                     {testResult ? (
                       <span
                         className="mac-row-desc"
@@ -675,8 +702,8 @@ export function SettingsView({ session, active = true }: SettingsViewProps) {
                     ) : (
                       <span className="mac-row-desc">
                         {builtinModel.active
-                          ? `已就绪${builtinModel.model ? `（${builtinModel.model}）` : ''}，可直接返回行记游玩。`
-                          : '点击右侧即可启用内置体验线路。'}
+                          ? `已就绪${builtinModel.model ? `（${builtinModel.model}）` : ''}，可直接游玩`
+                          : '点击右侧按钮启用内置线路'}
                       </span>
                     )}
                   </div>
@@ -901,21 +928,18 @@ export function SettingsView({ session, active = true }: SettingsViewProps) {
 
             <details style={{ borderTop: '1px solid var(--hairline)' }}>
               <summary
-                style={{
-                  cursor: 'pointer',
-                  padding: '11px 18px',
-                  fontSize: 12.5,
-                  color: 'var(--ink-secondary)',
-                  listStyle: 'none'
-                }}
+                className="settings-disclosure-summary"
+                style={{ padding: '11px 18px', fontSize: 12.5 }}
               >
-                高级参数 · 超时 {timeoutSeconds}s
-                {extractorModelId.trim() ? ` · 双模型提速` : ''}
+                <span>
+                  高级选项 · 超时 {timeoutSeconds} 秒
+                  {extractorModelId.trim() ? ' · 已配辅助模型' : ''}
+                </span>
               </summary>
               <div style={{ padding: '4px 18px 8px' }}>
                 <div className="form-field">
                   <label className="form-label" htmlFor="api-extractor-model">
-                    提速填表模型（选填 · 双模型分流）
+                    辅助模型（选填）
                   </label>
                   <input
                     id="api-extractor-model"
@@ -923,18 +947,18 @@ export function SettingsView({ session, active = true }: SettingsViewProps) {
                     className="mac-input"
                     value={extractorModelId}
                     onChange={(e) => setExtractorModelId(e.target.value)}
-                    placeholder="留空则与正文共用主模型（例：glm-4.7-flash / gpt-4o-mini）"
+                    placeholder="留空则全用主模型（如 glm-4.7-flash / gpt-4o-mini）"
                     autoComplete="off"
                   />
                   <span className="mac-row-desc" style={{ marginTop: 4 }}>
-                    轻量模型专跑后台状态提取，可降低每回合 35%–50% 等待时间与费用；下方留空则与正文共用同站接口，填写则可跨站混搭（如主站 Claude + 独立 GLM-5.3 解析）。
+                    填一个更轻的模型负责后台状态整理，能加快回复速度、省些费用；下面留空则共用主接口，填写则走单独线路。
                   </span>
                 </div>
                 {extractorModelId.trim() && (
                   <div className="form-grid-2" style={{ marginTop: 8 }}>
                     <div className="form-field">
                       <label className="form-label" htmlFor="api-extractor-provider">
-                        解析接口协议（选填 · 跨站时生效）
+                        辅助接口协议
                       </label>
                       <select
                         id="api-extractor-provider"
@@ -943,13 +967,13 @@ export function SettingsView({ session, active = true }: SettingsViewProps) {
                         onChange={(e) => setExtractorProvider(e.target.value as ModelProviderKind)}
                       >
                         <option value="openai_compatible">OpenAI 兼容</option>
-                        <option value="anthropic">Anthropic</option>
-                        <option value="gemini">Google Gemini</option>
+                        <option value="anthropic">Claude</option>
+                        <option value="gemini">Gemini</option>
                       </select>
                     </div>
                     <div className="form-field">
                       <label className="form-label" htmlFor="api-extractor-key">
-                        解析独立密钥（{modelConfig?.has_extractor_api_key ? '已存独立密钥，留空沿用' : '跨站必填'}）
+                        辅助 API Key（{modelConfig?.has_extractor_api_key ? '已保存，留空不变' : '跨站必填'}）
                       </label>
                       <input
                         id="api-extractor-key"
@@ -959,15 +983,15 @@ export function SettingsView({ session, active = true }: SettingsViewProps) {
                         onChange={(e) => setExtractorApiKeyInput(e.target.value)}
                         placeholder={
                           modelConfig?.has_extractor_api_key
-                            ? '已加密存储，留空保持不变'
-                            : '仅独立解析站需要填写'
+                            ? '留空保持不变'
+                            : '换了接口站才需要填'
                         }
                         autoComplete="off"
                       />
                     </div>
                     <div className="form-field" style={{ gridColumn: '1 / -1' }}>
                       <label className="form-label" htmlFor="api-extractor-base-url">
-                        解析独立接口地址 Base URL（留空则与主模型同站）
+                        辅助接口地址（留空则共用主接口）
                       </label>
                       <input
                         id="api-extractor-base-url"
@@ -975,7 +999,7 @@ export function SettingsView({ session, active = true }: SettingsViewProps) {
                         className="mac-input"
                         value={extractorBaseUrl}
                         onChange={(e) => setExtractorBaseUrl(e.target.value)}
-                        placeholder="留空共用主站；跨站示例：https://open.bigmodel.cn/api/paas/v4"
+                        placeholder="留空共用主接口，如 https://open.bigmodel.cn/api/paas/v4"
                         autoComplete="off"
                       />
                     </div>
@@ -1012,7 +1036,7 @@ export function SettingsView({ session, active = true }: SettingsViewProps) {
                     {testResult.message}
                   </span>
                 ) : (
-                  <span className="mac-row-desc">密钥仅保存在本机。</span>
+                  <span className="mac-row-desc">API Key 只保存在本机，不会上传。</span>
                 )}
               </div>
               <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
@@ -1077,12 +1101,10 @@ export function SettingsView({ session, active = true }: SettingsViewProps) {
 
             <div className="mac-row">
               <div className="mac-row-info">
-                <span className="mac-row-label">界面字号</span>
-                <span className="mac-row-desc">
-                  独立调节顶栏、导航、按钮、旧卷与编剧视窗的界面大小，不改动小说正文字号
-                </span>
+                <span className="mac-row-label">界面大小</span>
+                <span className="mac-row-desc">只调菜单和按钮大小，不影响正文</span>
               </div>
-              <div className="segmented-control" role="tablist" aria-label="界面字号缩放">
+              <div className="segmented-control" role="tablist" aria-label="界面大小">
                 {UI_SCALE_OPTIONS.map((opt) => (
                   <button
                     key={opt.key}
@@ -1109,7 +1131,7 @@ export function SettingsView({ session, active = true }: SettingsViewProps) {
                   className={`segmented-btn ${prefs.readerFont === 'serif' ? 'is-active' : ''}`}
                   onClick={() => updatePrefs({ readerFont: 'serif' })}
                 >
-                  书卷宋体
+                  宋体
                 </button>
                 <button
                   type="button"
@@ -1118,7 +1140,7 @@ export function SettingsView({ session, active = true }: SettingsViewProps) {
                   className={`segmented-btn ${prefs.readerFont === 'kai' ? 'is-active' : ''}`}
                   onClick={() => updatePrefs({ readerFont: 'kai' })}
                 >
-                  温润楷体
+                  楷体
                 </button>
                 <button
                   type="button"
@@ -1127,7 +1149,7 @@ export function SettingsView({ session, active = true }: SettingsViewProps) {
                   className={`segmented-btn ${prefs.readerFont === 'sans' ? 'is-active' : ''}`}
                   onClick={() => updatePrefs({ readerFont: 'sans' })}
                 >
-                  清晰黑体
+                  黑体
                 </button>
               </div>
             </div>
@@ -1175,8 +1197,8 @@ export function SettingsView({ session, active = true }: SettingsViewProps) {
             </div>
 
             <div className="mac-row">
-              <span className="mac-row-label">显文</span>
-              <div className="segmented-control" role="radiogroup" aria-label="显文方式">
+              <span className="mac-row-label">文字显示</span>
+              <div className="segmented-control" role="radiogroup" aria-label="文字显示">
                 <button
                   type="button"
                   role="radio"
@@ -1184,7 +1206,7 @@ export function SettingsView({ session, active = true }: SettingsViewProps) {
                   className={`segmented-btn ${prefs.typewriterReveal ? 'is-active' : ''}`}
                   onClick={() => updatePrefs({ typewriterReveal: true })}
                 >
-                  墨韵逐句
+                  逐段出现
                 </button>
                 <button
                   type="button"
@@ -1193,19 +1215,17 @@ export function SettingsView({ session, active = true }: SettingsViewProps) {
                   className={`segmented-btn ${!prefs.typewriterReveal ? 'is-active' : ''}`}
                   onClick={() => updatePrefs({ typewriterReveal: false })}
                 >
-                  即刻全显
+                  直接显示
                 </button>
               </div>
             </div>
 
             <div className="mac-row">
               <div className="mac-row-info">
-                <span className="mac-row-label">移景转场动画</span>
-                <span className="mac-row-desc">
-                  跨地点或跨日夜时播放 1.5 秒宣纸/墨幕移景过场（轻点可略过）
-                </span>
+                <span className="mac-row-label">切场过场</span>
+                <span className="mac-row-desc">换地点或过夜时显示转场，点一下可跳过</span>
               </div>
-              <div className="segmented-control" role="radiogroup" aria-label="移景转场动画">
+              <div className="segmented-control" role="radiogroup" aria-label="切场过场">
                 <button
                   type="button"
                   role="radio"
@@ -1222,21 +1242,21 @@ export function SettingsView({ session, active = true }: SettingsViewProps) {
                   className={`segmented-btn ${!prefs.sceneTransition ? 'is-active' : ''}`}
                   onClick={() => updatePrefs({ sceneTransition: false })}
                 >
-                  简化
+                  关闭
                 </button>
               </div>
             </div>
 
             <div className="mac-row">
               <div className="mac-row-info">
-                <span className="mac-row-label">动效</span>
+                <span className="mac-row-label">动画效果</span>
                 <span className="mac-row-desc">
                   {session.effectiveReducedMotion
-                    ? '当前已减弱持续飘雪、呼吸与位移动画'
-                    : '标准克制过渡与氛围雪粒'}
+                    ? '已关闭飘雪与大部分过渡动画'
+                    : '正常显示飘雪与过渡动画'}
                 </span>
               </div>
-              <div className="segmented-control" role="radiogroup" aria-label="动效">
+              <div className="segmented-control" role="radiogroup" aria-label="动画效果">
                 <button
                   type="button"
                   role="radio"
@@ -1253,7 +1273,7 @@ export function SettingsView({ session, active = true }: SettingsViewProps) {
                   className={`segmented-btn ${prefs.motionPreference === 'full' ? 'is-active' : ''}`}
                   onClick={() => updatePrefs({ motionPreference: 'full' })}
                 >
-                  标准
+                  正常
                 </button>
                 <button
                   type="button"
@@ -1273,7 +1293,7 @@ export function SettingsView({ session, active = true }: SettingsViewProps) {
         {/* 3. Audio & Soundscape */}
         {activeTab === 'audio' && (
         <section className="mac-section">
-          <h2 className="mac-section-title">声音与配乐</h2>
+          <h2 className="mac-section-title">声音</h2>
           <div className="mac-group">
             <div className="mac-row">
               <div className="mac-row-info">
@@ -1281,9 +1301,7 @@ export function SettingsView({ session, active = true }: SettingsViewProps) {
                   当前配乐 · {currentBgm.title || '早春静雪'}
                 </span>
                 <span className="mac-row-desc">
-                  {audioActive
-                    ? '正在随场景自动切换四首古风配乐与寒雪/室内炭炉环境声'
-                    : '当前处于静音状态，点击右侧可立即试听并开启配乐'}
+                  {audioActive ? '随场景自动切换配乐与环境音' : '当前已静音'}
                 </span>
               </div>
               <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
@@ -1293,7 +1311,7 @@ export function SettingsView({ session, active = true }: SettingsViewProps) {
                   onClick={() => void handleToggleAuditionBgm()}
                 >
                   {audioActive ? <IconMute size={14} /> : <IconMusic size={14} />}
-                  <span>{audioActive ? '静音暂停' : '开启并试听'}</span>
+                  <span>{audioActive ? '静音' : '试听配乐'}</span>
                 </button>
                 <button
                   type="button"
@@ -1333,7 +1351,7 @@ export function SettingsView({ session, active = true }: SettingsViewProps) {
             </div>
 
             <div className="mac-row" style={{ flexDirection: 'column', alignItems: 'stretch', gap: 10 }}>
-              <span className="mac-row-desc">分声道平衡（配乐 / 环境 / 音效）</span>
+              <span className="mac-row-desc">分项音量</span>
               <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: 14 }}>
                 <label style={{ display: 'flex', flexDirection: 'column', gap: 8, fontSize: 12.5, color: 'var(--ink-secondary)' }}>
                   <span className="tabular">配乐 · {Math.round(prefs.audioBgmVolume * 100)}%</span>
@@ -1383,18 +1401,18 @@ export function SettingsView({ session, active = true }: SettingsViewProps) {
         </section>
         )}
 
-        {/* 4. Save Backup & Diagnostic Logs */}
+        {/* 4. Save Backup & Feedback Logs */}
         {activeTab === 'saves' && (
         <>
         <section className="mac-section">
-          <h2 className="mac-section-title">存档备份</h2>
+          <h2 className="mac-section-title">存档与备份</h2>
           <div className="mac-group">
             <div className="mac-row">
               <div className="mac-row-info">
                 <label className="mac-row-label" htmlFor="archive-passphrase">
-                  迁档口令（选填）
+                  导出密码（选填）
                 </label>
-                <span className="mac-row-desc">手机与电脑互传存档时填入相同口令</span>
+                <span className="mac-row-desc">跨设备传档时设置，两头填一样的即可</span>
               </div>
               <input
                 id="archive-passphrase"
@@ -1403,7 +1421,7 @@ export function SettingsView({ session, active = true }: SettingsViewProps) {
                 style={{ maxWidth: 220 }}
                 value={archivePassphrase}
                 onChange={(e) => setArchivePassphrase(e.target.value)}
-                placeholder="本机备份可留空"
+                placeholder="不加密可留空"
                 autoComplete="off"
               />
             </div>
@@ -1411,7 +1429,7 @@ export function SettingsView({ session, active = true }: SettingsViewProps) {
             <div className="mac-row">
               <div className="mac-row-info">
                 <span className="mac-row-label">导入 / 导出</span>
-                <span className="mac-row-desc">导入会建立新存档，不覆盖现有进度</span>
+                <span className="mac-row-desc">导入会新建一份存档，不会覆盖当前进度</span>
               </div>
               <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
                 {desktop?.files && (
@@ -1453,9 +1471,9 @@ export function SettingsView({ session, active = true }: SettingsViewProps) {
 
             <div className="mac-row">
               <div className="mac-row-info">
-                <span className="mac-row-label">优化诊断日志</span>
+                <span className="mac-row-label">反馈日志</span>
                 <span className="mac-row-desc">
-                  导出每轮对话、时地事件、重试与引擎拒审原因，方便复盘调优（自动脱敏，不含 API Key）
+                  遇到卡死或报错时导出发给作者排查（不含 API Key）
                 </span>
               </div>
               <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
@@ -1493,30 +1511,22 @@ export function SettingsView({ session, active = true }: SettingsViewProps) {
 
         {/* 4. Keyboard Shortcuts Reference (Desktop-only convenience, hidden on mobile screens) */}
         <details className="mac-section hide-on-mobile">
-          <summary
-            style={{
-              cursor: 'pointer',
-              fontSize: 13.5,
-              color: 'var(--ink-secondary)',
-              listStyle: 'none',
-              padding: '4px 2px'
-            }}
-          >
-            桌面快捷键一览
+          <summary className="settings-disclosure-summary">
+            <span>桌面快捷键</span>
           </summary>
 
           <div className="mac-group" style={{ marginTop: 10 }}>
             <div className="shortcut-grid">
               <div className="shortcut-item">
-                <span>开合卷轴菜单</span>
+                <span>打开 / 收起菜单</span>
                 <kbd className="shortcut-kbd">Esc</kbd>
               </div>
               <div className="shortcut-item">
-                <span>快捷择意（点选建议）</span>
+                <span>点选行动建议</span>
                 <kbd className="shortcut-kbd">1 – 3</kbd>
               </div>
               <div className="shortcut-item">
-                <span>收起 / 展开人物戏台</span>
+                <span>收起 / 展开左侧立绘</span>
                 <kbd className="shortcut-kbd">{isMacShortcut ? '⌘ + B' : 'Ctrl + B'}</kbd>
               </div>
               <div className="shortcut-item">
@@ -1524,7 +1534,7 @@ export function SettingsView({ session, active = true }: SettingsViewProps) {
                 <kbd className="shortcut-kbd">{isMacShortcut ? '⌘ + I' : 'Ctrl + I'}</kbd>
               </div>
               <div className="shortcut-item">
-                <span>切换宣纸 / 寒夜墨卷</span>
+                <span>切换宣纸 / 墨卷主题</span>
                 <kbd className="shortcut-kbd">{isMacShortcut ? '⌘ + T' : 'Ctrl + T'}</kbd>
               </div>
             </div>
@@ -1533,55 +1543,60 @@ export function SettingsView({ session, active = true }: SettingsViewProps) {
         </>
         )}
 
-        {/* 5. Writer Mode & Developer Options */}
-        {activeTab === 'writer' && (
+        {/* 5. Writer Mode (unlocked via 5x version tap or active developerMode) */}
+        {activeTab === 'writer' && showWriterTab && (
         <>
         <section className="mac-section">
           <h2 className="mac-section-title">编剧模式</h2>
           <div className="mac-group">
             <div className="mac-row">
               <div className="mac-row-info">
-                <span className="mac-row-label">开启编剧快捷条与文稿热调优</span>
+                <span className="mac-row-label">启用编剧工具</span>
                 <span className="mac-row-desc">
-                  开启后，行记顶部会出现「编剧快捷条」，旧卷画卷图鉴自动解锁全 7 卷重演预览，且支持边玩边改
+                  开启后，游戏顶部会显示编剧快捷条，画廊可预览全部 {PUBLIC_CG_CATALOG.length} 张画卷，支持边玩边改稿
                 </span>
               </div>
-              <button
-                type="button"
-                className={`btn ${prefs.developerMode ? 'btn-primary' : 'btn-ghost'}`}
-                onClick={() => updatePrefs({ developerMode: !prefs.developerMode })}
-              >
-                {prefs.developerMode ? '已开启' : '关闭'}
-              </button>
+              <div className="segmented-control" role="radiogroup" aria-label="启用编剧工具">
+                <button
+                  type="button"
+                  role="radio"
+                  aria-checked={!prefs.developerMode}
+                  className={`segmented-btn ${!prefs.developerMode ? 'is-active' : ''}`}
+                  onClick={() => updatePrefs({ developerMode: false })}
+                >
+                  关闭
+                </button>
+                <button
+                  type="button"
+                  role="radio"
+                  aria-checked={prefs.developerMode}
+                  className={`segmented-btn ${prefs.developerMode ? 'is-active' : ''}`}
+                  onClick={() => updatePrefs({ developerMode: true })}
+                >
+                  开启
+                </button>
+              </div>
             </div>
           </div>
 
           {prefs.developerMode && <WriterWorkbenchPanel session={session} />}
         </section>
 
-        {/* 6. Developer Options — discreetly collapsed by default */}
+        {/* 6. Dev-only debug options (hidden in packaged player/beta builds) */}
+        {showDevDebugSection && (
         <details className="mac-section">
-          <summary
-            style={{
-              cursor: 'pointer',
-              fontSize: 13.5,
-              color: 'var(--ink-secondary)',
-              listStyle: 'none',
-              padding: '4px 2px'
-            }}
-          >
-            更多调试选项
+          <summary className="settings-disclosure-summary">
+            <span>开发调试</span>
           </summary>
 
           <div className="mac-group" style={{ marginTop: 10 }}>
-
             <div className="mac-row">
               <div className="mac-row-info">
                 <span className="mac-row-label">运行模式</span>
                 <span className="mac-row-desc">
                   {isRealEngine
-                    ? `本地引擎 · ${session.sqliteFileHint ?? 'SQLite'}`
-                    : '离线演示夹具（无需 API Key）'}
+                    ? `本地存档引擎 · ${session.sqliteFileHint ?? 'SQLite'}`
+                    : '离线演示模式（无需 API Key）'}
                 </span>
               </div>
               <div className="segmented-control">
@@ -1604,9 +1619,9 @@ export function SettingsView({ session, active = true }: SettingsViewProps) {
               </div>
             </div>
 
-            {!isRealEngine && (
+            {import.meta.env.DEV && !isRealEngine && (
               <div className="mac-row">
-                <span className="mac-row-label">故障注入</span>
+                <span className="mac-row-label">故障测试</span>
                 <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
                   <button
                     type="button"
@@ -1617,7 +1632,7 @@ export function SettingsView({ session, active = true }: SettingsViewProps) {
                       session.setSection('play');
                     }}
                   >
-                    版本冲突
+                    模拟版本冲突
                   </button>
                   <button
                     type="button"
@@ -1630,26 +1645,22 @@ export function SettingsView({ session, active = true }: SettingsViewProps) {
                       );
                     }}
                   >
-                    {faultState.disconnectNextCommand ? '断线已武装' : '模拟断线'}
+                    {faultState.disconnectNextCommand ? '已开启断线模拟' : '模拟断线'}
                   </button>
                 </div>
               </div>
             )}
           </div>
         </details>
+        )}
         </>
         )}
 
         <div
-          className="tabular"
-          style={{
-            textAlign: 'center',
-            fontSize: 12,
-            color: 'var(--ink-tertiary)',
-            padding: '4px 0 8px'
-          }}
+          className="tabular settings-version-footer"
+          onClick={handleVersionTap}
         >
-          哀鸿 · 雪落无声 v{typeof __APP_VERSION__ !== 'undefined' ? __APP_VERSION__ : '0.9.4'} · 故事基线 {session.snapshot?.story_version || STORY_VERSION}
+          哀鸿 · 雪落无声 v{typeof __APP_VERSION__ !== 'undefined' ? __APP_VERSION__ : '0.9.4'} · 剧本 {session.snapshot?.story_version || STORY_VERSION}
         </div>
       </div>
     </div>

@@ -14,6 +14,7 @@ import { displayBlocks } from "../domain/expression.js";
 import { SqliteRepository } from "../storage/index.js";
 import type { StoryTransaction } from "../storage/index.js";
 import { submit } from "./commands.js";
+import { retryBusy, runtimeFailure } from "./recovery.js";
 import { JobRunner, recordRejectedProposal } from "./jobs.js";
 import { failure, GameRuntimeError, loadBranch, loadCampaign, loadCandidate, loadTurn, snapshot, turnDetail } from "./projection.js";
 import type { AttemptRow, BranchRow, CampaignRow, CandidateRow } from "./records.js";
@@ -81,7 +82,7 @@ export async function createDevelopmentGameRuntime(options: RuntimeOptions): Pro
 async function initializeRuntime(options: InternalRuntimeOptions, initialState: WorldState, development = false) {
   const repo = new SqliteRepository(options.sqlite);
   try { await repo.initialize(); }
-  catch { throw new GameRuntimeError(failure("STORAGE_ERROR")); }
+  catch (error) { throw new GameRuntimeError(runtimeFailure(error, "open")); }
   const index = createStoryIndex(options.storySource);
   const models = createModelService(options.http, options.secrets, undefined, options.builtinWriters);
   const archives = new SaveArchives(repo, options.secrets);
@@ -96,10 +97,11 @@ async function initializeRuntime(options: InternalRuntimeOptions, initialState: 
           message: "这局的完整备份超出了当前设备能处理的大小。本机存档仍可继续游玩。",
         });
       }
-      throw new GameRuntimeError(failure("STORAGE_ERROR"));
+      throw new GameRuntimeError(runtimeFailure(error, "runtime"));
     }
   };
   const transaction = <T>(work: (tx: StoryTransaction) => Promise<T>) => safe(() => repo.transaction(work));
+  const read = <T>(work: (tx: StoryTransaction) => Promise<T>) => safe(() => retryBusy(() => repo.transaction(work)));
   const modelSettings = createModelSettingsStore(repo, options.secrets, options.http);
   // Local play/history can still open when the device credential store is unavailable.
   // Model operations retry recovery before using any keys.
@@ -142,7 +144,7 @@ async function initializeRuntime(options: InternalRuntimeOptions, initialState: 
 
   const game: GameRuntimePort = {
     listCampaigns() {
-      return transaction(async (tx) => (await tx.listCampaigns<CampaignRow>()).map((row) => CampaignSummarySchema.parse(row)));
+      return read(async (tx) => (await tx.listCampaigns<CampaignRow>()).map((row) => CampaignSummarySchema.parse(row)));
     },
     renameCampaign(campaignId, title) {
       return transaction(async tx => {
@@ -171,7 +173,7 @@ async function initializeRuntime(options: InternalRuntimeOptions, initialState: 
     },
     createCampaign: (request) => createCampaign(request, initialState),
     getPlayerState(campaignId, deviceId) {
-      return transaction(async (tx) => {
+      return read(async (tx) => {
         const campaign = await loadCampaign(tx, campaignId);
         const branch = await loadBranch(tx, campaignId, campaign.active_branch_id);
         const state = await snapshot(tx, campaign, branch);
@@ -186,7 +188,7 @@ async function initializeRuntime(options: InternalRuntimeOptions, initialState: 
       });
     },
     getHistory(campaignId, branchId, cursor, limit = 40) {
-      return transaction(async (tx) => {
+      return read(async (tx) => {
         if (!Number.isInteger(limit) || limit < 1 || limit > 200) throw new GameRuntimeError(failure("INVALID_INPUT"));
         const branch = await loadBranch(tx, campaignId, branchId);
         const blocks = await publicHistory(tx, branch);
@@ -198,10 +200,10 @@ async function initializeRuntime(options: InternalRuntimeOptions, initialState: 
       });
     },
     getTurn(campaignId, turnId) {
-      return transaction(async (tx) => turnDetail(tx, await loadCampaign(tx, campaignId), await loadTurn(tx, campaignId, turnId)));
+      return read(async (tx) => turnDetail(tx, await loadCampaign(tx, campaignId), await loadTurn(tx, campaignId, turnId)));
     },
     listBranches(campaignId) {
-      return transaction(async (tx) => {
+      return read(async (tx) => {
         const campaign = await loadCampaign(tx, campaignId);
         return (await tx.list<BranchRow>("branches", campaignId)).map((row): BranchSummary => BranchSummarySchema.parse({
           branch_id: row.branch_id, label: row.label, parent_branch_id: row.parent_branch_id,

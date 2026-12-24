@@ -37,6 +37,7 @@ import {
   folderStoryConfig,
   validateStoryOverride,
   watchStoryFolder,
+  cachePackagedBooks,
   createOverlayStoryLoader,
   exportEditableStoryCopy,
   inspectStoryOverrideStatus,
@@ -105,6 +106,7 @@ const windowStatePath = path.join(dataDir, 'window-state.json');
 const storyOverridePath = path.join(dataDir, 'story-override.json');
 
 const storyRoot = resolveOfficialStoryRoot(repoRoot, app.isPackaged ? process.resourcesPath : undefined);
+let packagedBooks;
 const engineBundlePath = path.join(frontendRoot, 'dist-electron', 'engine.mjs');
 const recallEncoder = localRecall(path.join(frontendRoot, 'dist-electron', 'recall'));
 const distRoot = path.join(frontendRoot, 'dist');
@@ -509,6 +511,7 @@ let sqliteDriver = null;
 let secretStoreInstance = null;
 let packagedMigration = null;
 let runtime = null;
+let runtimeBoot = null;
 let engineModCache = null;
 let storyOverrideConfig = null;
 let storyFolderWatcher = null;
@@ -589,7 +592,20 @@ async function getSecretStore() {
 }
 
 async function ensureRuntime(forceRebuild = false) {
+  // The window can probe the host while SQLite is still opening. Join that
+  // boot instead of migrating data or activating presets twice.
+  if (runtimeBoot) {
+    if (!forceRebuild) return runtimeBoot;
+    await runtimeBoot.catch(() => {});
+    return ensureRuntime(true);
+  }
   if (runtime && !forceRebuild) return runtime;
+  if (app.isPackaged) packagedBooks ??= cachePackagedBooks(storyRoot);
+  runtimeBoot = initializeRuntime().finally(() => { runtimeBoot = null; });
+  return runtimeBoot;
+}
+
+async function initializeRuntime() {
   if (!fs.existsSync(engineBundlePath)) {
     throw new Error('Engine bundle missing. Run `npm run build:engine` first.');
   }
@@ -608,7 +624,7 @@ async function ensureRuntime(forceRebuild = false) {
     sqlite: sqliteDriver,
     http: nativeHttpTransport,
     secrets: secretStore,
-    storySource: createOverlayStoryLoader(storyRoot, getStoryOverrideConfig)
+    storySource: createOverlayStoryLoader(storyRoot, getStoryOverrideConfig, await packagedBooks)
   });
 
   // Auto-activate default built-in experience model on first launch when no API key is saved yet
@@ -1315,15 +1331,15 @@ if (!singleLock) {
       return net.fetch(pathToFileURL(safeTarget).toString());
     });
 
-    await ensureRuntime()
+    createMainWindow();
+    void ensureRuntime()
       .then(() => {
         syncStoryFolderWatcher();
-        console.log('[xueluo-desktop] Codex local SQLite engine ready:', dbPath);
+        console.log('[xueluo-desktop] local engine ready');
       })
-      .catch((err) => {
-        console.error('[xueluo-desktop] runtime init warning:', err);
+      .catch(() => {
+        console.error('[xueluo-desktop] runtime init failed');
       });
-    createMainWindow();
   });
 
   app.on('activate', () => {

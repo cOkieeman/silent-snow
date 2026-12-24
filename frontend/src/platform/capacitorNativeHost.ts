@@ -483,6 +483,9 @@ export function createMobileStorySourceLoader(
   baseDir = './xueluo-story/',
   stagedFiles?: Record<string, string>
 ): MobileStorySourceLoader {
+  // The installed assets are immutable for the life of this WebView. Only
+  // retain books that were actually requested, never a writer's live draft.
+  const installed = new Map<string, Promise<Uint8Array>>();
   const override = (path: string) => {
     const files = stagedFiles ?? getMobileStoryOverrideFiles();
     // A full legacy manual must not inherit the bundled modular manifest.
@@ -501,26 +504,34 @@ export function createMobileStorySourceLoader(
     return `${baseDir.replace(/\/+$/, '')}/${encoded}`;
   };
 
+  const readInstalled = (clean: string) => {
+    let pending = installed.get(clean);
+    if (!pending) {
+      pending = fetch(resolveAssetUrl(clean)).then(async res => {
+        if (!res.ok) throw Object.assign(new Error('Story asset unavailable'), {
+          code: res.status === 404 ? 'ENOENT' : res.status >= 500 ? 'EAGAIN' : 'EACCES'
+        });
+        return new Uint8Array(await res.arrayBuffer());
+      }).catch(err => {
+        installed.delete(clean);
+        throw err;
+      });
+      installed.set(clean, pending);
+    }
+    return pending;
+  };
   return {
     async readText(relPath: string): Promise<string> {
       const clean = relPath.replace(/\\/g, '/').replace(/^\/+/, '');
       const content = override(clean);
       if (typeof content === 'string') return content;
-      const res = await fetch(resolveAssetUrl(clean));
-      if (!res.ok) {
-        throw new Error(`Story asset unreadable (${res.status}): ${relPath}`);
-      }
-      return res.text();
+      return new TextDecoder().decode(await readInstalled(clean));
     },
     async readBytes(relPath: string): Promise<Uint8Array> {
       const clean = relPath.replace(/\\/g, '/').replace(/^\/+/, '');
       const content = override(clean);
       if (typeof content === 'string') return new TextEncoder().encode(content);
-      const res = await fetch(resolveAssetUrl(clean));
-      if (!res.ok) {
-        throw new Error(`Story asset unreadable (${res.status}): ${relPath}`);
-      }
-      return new Uint8Array(await res.arrayBuffer());
+      return (await readInstalled(clean)).slice();
     }
   };
 }
@@ -823,7 +834,11 @@ export function getOrCreateMobileEngineRuntime(): Promise<DynamicCodexRuntime> {
     mobileRuntimePromise = (async () => {
       const engineUrl = new URL('./android-engine.mjs', window.location.href).href;
       const recallUrl = new URL('./recall/worker-web.js', engineUrl);
-      const mod = (await import(/* @vite-ignore */ engineUrl)) as {
+      const [engine, profiles] = await Promise.all([
+        import(/* @vite-ignore */ engineUrl),
+        loadMobileBuiltinProfiles()
+      ]);
+      const mod = engine as {
         createDevelopmentGameRuntime: (ports: {
           builtinWriters: BuiltinModelRecord[];
           sqlite: MobileSqliteDriver;
@@ -835,7 +850,6 @@ export function getOrCreateMobileEngineRuntime(): Promise<DynamicCodexRuntime> {
       };
       const sqlite = mobileSqliteSingleton ?? (await createCapacitorSqliteDriver('xueluo_local'));
       mobileSqliteSingleton = sqlite;
-      const profiles = await loadMobileBuiltinProfiles();
       const rt = await mod.createDevelopmentGameRuntime({
         builtinWriters: profiles,
         sqlite,

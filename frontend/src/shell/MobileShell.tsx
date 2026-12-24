@@ -164,8 +164,8 @@ export function MobileShell({ session }: MobileShellProps) {
                 triggerHaptic('light');
                 updatePrefs({ theme: prefs.theme === 'paper' ? 'ink' : 'paper' });
               }}
-              aria-label={prefs.theme === 'paper' ? '切至寒夜墨卷' : '切至宣纸日卷'}
-              title={prefs.theme === 'paper' ? '切至寒夜墨卷' : '切至宣纸日卷'}
+              aria-label={prefs.theme === 'paper' ? '切换墨卷主题' : '切换宣纸主题'}
+              title={prefs.theme === 'paper' ? '切换墨卷主题' : '切换宣纸主题'}
             >
               {prefs.theme === 'paper' ? <IconMoon size={16} /> : <IconSun size={16} />}
             </button>
@@ -370,7 +370,7 @@ export function MobileShell({ session }: MobileShellProps) {
               onOpenStatus={() => setStatusOpen(true)}
               onSyncConflict={() => void session.syncAfterConflict()}
               onRetryOperation={() => void session.retryFailedCommand()}
-              onOpenModelSettings={() => setSection('settings')}
+              onOpenModelSettings={session.openModelSettings}
               onDismissError={() => session.setErrorBanner(null)}
               showQuickPrompts={prefs.developerMode}
               suppressQuickPrompts={openingStepping}
@@ -550,7 +550,7 @@ export function MobileShell({ session }: MobileShellProps) {
                       onClick={() => updatePrefs({ theme: prefs.theme === 'paper' ? 'ink' : 'paper' })}
                     >
                       {prefs.theme === 'paper' ? <IconMoon size={16} /> : <IconSun size={16} />}
-                      <span>{prefs.theme === 'paper' ? '切至寒夜墨卷' : '切至宣纸日卷'}</span>
+                      <span>{prefs.theme === 'paper' ? '切换墨卷主题' : '切换宣纸主题'}</span>
                     </button>
                   </div>
                 </motion.div>
