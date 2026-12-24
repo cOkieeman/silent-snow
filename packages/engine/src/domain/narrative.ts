@@ -344,7 +344,7 @@ function checkDecision(context: StoryContext, proposal: NarrativeProposal) {
 
 // Only an explicit host ruling designates the scripted rescue. The displayed
 // bonuses belong to this performance, never to a die or a permanent stat.
-function validateIceRescue(context: StoryContext, proposal: NarrativeProposal) {
+function validateIceRescue(context: StoryContext, proposal: NarrativeProposal, warn?: (reason: string) => void) {
   const { state, command } = context;
   const change = proposal.ruling;
   const narration = proposal.blocks.filter(b => b.kind === "narration").map(b => b.text).join("\n").replace(/\*/gu, "");
@@ -364,7 +364,9 @@ function validateIceRescue(context: StoryContext, proposal: NarrativeProposal) {
         !/折返|退回|原路|回宴|回台|绕岸|改道|不上冰|下冰回/u.test(command.payload.text))
       throw new InvalidProposal("Ice rescue skipped before landing");
     // Reject a performed but unrecorded rescue. Never infer a state change from prose.
-    if (/[+＋]\s*10(?!\d)/u.test(narration) && /加值合计\s*\d/u.test(narration) && narration.includes("把骰子收起来")) {
+    const performance = proposal.blocks.map(b => b.text).join("\n").replace(/\*/gu, "");
+    if (/[+＋]\s*10(?!\d)/u.test(performance) && /加值(?:合计|总计|共计)|你已(?:经)?成功了/u.test(performance) &&
+        /把骰子收起来|收起骰子|把骰子收好/u.test(performance)) {
       throw new InvalidProposal("Ice rescue performance missing ruling");
     }
     return;
@@ -375,19 +377,30 @@ function validateIceRescue(context: StoryContext, proposal: NarrativeProposal) {
       proposal.response_point.type !== "free_action") {
     throw new InvalidProposal("Ice rescue must end once on the ice without a roll or ending");
   }
-  if (!/难度(?:二十|20)[\s\S]*加值合计[\s\S]*把骰子收起来[\s\S]*你已经成功了[\s\S]*(?:抱|拥)/u.test(narration)) {
-    throw new InvalidProposal("Ice rescue must finish the difficulty twenty performance and embrace");
-  }
+  // The scripted sequence, never a guessed outcome, determines the total.
   const scores = [...narration.matchAll(/[+＋]\s*(\d{1,2})(?!\d)/gu)];
-  const totals = [...narration.matchAll(/加值合计\s*(\d+)/gu)];
   const sum = scores.reduce((total, match) => total + Number(match[1]), 0);
-  // §5.8 permits omitting only the shared moment just before the final +10.
   const sequence = scores.map(match => match[1]).join(",");
-  if ((sequence !== "3,2,2,3,10" && sequence !== "3,2,2,3,3,10") ||
-      totals.length !== 1 || Number(totals[0]![1]) !== sum ||
-      totals[0]!.index! < scores.at(-1)!.index!) {
+  if (sequence !== "3,2,2,3,10" && sequence !== "3,2,2,3,3,10")
     throw new InvalidProposal("Ice rescue needs narration bonuses ending in +10 and the correct 加值合计");
+  const totals = [...narration.matchAll(/加值(?:合计|总计|共计)/gu)];
+  if (totals.length > 1 || (totals[0] && totals[0].index! < scores.at(-1)!.index!))
+    throw new InvalidProposal("Ice rescue has ambiguous arithmetic");
+  const parts = proposal.blocks.filter(b => b.kind === "narration");
+  const closing = parts.find(b => /^[「“『\s*]*(?:把骰子收起来|收起骰子|把骰子收好)(?:吧)?[。！!」”』\s*]*$/u.test(b.text));
+  for (const b of parts) {
+    b.text = b.text.replace(/加值(?:合计|总计|共计)[：: \t*]*(?:[0-9０-９]{1,3}|二十[一二三四五六七八九]?)(?=[分点。！!」”』\s*]|$)/u,
+      m => m.replace(/合计|总计|共计/u,"合计").replace(/(?:[0-9０-９]+|二十[一二三四五六七八九]?)$/u,String(sum)))
+      .replace(/^([「“『\s*]*)(?:收起骰子|把骰子收好)(?:吧)?([。！!」”』\s*]*)$/u, "$1把骰子收起来吧$2")
+      .replace(/^([「“『\s*]*)你已成功了([。！!」”』\s*]*)$/u, "$1你已经成功了$2");
   }
+  if (!totals.length && closing) closing.text = "「你的加值合计 " + sum + "。」\n" + closing.text;
+  const corrected = parts.map(b => b.text).join("\n").replace(/\*/gu, "");
+  const actual = corrected.match(/加值合计[：: \t]*(\d+)/u);
+  if (!actual || Number(actual[1]) !== sum || actual.index! < scores.at(-1)!.index! ||
+      !/难度\s*(?:二十|20)(?!\d)[\s\S]*加值合计[\s\S]*把骰子收起来[\s\S]*你已经成功了[\s\S]*(?:抱|拥)/u.test(corrected))
+    throw new InvalidProposal("Ice rescue must finish the difficulty twenty performance and embrace");
+  if (corrected !== narration) warn?.("本地核对冰面演出加值与收骰台词。");
 }
 
 // Only a receipt on the host inventory ledger establishes a player handoff.
@@ -565,7 +578,7 @@ export function approveNarrative(parent: StoryContext, raw: unknown, warn?: (rea
     return { proposal, events: [], response: state.response_point };
   }
 
-  validateIceRescue(context, proposal);
+  validateIceRescue(context, proposal, warn);
   const changes = changesFor(proposal, state);
   preserveSleepProgress(state, changes);
   // A message may reach the player this turn. Only an explicit public fact

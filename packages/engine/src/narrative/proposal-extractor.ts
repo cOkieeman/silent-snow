@@ -5,7 +5,7 @@ import { InvalidProposal } from "../domain/narrative.js";
 import { DepartureEvidenceReferenceError, resolveDepartureEvidenceReferences } from "./departure-evidence.js";
 import { decodeModelOutput, discardUnavailablePresentation, ModelOutputSyntaxError, syntaxCorrection } from "./model-output.js";
 import { summarizeZodIssues } from "./diagnostics.js";
-import { departureEvidenceInstructions } from "./prompt-instructions.js";
+import { appointmentFormat, departureEvidenceInstructions } from "./prompt-instructions.js";
 import {
   canonicalSource, forwardQuestionCorrection, ProposalRejection, validateProposal,
 } from "./proposal-validator.js";
@@ -197,6 +197,7 @@ export async function extractProposal(text: string, blocks: NarrativeProposal["b
       const reason = parsed.success ? "unexpected top-level fields" : summarizeZodIssues(parsed.error.issues);
       throw new ProposalRejection("proposal malformed ruling: " + reason,
         "只返回一个 ruling 对象，建议行动可放在顶层 suggested_actions。时间、回应点和状态一律放入 ruling。检查 ruling 内的字段和类型：" + reason +
+        (reason.includes("$.appointments") ? "。" + appointmentFormat : "") +
         (reason.includes("$.memories") ? '。memories 每项格式 {"npc":"角色编号","fact":"实际得知的事","shared":true}，双方都知道才用 true，没有新记忆填 []。' : ""));
     }
     return hostProposal(ctx, blocks, { ...parsed.data, suggested_actions: parsed.data.suggested_actions ?? metadata.suggested_actions }, waitedMinutes);

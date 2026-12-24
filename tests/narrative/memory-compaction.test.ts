@@ -40,6 +40,18 @@ async function prefix(length = 24, midnight = 0) {
   return ctx;
 }
 
+it("normalizes a bracketed reflection date but never supplies or changes the date",async()=>{
+  const ctx=await prefix();
+  const omitted:string[]=[];
+  const read=(note:string)=>compactMemory(ctx,none,async()=>JSON.stringify({...answer,pianpian_reflection:note}),
+    undefined,reason=>omitted.push(reason));
+  expect((await read(reflection.replace("【二月十四】","[二月十四]")))?.reflection_notes).toEqual([reflection]);
+  for(const date of ["[二月十三]",""]) {
+    expect((await read(reflection.replace("【二月十四】",date)))?.reflection_notes).toBeUndefined();
+  }
+  expect(omitted).toEqual(["心境时日或依据不符","心境时日或依据不符"]);
+});
+
 it("isolates a mixed batch before extraction and attaches only observations from the adopted parent", async () => {
   const ctx = await prefix();
   ctx.history.push({ candidate_id: "ooc", block_id: "aside", turn_id: "aside", kind: "ooc_answer", text: "场外回答", seq: 0 });

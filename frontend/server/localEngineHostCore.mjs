@@ -375,14 +375,16 @@ export function createLocalEngineRequestHandler({
             // An optional offline model must never prevent a preview from opening.
           }
         }
+        const profiles = getAllowedBuiltinProfiles();
         const rt = await engineModCache.createDevelopmentGameRuntime({
+          builtinWriters: profiles,
           recallEncoder,
           sqlite: sqliteDriver,
           http: createLocalHttpTransport(),
           secrets: secretStore,
           storySource: createOverlayStoryLoader(storyRoot, () => storyOverrideConfig)
         });
-        const builtin = resolveBuiltinProfile(getAllowedBuiltinProfiles());
+        const builtin = resolveBuiltinProfile(profiles);
         if (builtin) {
           try {
             const cur = await rt.getModelConfig();

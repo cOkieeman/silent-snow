@@ -65,6 +65,25 @@ export function checkAttribution(ctx: StoryContext, blocks: Blocks, ruling?: Cha
   if (command.command_type !== "player_action" || ctx.decision || ctx.fate) return;
   const input = command.payload.text;
   const action = input.replace(/「[^」]*」|“[^”]*”|『[^』]*』|"[^"]*"/gu, "。");
+  // A room or a meal can include routine settlement. Protect an explicit
+  // refusal or spending limit, not a guessed maximum based on an old quote.
+  const limit = /不补钱|不再加钱|(?:只(?:能|肯|有|付)|最多|至多|不超过)[一二两三四五六七八九十百千零\d]+文/u.test(input);
+  const refusal = /只问价|只问问|先不买|不买了|不付钱|不住了|只是问问/u.test(input);
+  // Asking a host about availability alone does not book the room. A
+  // conditional instruction ("有就住下") still leaves the author free to settle.
+  const roomInquiry = /(?:有|还剩|可有|剩下).{0,12}(?:空房|空屋|客房|房间)(?:了)?(?:吗|么|没|否|[?？])/u.test(input) &&
+    !/住下|住一|住上|要一间|就要|订|定下|开一间|留一间|付|交钱|掏钱|结账|有就住|有便住/u.test(input);
+  if ((roomInquiry || refusal) && blocks.some(b => b.kind === "narration" &&
+      /(?:^|[，。！\n])你(?:便|就|随即|当即|点头)?(?:交|付|结清|缴)(?:清|足|了|过)?(?:了)?(?:一晚(?:的)?|[一二两三四五六七八九十百千零\d]+文(?:的)?)?房(?:钱|费)(?![，,]?(?:就能|才|便可|就可|方可|再说|了吗|了么|[?？]))/u.test(b.text))) {
+    throw new ProposalRejection("context boundary: unauthorized payment",
+      "玩家尚未同意租房。保留掌柜的回答和报价，停在询问处，交还自由行动，不代付房钱或入住。");
+  }
+  if ((limit || refusal) && blocks.some(b => b.kind === "narration" &&
+      (/(?:^|[，。！\n])你(?:便|就|又|只好|只得)?(?:补足|补齐|补上|追加|另付|又数出|再掏出)(?:了)?(?:房钱|房费|饭钱|钱|余款|差价|差额|银子|铜钱|[一二两三四五六七八九十百千零\d]+文)/u.test(b.text) ||
+       (refusal && /你(?:就|便)?(?:付清|交割|付了|数出|掏出.{0,6}文)/u.test(b.text))))) {
+    throw new ProposalRejection("context boundary: unauthorized payment",
+      "核对玩家明确的拒绝或支出上限，不擅自补差或改变购买决定。");
+  }
   // Looking closer may include ordinary, reversible gestures. Respect a
   // player's explicit refusal to touch anything, not a guessed prohibition.
   if (contradictsHandling(action, blocks)) {
@@ -138,10 +157,6 @@ export function checkAttribution(ctx: StoryContext, blocks: Blocks, ruling?: Cha
       throw new ProposalRejection("context boundary: unattributed exchange",
         "面对面有人答话却没有标明说话者。核清谁回答，已辨认的翩翩用 pianpian，若是别人插话，请在旁白里交代发话者并用其公开称呼。");
     }
-    if (!speech.length && /等(?:着)?(?:她|林?翩翩)(?:亲口|当面)?(?:回答|答复|回话|开口)/u.test(action) &&
-        /(?:她|翩翩)/u.test(directions) && !/不愿|不肯|拒绝|不便|打断|不能出声|转身离去|摇头|摆手|噤声|昏|失声|哭/u.test(directions))
-      throw new ProposalRejection("context boundary: unfinished exchange",
-        "玩家已明确停下等对方答话。接住这个问题，让当事人按亲历开口或明确表达不愿作答，不要只写开口前的停顿。");
   }
   const first = blocks.findIndex(b => b.kind === "dialogue");
   const response = blocks[first];
@@ -208,6 +223,56 @@ function addressesBystander(lead: Blocks[number] | undefined) {
   return !/^(?:你|您|知宥|方知宥)/u.test(target) || /^(?:你|您|知宥|方知宥)(?:身[旁边后]|旁边|背后)的/u.test(target);
 }
 
+// Reuse the exact words that are already on screen. A question mark alone,
+// a rhetorical question or a line directed elsewhere cannot create a pause.
+export function alignPendingAnswer(ctx: StoryContext, proposal: NarrativeProposal) {
+  const { blocks, response_point: point } = proposal;
+  if (ctx.command.command_type !== "player_action" || ctx.decision || ctx.fate || ctx.fact_edit ||
+      proposal.decision || !proposal.ruling || proposal.ruling.request_fate || proposal.ruling.ending) return;
+  const repair = alignSpokenQuestion(ctx.command.payload.text, proposal);
+  // A decorative prompt must not turn a bystander's line or a non-question
+  // into a player obligation. Do not discard the prose or claim an answer.
+  if (point.type === "npc_question_pending" && !proposal.ruling.sleep) {
+    try {
+      checkPendingAnswer(ctx, proposal);
+    } catch (error) {
+      if (!(error instanceof ProposalRejection) ||
+          !["context boundary: question for bystander", "context boundary: ungrounded pending question",
+            "context boundary: player question", "context boundary: mismatched pending quote"].includes(error.internalReason ?? "")) throw error;
+      proposal.response_point = { type:"free_action" };
+      return "unverified_prompt";
+    }
+  }
+  return repair;
+}
+
+function alignSpokenQuestion(action: string, proposal: NarrativeProposal) {
+  const { blocks, response_point: point } = proposal;
+  const spoken = blocks.filter(b => b.kind === "dialogue");
+  const last = spoken.at(-1);
+  if (!last?.speaker || last.speaker === "unknown" || last.speaker === "player" || last.text.length > 4096 ||
+      spoken.filter(b => /[?？]/u.test(b.text)).length !== 1 || !/[?？][」』”"]?\s*$/u.test(last.text)) return;
+  const i = blocks.indexOf(last);
+  if (addressesBystander(blocks[i-1])) return;
+  if (point.type === "npc_question_pending") {
+    // Only match whole utterances. Never change a word or join fragments.
+    const canonical = (s: string) => s.trim().replace(/^[「『“"]|[」』”"]$/gu, "")
+      .replace(/[ \t]/gu, "").replace(/\?/gu,"？").replace(/,/gu,"，").replace(/\.{3}/gu,"…");
+    if (!last.text.includes(point.question) && canonical(point.question) === canonical(last.text)) {
+      point.question = last.text;
+      return "question_punctuation";
+    }
+    return;
+  }
+  if (point.type !== "free_action" || /难道|何必|岂|怎会|哪能|怎么会|自言自语|反问/u.test(last.text) ||
+      action.includes(last.text.replace(/^[「『“"]|[」』”"]$/gu,""))) return;
+  const tail = blocks.slice(i+1);
+  if (tail.length !== 1 || tail[0]?.kind !== "narration" ||
+      !/^(?:(?:她|他|翩翩)(?:看着你|望着你|停下来|停住)?[，,]?)?(?:静静地?)?等(?:着)?你(?:回答|答话|作答|答复|回话|答|开口)[。…！]?\s*$/u.test(tail[0].text)) return;
+  proposal.response_point = { type: "npc_question_pending", question: last.text };
+  return "explicit_reply";
+}
+
 // Never create a response point from a question mark. Return the matter to
 // the host only when its own closing sentence explicitly waits for the player.
 export function checkPendingAnswer(ctx: StoryContext, proposal: NarrativeProposal) {
@@ -271,6 +336,9 @@ export function checkPendingAnswer(ctx: StoryContext, proposal: NarrativeProposa
     }
     return;
   }
+  // A free action already stops for input. An omitted question marker
+  // alone must never cost a rewrite or force the player to answer.
+  if (proposal.response_point.type === "free_action") return;
   const i = proposal.blocks.map(b => b.kind).lastIndexOf("dialogue");
   const question = proposal.blocks[i];
   if (!question) return;

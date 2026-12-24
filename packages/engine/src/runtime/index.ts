@@ -8,7 +8,7 @@ import type { HttpTransport, RecallEncoder, SecretStore, SqliteDriver, StorySour
 import { openingState } from "../domain/reducer.js";
 import { createModelNarrator } from "../narrative/index.js";
 import { batchedRecallEncoder } from "../narrative/evidence-recall.js";
-import { createModelService, defaultModelTimeoutSeconds, ModelError } from "../providers/index.js";
+import { createModelService, defaultModelTimeoutSeconds, ModelError, type BuiltinWriter } from "../providers/index.js";
 import { createStoryIndex } from "../retrieval/index.js";
 import { displayBlocks } from "../domain/expression.js";
 import { SqliteRepository } from "../storage/index.js";
@@ -25,6 +25,8 @@ import { commitDirect, emit, newCampaign, updateBranch } from "./transitions.js"
 import { customCheckpoint, developmentCheckpoint, type DevelopmentGameRuntime } from "./development-checkpoints.js";
 
 export interface RuntimeOptions {
+  /** Trusted host presets only. Never stored in the campaign or exposed by the runtime port. */
+  builtinWriters?: readonly BuiltinWriter[];
   sqlite: SqliteDriver;
   http: HttpTransport;
   secrets: SecretStore;
@@ -81,7 +83,7 @@ async function initializeRuntime(options: InternalRuntimeOptions, initialState: 
   try { await repo.initialize(); }
   catch { throw new GameRuntimeError(failure("STORAGE_ERROR")); }
   const index = createStoryIndex(options.storySource);
-  const models = createModelService(options.http, options.secrets);
+  const models = createModelService(options.http, options.secrets, undefined, options.builtinWriters);
   const archives = new SaveArchives(repo, options.secrets);
   const safe = async <T>(work: () => Promise<T>): Promise<T> => {
     try { return await work(); }

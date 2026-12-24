@@ -115,7 +115,22 @@ it("allows landing after the breakout without staging Zhiyou's rescue", () => {
   expect(() => approveNarrative(ctx, { ...proposal, ruling: { ice_rescue: true } })).toThrow(InvalidProposal);
 });
 
-it("rejects a conflicting die, bad sum, or misplaced last bonus only for a declared performance", async () => {
+it("normalizes arithmetic and standalone script lines only after the full bonus sequence", async () => {
+  const { wire } = await performance("theatre");
+  const canonical = parseWriterDraft(wire);
+  for (const change of [wire.replace("合计 23","合计 20"), wire.replace("合计 23","总计 二十三"),
+      wire.replace("把骰子收起来吧","收起骰子吧").replace("你已经成功了","你已成功了")]) {
+    const d = parseWriterDraft(change);
+    const result = approveNarrative(ctx,hostProposal(ctx,d.blocks,d.ruling!));
+    expect(result.proposal.blocks).toEqual(canonical.blocks);
+    expect(result.proposal.ruling?.ice_rescue).toBe(true);
+  }
+  const noTotal = canonical.blocks.filter(b=>!b.text.includes("加值合计"));
+  const result = approveNarrative(ctx,hostProposal(ctx,noTotal,canonical.ruling!));
+  expect(result.proposal.blocks.map(b=>b.text).join("\n")).toBe(canonical.blocks.map(b=>b.text).join("\n"));
+});
+
+it("rejects a conflicting die, missing scene beat or wrong bonus for a declared performance", async () => {
   const { wire } = await performance("theatre");
   const draft = parseWriterDraft(wire);
   const p = hostProposal(ctx, draft.blocks, draft.ruling!);
@@ -124,8 +139,11 @@ it("rejects a conflicting die, bad sum, or misplaced last bonus only for a decla
     action_summary: "爬出冰窟", success_stakes: "爬上冰面。", failure_stakes: "没能爬上来。" } })).toThrow(InvalidProposal);
   expect(() => approveNarrative(ctx, { ...p, ruling: { ...p.ruling, request_fate: true } })).toThrow(InvalidProposal);
   expect(() => approveNarrative(ctx, { ...p, ruling: {} })).toThrow(InvalidProposal);
+  // A misplaced dialogue block cannot bypass the missing-ruling guard.
+  const split = p.blocks.map(b => b.text.includes("+10") ? { ...b, kind: "dialogue" as const, speaker: "pianpian" as const } : b);
+  expect(() => approveNarrative(ctx, { ...p, blocks: split, ruling: {} })).toThrow("Ice rescue performance missing ruling");
   for (const changed of [wire.replace("紧紧抱住了你", "望着你"), wire.replace("把骰子收起来吧", "再掷一次"),
-    wire.replace("合计 23", "合计 20"), wire.replace("+10。", "+11。").replace("合计 23", "合计 24"),
+    wire.replace("合计 23", "合计 23。加值合计 20"), wire.replace("+10。", "+11。").replace("合计 23", "合计 24"),
     wire.replace("+2。", "……").replace("合计 23", "合计 21")]) {
     const bad = parseWriterDraft(changed);
     expect(() => approveNarrative(ctx, hostProposal(ctx, bad.blocks, bad.ruling!))).toThrow(InvalidProposal);

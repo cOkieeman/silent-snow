@@ -601,7 +601,9 @@ async function ensureRuntime(forceRebuild = false) {
   if (!sqliteDriver) {
     sqliteDriver = new ElectronSqliteDriver(dbPath);
   }
+  const profiles = loadBuiltinProfiles(frontendRoot);
   runtime = await engineModCache.createDevelopmentGameRuntime({
+    builtinWriters: profiles,
     recallEncoder,
     sqlite: sqliteDriver,
     http: nativeHttpTransport,
@@ -610,7 +612,7 @@ async function ensureRuntime(forceRebuild = false) {
   });
 
   // Auto-activate default built-in experience model on first launch when no API key is saved yet
-  const builtin = resolveBuiltinProfile(loadBuiltinProfiles(frontendRoot));
+  const builtin = resolveBuiltinProfile(profiles);
   if (builtin) {
     try {
       const current = await runtime.getModelConfig();

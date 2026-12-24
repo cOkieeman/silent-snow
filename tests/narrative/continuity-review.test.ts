@@ -104,11 +104,12 @@ it("requests clarification of an unlabelled answer with embedded speaker directi
   expect(() => checkAttribution(ctx, [{...lead, text: "客人，茶钱。"}, reply])).not.toThrow();
 });
 
-it("asks the host to resolve a missing answer point only on an explicit wait", () => {
+it("accepts a free response to an explicit wait but still prevents automatic continuation", () => {
   const ctx = context("我在等候。");
   const proposal: NarrativeProposal = { blocks: [speak("你要见谁？"), narrate("门房拢了拢衣袖，等着你回话。")],
     events: [], response_point: { type: "free_action" }, sources: [] };
-  expect(() => checkPendingAnswer(ctx, proposal)).toThrow();
+  expect(() => checkPendingAnswer(ctx, proposal)).not.toThrow();
+  expect(() => checkPendingAnswer(ctx, { ...proposal, response_point:{ type:"continue_allowed" } })).toThrow();
   expect(() => checkPendingAnswer(ctx, { ...proposal, response_point: { type: "npc_question_pending", question: "你要见谁？" } })).not.toThrow();
   for (const end of ["他没有等你回答。", "还不等你回话。", "他像在等着你答话。", "他等着掌柜答话。", "他转身进屋去了。"]) {
     expect(() => checkPendingAnswer(ctx, { ...proposal, blocks: [speak("怎么会？"), narrate(end)] })).not.toThrow();
@@ -155,7 +156,8 @@ it("checks an explicit postposed speaker attribution against the dialogue label"
 it("distinguishes a direct terminal inquiry from an exclamation", () => {
   const ctx = context("我低声说想请他指路。");
   const p: NarrativeProposal = { blocks: [speak("您要往哪里去？")], events: [], response_point: { type: "free_action" }, sources: [] };
-  expect(() => checkPendingAnswer(ctx, p)).toThrow();
+  expect(() => checkPendingAnswer(ctx, p)).not.toThrow();
+  expect(() => checkPendingAnswer(ctx, { ...p, response_point:{ type:"continue_allowed" } })).toThrow();
   expect(() => checkPendingAnswer(ctx, { ...p, blocks: [speak("您哪里还走得动？")] })).not.toThrow();
 });
 
@@ -169,7 +171,7 @@ it("does not make a bystander answer another person's question", () => {
     expect(listen(lead), lead).not.toThrow();
   }
   for (const lead of ["掌柜问你：", "掌柜转头问道：", "掌柜转向伙计，又回头问知宥：", "掌柜朝你问了句：", "掌柜看向船夫又问了你一句："]) {
-    expect(listen(lead), lead).toThrow(expect.objectContaining({ internalReason: "context boundary: direct inquiry" }));
+    expect(listen(lead), lead).not.toThrow();
   }
 });
 
@@ -247,7 +249,8 @@ it("does not replay a completed entrance or reject an explicit recap", () => {
 it("recognises waiting for an answer after a clarifying remark", () => {
   const proposal: NarrativeProposal = { blocks: [speak("您是哪位？此地是内院。"), narrate("他侧过身，等你开口。")],
     events: [], response_point: { type: "free_action" }, sources: [] };
-  expect(() => checkPendingAnswer(context("我走上前去。"), proposal)).toThrow();
+  expect(() => checkPendingAnswer(context("我走上前去。"), proposal)).not.toThrow();
+  expect(() => checkPendingAnswer(context("我走上前去。"), {...proposal,response_point:{type:"continue_allowed"}})).toThrow();
 });
 
 it("requests a name for an ambiguous face-to-face reply without guessing who spoke", () => {
@@ -292,7 +295,7 @@ it("resolves the full direct exchange, keeping interruption and refusal possible
   const ctx = context("我向翩翩问道：「这里几时打烊？」我等她开口。");
   ctx.state = { ...ctx.state, identity_known: true, visibility: "face_to_face" };
   const answer = { kind: "dialogue" as const, speaker: "pianpian" as const, text: "到时候再来吧。" };
-  expect(() => checkAttribution(ctx, [narrate("翩翩听完才慢慢转过脸。")])).toThrow("INVALID_PROPOSAL");
+  expect(() => checkAttribution(ctx, [narrate("翩翩听完才慢慢转过脸。")])).not.toThrow();
   expect(() => checkAttribution(ctx, [narrate("翩翩摇头，不愿说。")])).not.toThrow();
   expect(() => checkAttribution(ctx, [{kind:"dialogue", text:"天黑。"}, narrate("她答得很轻。"), answer])).toThrow();
   expect(() => checkAttribution(ctx, [narrate("她轻轻笑了。"), { ...answer, speaker: "unknown" }])).toThrow();

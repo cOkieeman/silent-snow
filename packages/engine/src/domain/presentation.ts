@@ -12,13 +12,15 @@ export function approveCues(proposal: NarrativeProposal, context: StoryContext, 
   // A validated rescue ends with the embrace even if the model omitted presentation.
   if (proposal.ruling?.ice_rescue) selected.splice(0, selected.length, "cg14");
   const narration = blocks.filter(block => block.kind === "narration").map(block => block.text).join("\n");
+  const descended = /走下|步下|退下|下了(?:木|高|戏)?台|下台|离台|下场/u.test(narration) ||
+    /(?:曲终|曲子.{0,5}奏完|舞毕|舞曲.{0,4}终|最后一声|一曲终了|笛声(?:落定|收住))[\s\S]{0,140}(?:台阶|木台|台沿|木阶).{0,16}(?:走了下[来去]|拾级而下|缓步而下|沿阶而下)/u.test(narration);
   const approval: IllustrationApproval = { selected, approved: null, blocked: [] };
   const ooc = context.command.command_type === "ooc_question";
   for (const id of selected) {
     const suggestion = proposal.presentation?.find(item => item.kind === id);
-    const conflict = (id === "cg11" && (!/(?:走下|步下|退下|下了|走了下去|下台|离台|下场)/u.test(narration) ||
-      /(?:没见|未见|没看见|未看见|尚未|还没|不曾).{0,8}(?:下台|走下|步下|下了台)/u.test(narration))) ||
-      (id === "cg14" && (pursuerFallsThroughIce(narration) || !/抱|相拥|拥住/u.test(narration))) ||
+    const conflict = (id === "cg11" && (!descended ||
+      /(?:没见|未见|没看见|未看见|尚未|还没|不曾|并未|没有)[^，。；！？\n]{0,18}(?:下台|走下|步下|下了(?:木|高|戏)?台|走了下[来去]|拾级而下|缓步而下|沿阶而下)/u.test(narration))) ||
+      (id === "cg14" && (!proposal.ruling?.ice_rescue || pursuerFallsThroughIce(narration) || !/抱|相拥|拥住/u.test(narration))) ||
       (id === "cg15" && /只听说|托人问候|未见到她|没见到她/u.test(narration)) ||
       // A reunion can set together=true even when the two escaped separately.
       id === "cg12" && (context.state.ending?.outcome === "HE" ||

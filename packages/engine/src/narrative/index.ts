@@ -9,13 +9,14 @@ import type { StoryIndex } from "../retrieval/index.js";
 import type { TurnPromptUsage, TurnSourceTrace } from "../runtime/development-checkpoints.js";
 import { buildStoryContext, maxNarrativePromptCharacters, type NarrativeTrace } from "./context-builder.js";
 import { summarizeZodIssues } from "./diagnostics.js";
-import { targeted, type TargetedRepair } from "./targeted-repair.js";
+import { planReferenceRepair, targeted, type TargetedRepair } from "./targeted-repair.js";
 import { storyStageFor, closedDayFor } from "../domain/story-stage.js";
 import { planLocationRepair } from "./location-repair.js";
 import { decodeModelOutput } from "./model-output.js";
 import { reviewVisibility, suggestionText, withCompaction } from "../domain/narrative.js";
-import { actionForReview, evidenceConflict, ledgerConflict, reviewLedger, reviewInstruction, reviewSources, sceneForReview } from "./continuity-review.js";
+import { actionForReview, alignPendingAnswer, evidenceConflict, ledgerConflict, reviewLedger, reviewInstruction, reviewSources, sceneForReview } from "./continuity-review.js";
 import { compactMemory } from "./memory-compaction.js";
+import { alignAppointmentMinute } from "./event-tracking.js";
 import { annotationInstructions } from "./prompt-instructions.js";
 import { annotateProposal, dialogueReference, extractProposal, hostProposal, languageRepairInstruction } from "./proposal-extractor.js";
 import { ProposalRejection, validateProposal } from "./proposal-validator.js";
@@ -131,7 +132,8 @@ export function createModelNarrator(
       const pendingCompaction = prompt.writer.system.length + prompt.writer.user.length <= maxNarrativePromptCharacters
         ? await compactMemory(ctx, prompt.excluded, settings ? (system, user, abort) =>
           models.generate(settings, system, user, abort, "json", "extractor",
-            onTrace ? { usage: addUsage, answer: () => {} } : undefined, { shortDeadline: true }) : undefined, signal)
+            onTrace ? { usage: addUsage, answer: () => {} } : undefined, { shortDeadline: true }) : undefined, signal,
+          reason => viewport.repair_attempts!.push({ attempt: 1, stage: "extracting", reason: "分日整理：" + reason }))
         : undefined;
       for (;;) {
         checkCancelled();
@@ -222,7 +224,10 @@ export function createModelNarrator(
                 viewport.repair_attempts!.push({ attempt: attempts.writer, stage: "writing",
                   reason: "本地修正 JSON 格式 " + kind });
               }, command.command_type === "player_action" && !ctx.decision && !ctx.fate ? command.payload.text : undefined,
-                {stage:storyStageFor(ctx.state), closedDay:closedDayFor(ctx.state)});
+                { stage: storyStageFor(ctx.state), closedDay: closedDayFor(ctx.state),
+                  firstDreamDone: ctx.state.host?.story_flags?.includes("first_dream_done"),
+                  knownFace: ctx.state.identity_known && ctx.state.visibility === "face_to_face",
+                  exchanges: ctx.state.host?.exchanges ?? [] });
             } catch (error) {
               // One short retry can use slot two. A rejected repair always
               // leaves slot three for a fresh draft, never a second patch.
@@ -230,11 +235,15 @@ export function createModelNarrator(
                 const location = planLocationRepair(ctx, error, text);
                 if (location) pendingRepair = { ...location, kind:"location", apply:location.confirm,
                   reason:"局部修正 ruling.location，仅向原主持核对能否保留地名并省略无效背景编号。" };
+                else if (rawOutput && mode === "story") pendingRepair = planReferenceRepair(ctx, error, rawOutput);
               }
               throw error;
             }
             const rule = proposalRule(draft);
             if (rule) throw new ContentRejection(rule);
+            if (draft.ruling && !draft.ruling.decision && alignAppointmentMinute(ctx, draft.blocks, draft.ruling)) {
+              viewport.repair_attempts!.push({ attempt: attempts.writer, stage: "writing", reason: "本地修正约定时辰换算" });
+            }
             original = draft;
             if (repair) viewport.repair_attempts!.push({ attempt: attempts.writer, stage: "writing",
               reason: repair.kind !== "location" ? repair.kind+" 补核返回，重新验证 "+repair.reason : "主持确认局部修正，保留地名与正文，省略无效背景编号。" });
@@ -256,7 +265,12 @@ export function createModelNarrator(
             if (mode === "ooc") {
               proposal = approve(validateProposal({ blocks, events: [], response_point: { type: "free_action" }, sources: [] }, ctx));
             } else if (draft.ruling) {
-              const host = hostProposal(ctx, blocks, draft.ruling, waitedMinutes);
+              let host = hostProposal(ctx, blocks, draft.ruling, waitedMinutes);
+              const aligned = alignPendingAnswer(ctx, host);
+              if (aligned) {
+                host = validateProposal(host, ctx);
+                viewport.repair_attempts!.push({ attempt: attempts.writer, stage: "writing", reason: "本地核对待答 " + aligned });
+              }
               const suggest = host.suggested_actions === undefined && !host.decision && !host.ruling?.request_fate &&
                 !ctx.fate && host.ruling?.ending?.phase !== "finished";
               // Validate before sending any prose to an optional, possibly separate endpoint.
@@ -380,7 +394,8 @@ export function createModelNarrator(
             throw error;
           }
           if (!blocked && original && attempts.writer === 1 && !pendingRepair)
-            pendingRepair = targeted(ctx,original,rejected.reason === "Absent character speech" ? rejected.reason : rejected.correction);
+            pendingRepair = targeted(ctx,original,rejected.reason === "Absent character speech" ||
+              rejected.reason === "Conflicting exchange history" ? rejected.reason : rejected.correction);
           if (repair && !blocked) viewport.repair_attempts!.push({ attempt:attempts.writer, stage:"validating",
             reason:repair.kind+" 局部复验失败，整稿重写" });
           const rewrite = blocked ? contentCorrection : writerCorrection(error, ctx);

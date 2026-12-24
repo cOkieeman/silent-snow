@@ -84,7 +84,7 @@ it.runIf(enabled)("audits the v28.2 writer, sleep transition, fork and v26.5 con
             const files = manifest.stages[expected]!;
             const active = (await Promise.all(files.map(async p => "<!-- " + p + " -->\n" + await index.fullBook(p)))).join("\n");
             const porridge = (data.原著考据摘录 ?? []).filter((r: { 摘录: string }) => r.摘录 === entry.content).length;
-            const valid = trace?.raw_system === system && trace.raw_user === user && trace.static_core_characters === 101463 &&
+            const valid = trace?.raw_system === system && trace.raw_user === user && trace.static_core_characters === core.length + people.length &&
               trace.context_mode === "segmented" && !trace.recalled_packs?.length && same(list, [expected, ...files]) &&
               system.includes(people) && split > 0 && system.slice(0, split).endsWith(core) && prefix === digest &&
               system.endsWith("#4a 当前时段台本\n" + active) && !system.includes(supplement) &&

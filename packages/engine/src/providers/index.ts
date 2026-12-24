@@ -8,6 +8,7 @@ import type { HttpTransport, SecretStore } from "@xueluo/contracts/ports";
 import { summarizeZodIssues } from "../narrative/diagnostics.js";
 
 export type ModelSettings = Omit<PublicModelConfig, "has_api_key" | "has_extractor_api_key">;
+export type BuiltinWriter = Pick<SaveModelConfigInput, "provider" | "base_url" | "model" | "api_key">;
 export type SystemPrompt = string | { stable: string; active?: string; recalled?: string };
 
 /** The canonical string is shared by the trace, budget and plain-text transports. */
@@ -245,8 +246,20 @@ function retryAfterMs(headers: Record<string, string>): number {
   return Math.max(0, Date.parse(header) - Date.now()) || 0;
 }
 
-export function createModelService(http: HttpTransport, secrets: SecretStore, defaultTimeoutMs = defaultModelTimeoutSeconds * 1000) {
+export function createModelService(http: HttpTransport, secrets: SecretStore, defaultTimeoutMs = defaultModelTimeoutSeconds * 1000,
+  builtinWriters: readonly BuiltinWriter[] = []) {
   if (!Number.isFinite(defaultTimeoutMs) || defaultTimeoutMs <= 0) throw new ModelError("INVALID_INPUT", "provider timeout setting invalid");
+  const astraBase = "https://api.iiiiitoken.com/v1";
+  const flashBase = "https://api.deepseek.com/v1";
+  const builtinKey = (base: string, name: string) => builtinWriters.find(p =>
+    p.provider === "openai_compatible" && p.base_url === base && p.model === name)?.api_key;
+  const astraKey = builtinKey(astraBase, "gpt-6.3-astra");
+  const flashKey = builtinKey(flashBase, "deepseek-flash");
+  const fallbackFor = (settings: ModelSettings | null, key: string | null) =>
+    settings?.provider === "openai_compatible" && settings.base_url === astraBase &&
+    settings.model === "gpt-6.3-astra" && settings.extractor_provider === "openai_compatible" &&
+    settings.extractor_base_url === "https://open.bigmodel.cn/api/coding/paas/v4" &&
+    settings.extractor_model === "glm-5.3" && key && key === astraKey && flashKey !== key ? flashKey : null;
   const plainJsonOnly = new Set<string>();
   const defaultThinkingOnly = new Set<string>();
   const plainSystemOnly = new Set<string>();
@@ -261,7 +274,8 @@ export function createModelService(http: HttpTransport, secrets: SecretStore, de
     observer?: GenerationObserver,
     role?: "writer" | "extractor",
     options?: GenerationOptions,
-  ) {
+    parentDeadline?: number,
+  ): Promise<string> {
     if (!key) throw new ModelError("MODEL_NOT_CONFIGURED", "provider credential missing");
     if (/[\r\n\0]/.test(key)) throw new ModelError("INVALID_INPUT", "provider credential format invalid");
     const { provider, base_url, model } = settings;
@@ -288,7 +302,10 @@ export function createModelService(http: HttpTransport, secrets: SecretStore, de
     } else {
       headers.Authorization = "Bearer " + key;
       url = route(base_url, "chat/completions", "v1");
-      body = { model, stream: false, messages: [{ role: "system", content: system }, { role: "user", content: user }] };
+      const lowEffort = url === astraBase + "/chat/completions" &&
+        (model === "gpt-6.2-sol" || model === "gpt-6.3-astra");
+      body = { model, stream: false, messages: [{ role: "system", content: system }, { role: "user", content: user }],
+        ...(lowEffort ? { reasoning_effort: "low" } : {}) };
     }
     const glm = provider === "openai_compatible" ? glmWithOptionalThinking.exec(model) : null;
     // GLM-5 can emit corrupt JSON keys with native JSON mode on long prompts.
@@ -308,9 +325,9 @@ export function createModelService(http: HttpTransport, secrets: SecretStore, de
     const controller = new AbortController();
     const cancel = () => controller.abort();
     signal?.addEventListener("abort", cancel, { once: true });
-    const deadline = performance.now() + timeoutMs;
+    const deadline = parentDeadline ?? performance.now() + timeoutMs;
     const remaining = () => Math.min(timeoutMs, Math.ceil(deadline - performance.now()));
-    const timer = setTimeout(cancel, timeoutMs);
+    const timer = setTimeout(cancel, parentDeadline === undefined ? timeoutMs : Math.max(0, remaining()));
     try {
       if (signal?.aborted) throw new ModelError("GENERATION_FAILED", "provider request cancelled");
       const interruption = () => signal?.aborted
@@ -335,7 +352,7 @@ export function createModelService(http: HttpTransport, secrets: SecretStore, de
       };
       const backoff = async (minimumDelay = 0) => {
         if (controller.signal.aborted) throw interruption();
-        if (!role || retries >= 2) return false;
+        if (!role || parentDeadline !== undefined || retries >= 2) return false;
         const delay = Math.max(250 * 2 ** retries, minimumDelay);
         if (delay >= remaining()) return false;
         retries++;
@@ -353,6 +370,14 @@ export function createModelService(http: HttpTransport, secrets: SecretStore, de
           throw error;
         }
         if (controller.signal.aborted || remaining() <= 0) throw interruption();
+        // A single writer request can change provider once. Rebuild headers and
+        // options for Flash, keeping the original deadline, abort and GLM settings.
+        const backup = result.status === 502 && role === "writer" && parentDeadline === undefined
+          ? fallbackFor(settings, key) : null;
+        if (backup) {
+          return await ask({ ...settings, base_url: flashBase, model: "deepseek-flash" },
+            backup, input, user, tokenLimit, signal, format, observer, role, options, deadline);
+        }
         if (transientStatuses.has(result.status) && await backoff(retryAfterMs(result.headers))) continue;
         // Only explicit option rejections on 400/422 can change the cached capabilities.
         if (result.status === 400 || result.status === 422) {
@@ -504,7 +529,8 @@ export function createModelService(http: HttpTransport, secrets: SecretStore, de
         settings ? readKey(credentialId(settings, "model"), settings) : null,
         endpoint ? readKey(credentialId(endpoint, "extractor"), settings) : null,
       ]);
-      const forms = keys.flatMap(key => key ? credentialForms(key) : []).sort((a, b) => b.length - a.length);
+      const forms = [...keys, fallbackFor(settings, keys[0] ?? null)]
+        .flatMap(key => key ? credentialForms(key) : []).sort((a, b) => b.length - a.length);
       return (text: string) => forms.reduce((safe, form) => safe.replaceAll(form, "[redacted]"), text);
     },
     async getPublic(stored: ModelSettingsInput | null): Promise<PublicModelConfig> {

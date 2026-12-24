@@ -1,18 +1,19 @@
 /**
- * Stages optional private built-in model profiles from `frontend/.env.builtin.local`
- * into build-time host artifacts (never committed to Git).
+ * Stages private editor profiles only on explicit opt-in. Public staging
+ * does not load credentials. XUELUO_SKIP_BUILTIN=1 always takes precedence.
  *
  * - Supports 1..9 built-in profiles (`XUELUO_BUILTIN_*` + `XUELUO_BUILTIN_2_*`..`_9_*`)
  * - Desktop: stages the authenticated envelope next to the bundled main-process engine.
  * - `--android` / `--mobile`: also stages the envelope for Capacitor's native asset sync.
- * - If `.env.builtin.local` is missing or empty, removes stale staged files cleanly.
+ * - Editor builds require GLM slot 1, aimami and DEEPSEEK_API_KEY.
+ * - A missing writer or extractor fails private staging after clearing stale presets.
  */
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
   encodeBuiltinProfilesPayload,
-  loadBuiltinProfilesFromEnvFile
+  loadEditorProfiles
 } from '../server/builtinModelLoader.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -32,7 +33,7 @@ for (const directory of ['electron', 'dist']) {
 fs.rmSync(electronTarget, { force: true });
 fs.rmSync(mobileTarget, { force: true });
 
-const profiles = skipBuiltin ? [] : loadBuiltinProfilesFromEnvFile(envPath);
+const profiles = skipBuiltin ? [] : loadEditorProfiles(envPath);
 
 if (profiles.length === 0) {
   console.log(

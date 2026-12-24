@@ -2,18 +2,21 @@ import { expect, it } from "vitest";
 import { STORY_VERSION } from "@xueluo/contracts";
 import type { HostChange, NarrativeProposal, StoryContext, StoryMoment, WorldState } from "@xueluo/contracts/internal";
 import { internalFixtures } from "../../packages/contracts/src/fixtures/internal.js";
+import { endingFor } from "../../packages/engine/src/domain/ending.js";
 import { calendarFor, storyMoment } from "../../packages/engine/src/domain/calendar.js";
 import { approveNarrative, InvalidProposal } from "../../packages/engine/src/domain/narrative.js";
 import { sleepClosureError, witnessedSleep } from "../../packages/engine/src/domain/sleep-closure.js";
 import { reduceEvents } from "../../packages/engine/src/domain/reducer.js";
 import { parseWriterDraft, buildWriterPrompt } from "../../packages/engine/src/narrative/writer.js";
-import { checkClockAlignment } from "../../packages/engine/src/narrative/perspective.js";
-import { checkEventAdvance } from "../../packages/engine/src/narrative/event-tracking.js";
+import { checkClockAlignment, reviewNarrativeBoundaries } from "../../packages/engine/src/narrative/perspective.js";
+import { alignAppointmentMinute, checkEventAdvance, trackEvents } from "../../packages/engine/src/narrative/event-tracking.js";
 import { validityConflict } from "../../packages/engine/src/narrative/fact-validity.js";
-import { targeted } from "../../packages/engine/src/narrative/targeted-repair.js";
+import { planReferenceRepair, targeted } from "../../packages/engine/src/narrative/targeted-repair.js";
 import { canShowSuggestedAction, projectBlocks } from "../../packages/engine/src/domain/narrative.js";
-import { reviewLedger, checkAttribution, actionForReview, checkPendingAnswer } from "../../packages/engine/src/narrative/continuity-review.js";
+import { reviewLedger, checkAttribution, actionForReview, checkPendingAnswer, alignPendingAnswer } from "../../packages/engine/src/narrative/continuity-review.js";
 import { createModelNarrator } from "../../packages/engine/src/narrative/index.js";
+import { extractProposal } from "../../packages/engine/src/narrative/proposal-extractor.js";
+import { extractionInstructions } from "../../packages/engine/src/narrative/prompt-instructions.js";
 import { createModelService } from "../../packages/engine/src/providers/index.js";
 import { createStoryIndex } from "../../packages/engine/src/retrieval/index.js";
 import { memorySecrets, offlineHttp, storySource } from "../support/game.js";
@@ -46,6 +49,341 @@ const action = (ctx:StoryContext,text:string) => {
 const blocks = [n("灯花落了。")];
 const wire = (ruling:object) => JSON.stringify({blocks,ruling});
 
+it("keeps an availability inquiry separate from choosing to rent",()=>{
+  const ctx=context();
+  const inquiry="到了柜前问一声：「还有清静的空房么？」";
+  const paid=[n("你交了房钱，随他绕过一进穿堂到后院。")];
+  action(ctx,inquiry);
+  expect(()=>checkAttribution(ctx,paid)).toThrow(expect.objectContaining({internalReason:"context boundary: unauthorized payment"}));
+  expect(()=>checkAttribution(ctx,[n("掌柜说，等你交了房钱就能入住。")])).not.toThrow();
+  action(ctx,inquiry+"有就住下。");
+  expect(()=>checkAttribution(ctx,paid)).not.toThrow();
+});
+
+it("allows ordinary settlement but respects an explicit refusal or budget", () => {
+  const ctx = context();
+  ctx.state.response_point = {type:"npc_question_pending",question:"您这十文怕是连临街那间也不够呢。"};
+  const paid = [n("伙计拨着算盘，你补足了房钱。")];
+  for (const text of ["我只有十文，先问问。","我最多十文。","我只是问问，不住了。"]) {
+    action(ctx,text);
+    expect(()=>checkAttribution(ctx,paid)).toThrow(expect.objectContaining({internalReason:"context boundary: unauthorized payment"}));
+  }
+  action(ctx,"我只付十文。");
+  expect(()=>checkAttribution(ctx,[n("你补齐了缺页。")])).not.toThrow();
+  expect(()=>checkAttribution(ctx,[n("你又数出十文搁在柜上。")])).toThrow();
+  expect(()=>checkAttribution(ctx,[n("你付清了房钱。")])).not.toThrow();
+  for (const text of ["你把铜钱收回，转身出门。","她替你补足了房钱。","你没补足房钱。"])
+    expect(()=>checkAttribution(ctx,[n(text)])).not.toThrow();
+  for (const text of ["我要那间房，今晚住下。","我改住临街那间，补足再出门。","我点头照办，出门散步。","好。"])
+    expect(()=>{ action(ctx,text); checkAttribution(ctx,paid); }).not.toThrow();
+});
+
+it("corrects only a corroborated 初/正 conversion, never setting a meeting time from a suggestion", async () => {
+  const ctx = context(storyMoment(2,12,16));
+  action(ctx,"我问她：「明日巳初，庙前碰头，可好？」");
+  const read = (reply="好，明日巳初。", extra:object={}) => {
+    const row={id:"庙前",stage:"agreed" as const,note:"约明日巳初在庙前相见",at:storyMoment(2,13,10),...extra};
+    alignAppointmentMinute(ctx,[q(reply)],{appointments:[row]});
+    return row;
+  };
+  expect(read().at).toEqual(storyMoment(2,13,9));
+  for (const text of ["巳初？","好，明日巳正。","好，明日巳初左右。","好，明日巳初。还是改到午正吧。"])
+    expect(read(text).at.minute_of_day).toBe(600);
+  for (const extra of [{stage:"proposed"},{note:"另议"},{at:storyMoment(2,14,10)}])
+    expect(read(undefined,extra).at.minute_of_day).toBe(600);
+  action(ctx,"改在明日巳初，辰初那一趟便作罢。");
+  expect(read().at.minute_of_day).toBe(600);
+  const hints = (await trackEvents(ctx,"","")).guidance.join("");
+  expect(hints).toContain("巳初=540");
+  expect(hints).toContain("辰初=420");
+});
+
+it("normalizes only a known misplaced visibility and a spaced narration with an empty speaker",()=>{
+  const text="街上灯火零落她望着车来车往".repeat(4);
+  const read=(extra:object)=>parseWriterDraft(JSON.stringify({blocks:[{...n([...text].join(" ")),speaker:null}],
+    visibility:"offstage",ruling:{minutes:3},...extra}));
+  expect(read({})).toMatchObject({blocks:[n(text)],ruling:{minutes:3,visibility:"offstage"}});
+  expect(()=>read({ruling:{visibility:"face_to_face"}})).toThrow();
+  expect(()=>read({unverified_contact:true})).toThrow();
+  expect(()=>read({blocks:[{...n(text),speaker:"pianpian"}]})).toThrow();
+});
+
+it("repairs an explicit wait for the player and preserves ambiguity, quoted words and bystanders",()=>{
+  const ctx=context();
+  const question=q("你拿它做什么？");
+  const pause=n("她看着你，等你答。");
+  const repair=(body:NarrativeProposal["blocks"])=>{
+    const result={...draft({}),blocks:body};
+    alignPendingAnswer(ctx,result);
+    return result.response_point;
+  };
+  expect(repair([question,pause])).toEqual({type:"npc_question_pending",question:question.text});
+  for (const body of [[question],[question,n("她不等你回答。")],[q("你也来？"),question,pause],
+    [n("她转向掌柜，问道："),question,pause],[q("难道你没听过？"),pause]]) {
+    expect(repair(body)).toEqual({type:"free_action"});
+  }
+  const result:NarrativeProposal={...draft({}),blocks:[question,pause],
+    response_point:{type:"npc_question_pending",question:"你拿它做什么?"}};
+  expect(alignPendingAnswer(ctx,result)).toBe("question_punctuation");
+  expect(result.response_point).toMatchObject({question:question.text});
+  result.response_point={type:"npc_question_pending",question:"你拿它写什么？"};
+  expect(alignPendingAnswer(ctx,result)).toBeUndefined();
+});
+
+it("drops an unsupported question marker without accepting a fabricated answer",()=>{
+  const ctx=context();
+  const line=q("你要去哪儿？");
+  const p:NarrativeProposal={...draft({}),blocks:[n("她转向掌柜，问道："),line],
+    response_point:{type:"npc_question_pending",question:line.text}};
+  expect(alignPendingAnswer(ctx,p)).toBe("unverified_prompt");
+  expect(p.response_point).toEqual({type:"free_action"});
+  p.response_point={type:"npc_question_pending",question:"你要去哪儿?"};
+  p.blocks=[line,n("等你答完，她才转身。")];
+  expect(()=>alignPendingAnswer(ctx,p)).toThrow(expect.objectContaining({internalReason:"context boundary: invented response"}));
+});
+
+it("strips display metadata without dropping unknown game instructions",()=>{
+  const read=(extra:object)=>parseWriterDraft(JSON.stringify({meta:{},blocks:[{...blocks[0],index:2}],
+    ruling:{minutes:1,comment:"注"}, "x-format":true,...extra}),"story");
+  expect(read({})).toMatchObject({blocks,ruling:{minutes:1}});
+  expect(()=>read({raw_roll:20})).toThrow();
+  expect(()=>read({ruling:{minutes:1,force_ending:true}})).toThrow();
+});
+
+it("restores only a single missing voice in a known face to face scene",()=>{
+  const read=(knownFace:boolean,cue:string,extra:object={})=>parseWriterDraft(JSON.stringify({
+    blocks:[n(cue),{kind:"dialogue",text:"明儿再来。",...extra}],ruling:{minutes:1}
+  }),"story",undefined,"我问翩翩明日可好。",{knownFace}).blocks[1];
+  const cue="翩翩低声说道：";
+  expect(read(true,cue)).toMatchObject({speaker:"pianpian"});
+  expect(read(true,cue,{speaker:"unknown"})).toMatchObject({speaker:"unknown"});
+  for (const [face,lead] of [[false,cue],[true,"门外有人插话。"],[true,"掌柜笑了。"]] as const) {
+    expect(read(face,lead)?.speaker).toBeUndefined();
+  }
+});
+
+it("teaches the independent extractor the appointment shape without guessing consent or time",async()=>{
+  const ctx=context();
+  const extract=(entry:object)=>extractProposal(JSON.stringify({ruling:{appointments:[entry]}}),
+    blocks,ctx,[],false,[],undefined,()=>{});
+  const proposal={id:"看稿",stage:"proposed",note:"请她明早看稿",proposer:"zhiyou"};
+  const at=storyMoment(2,24,7);
+  expect(extractionInstructions).toContain("minute_of_day");
+  await expect(extract({...proposal,at:"明早"})).rejects.toMatchObject({
+    correction:expect.stringContaining("minute_of_day")});
+  await expect(extract({...proposal,at})).resolves.toMatchObject({ruling:{appointments:[{...proposal,at}]}});
+});
+
+it("permits a silent response without inferring speech or consent",()=>{
+  const ctx=context();
+  ctx.state.identity_known=true;
+  ctx.state.visibility="face_to_face";
+  action(ctx,"我问翩翩：「可好？」我等她回答。");
+  expect(()=>checkAttribution(ctx,[n("她垂下眼，始终没有开口。")])).not.toThrow();
+  expect(()=>checkAttribution(ctx,[n("她抬脸，正要开口。")])).not.toThrow();
+  expect(()=>checkAttribution(ctx,[n("翩翩低着头，指尖反复捻着帕子的一角。檐外的雪落了厚厚一层。")])).not.toThrow();
+});
+
+it("checks the final beat rather than a past evening in an overnight sentence",()=>{
+  const ctx=context(storyMoment(2,13,12));
+  const test=(s:string)=>checkClockAlignment(ctx,{...draft({sleep:{outcome:"overnight_completed"}}),blocks:[n(s)]},1080);
+  expect(()=>test("傍晚你吃了面，入夜了便睡下，再睁眼时窗纸泛白。")).not.toThrow();
+  expect(()=>test("醒来时街上已是掌灯时分。")).toThrow();
+  expect(()=>test("天还没有入夜了。街上掌了灯。")).toThrow();
+});
+
+it("allows a bounded explicit wait at the agreed spot without clearing the meeting",async()=>{
+  const ctx=context();
+  const plan={id:"tea",stage:"agreed" as const,place:"茶铺",at:d0,note:"茶铺相见",updated_clock:d0};
+  ctx.state.host!.appointments=[plan];
+  ctx.state.response_point={type:"free_action"};
+  ctx.state.scene.location_label="茶铺";
+  action(ctx,"我在原地再等她一刻钟。");
+  const check=(minutes:number,extra:object={})=>reviewNarrativeBoundaries(ctx,{...draft({minutes,...extra}),blocks:[n("街上又过了一辆车。")]},"");
+  expect((await trackEvents(ctx,"","")).guidance.join("")).toContain("不超过 15");
+  expect(()=>check(15)).not.toThrow();
+  expect(()=>check(16)).toThrow();
+  expect(()=>check(10,{location_label:"客栈"})).toThrow();
+  ctx.state.scene.location_label="街口";
+  expect(()=>check(15)).toThrow();
+  ctx.state.scene.location_label="茶铺";
+  action(ctx,"我不等她一刻钟。");
+  expect(()=>check(15)).toThrow();
+  action(ctx,"我搓了搓冻僵的手，在屋檐下面又候了一阵，想着她兴许是被什么事情绊住了。");
+  expect(()=>check(12)).not.toThrow();
+  expect(()=>check(16)).toThrow();
+  for (const text of ["我让她等一刻钟。","我问她：「等一刻钟？」","我等她一刻钟，再等半个时辰。","我离开这里，等她一刻钟。"]) {
+    action(ctx,text);
+    expect(()=>check(10)).toThrow();
+  }
+  expect(ctx.state.host!.appointments).toEqual([plan]);
+});
+
+it("repairs only known misplaced story fields and an isolated extra closing brace", () => {
+  const point = {type:"npc_question_pending", question_from_block:"2"};
+  const input = { blocks:[...blocks,q("你呢？")], response_point:point, minutes:5, ruling:{ minutes:5 } };
+  const repairs:string[] = [];
+  const result = parseWriterDraft(JSON.stringify(input)+"}", "story", k=>repairs.push(k));
+  expect(result.ruling).toEqual({minutes:5,response_point:{type:point.type,question:"你呢？"}});
+  expect(repairs).toEqual(["extra_closing_brace","ruling_fields","question_number","question_from_block"]);
+  for (const bad of [{...input,minutes:6},{...input,extra:true},{...input,ending:{}},
+    {...input,response_point:{...point,question_from_block:"2.1"}}])
+    expect(()=>parseWriterDraft(JSON.stringify(bad))).toThrow();
+  for (const ending of ["}}","{}","}{}"]) expect(()=>parseWriterDraft(wire({})+ending)).toThrow();
+  expect(()=>parseWriterDraft(JSON.stringify(input),"wait")).toThrow();
+});
+
+const loan = { item:"碎布", from:"pianpian", to:"zhiyou", kind:"lend", stage:"proposed" };
+it("separates an explicit return from the original loan without deciding whether it was accepted", () => {
+  const old = { id:"布签", item:"碎布", from:"pianpian", to:"zhiyou", kind:"lend", stage:"received" } as const;
+  const row = { id:old.id, from:"zhiyou", to:"pianpian", kind:"return", stage:"proposed", item:old.item } as const;
+  type Prior = NonNullable<Parameters<typeof parseWriterDraft>[4]>["exchanges"];
+  const read = (extra:object, action="我把碎布递还她。", prior:Prior=[old]) =>
+    parseWriterDraft(wire({exchanges:[{...row,...extra}],facts:null,notes:null}), "story", undefined, action,
+      {exchanges:prior}).ruling;
+  expect(read({})).toEqual({exchanges:[{...row,id:"布签_return"}]});
+  for (const extra of [{item:"帕子"},{kind:"gift"},{from:old.from,to:old.to},{via:"旁人"},{key_item:"fan"}])
+    expect(read(extra)?.exchanges?.[0]?.id).toBe(old.id);
+  expect(read({},"我问：「明天归还可好？」")?.exchanges?.[0]?.id).toBe(old.id);
+  for (const action of ["我把两只碗送还摊主，再回檐下念给翩翩听。","我把碎布递还掌柜。","我没把碎布递还翩翩。"])
+    expect(read({},action)?.exchanges?.[0]?.id).toBe(old.id);
+  expect(read({},"我抽出碎布，双手递还翩翩。")?.exchanges?.[0]?.id).toBe("布签_return");
+  for (const prior of [[old,{...row,id:"其他"}],[{...old,stage:"proposed"}],[old,{...row,item:"别的",id:"布签_return"}]] as const)
+    expect(read({},undefined,prior)?.exchanges?.[0]?.id).toBe(old.id);
+});
+
+it("gives an attempted gift return its own id and preserves a refusal", () => {
+  const gift = {id:"赠帕",item:"帕角",kind:"gift",stage:"received",from:"pianpian",to:"zhiyou"} as const;
+  const row = {item:"帕角",kind:"return",stage:"declined",from:"zhiyou",to:"pianpian"} as const;
+  const read = (extra:object) => parseWriterDraft(wire({exchanges:[{...row,...extra}]}),
+    "story",undefined,"我将帕角递还翩翩。",{exchanges:[gift]}).ruling?.exchanges;
+  for (const id of [undefined,null,"","赠帕","退 帕","帕".repeat(25)])
+    expect(read({id})).toEqual([{...row,id:"赠帕_return"}]);
+  expect(read({id:"原本合法"})).toEqual([{...row,id:"原本合法"}]);
+  for (const extra of [{item:"香囊"},{id:3},{stage:"unknown"},{via:"店家"},{key_item:"fan"},{extra:true}])
+    expect(()=>read(extra)).toThrow();
+});
+
+it.each(["碎布","布条"])("preserves both ledger entries through approval and replay for %s", async item => {
+  const ctx = context();
+  ctx.command = {...ctx.command,command_type:"player_action",payload:{text:"我把碎布递还她。"}};
+  ctx.state.visibility = "face_to_face";
+  ctx.state.identity_known = true;
+  const old = {id:"布签",from:"pianpian",to:"zhiyou",item:"碎布",kind:"lend",
+    stage:"received",at:d0,updated_clock:d0} as const;
+  ctx.state.host!.exchanges = [old];
+  const row = {id:old.id,from:"zhiyou",to:"pianpian",kind:"return",stage:"proposed",item};
+  const body = [n("你把布递到她面前。她还没伸手。")];
+  const models = createModelService(offlineHttp,memorySecrets());
+  const calls:string[]=[];
+  models.generate=async (_s,system)=>{
+    calls.push(JSON.stringify(system));
+    if (calls.length===1) return JSON.stringify({blocks:body,ruling:{exchanges:[row],suggested_actions:[]}});
+    return '{"same_item":true}';
+  };
+  const result=await createModelNarrator(models,createStoryIndex(storySource),async()=>null)
+    .propose(ctx,new AbortController().signal,p=>{approveNarrative(ctx,p);});
+  expect(calls).toHaveLength(item===old.item ? 1 : 2);
+  if (item!==old.item) expect(calls[1]).toContain("局部修正");
+  expect(result.blocks).toEqual(body);
+  const after = reduceEvents(ctx.state,approveNarrative(ctx,result).events);
+  expect(after.host?.exchanges).toMatchObject([old,{...row,id:"布签_return"}]);
+  expect(after.inventory).toEqual(ctx.state.inventory);
+});
+
+it("asks the writer to confirm a different item label and accepts no further change", () => {
+  const ctx = context();
+  ctx.command = {...ctx.command,command_type:"player_action",payload:{text:"我将碎布递还她。"}};
+  ctx.state.host!.exchanges = [{id:"布签",from:"pianpian",to:"zhiyou",item:"碎布",kind:"lend",
+    stage:"received",at:d0,updated_clock:d0}];
+  const row = { id:"布签", from:"zhiyou", to:"pianpian", kind:"return", stage:"proposed", item:"布条" } as const;
+  const patch = targeted(ctx,{blocks,ruling:{exchanges:[row]}},"Conflicting exchange history")!;
+  expect(JSON.parse(patch.apply('{"same_item":true}'))).toEqual({blocks,ruling:{exchanges:[{...row,id:"布签_return"}]}});
+  for (const reply of ['{"same_item":false}','{"same_item":true,"stage":"received"}','{"rewrite":true}'])
+    expect(()=>patch.apply(reply)).toThrow();
+});
+
+it("never aliases a numeric exchange id to a recorded transfer or invents receipt", () => {
+  const read = (exchanges:unknown[], prior:{id:string;item:string}[]=[]) =>
+    parseWriterDraft(wire({exchanges}),"story",undefined,undefined,{exchanges:prior});
+  const row = {...loan,id:2};
+  expect(()=>read([{...loan,key_item:"fan",item:"折扇"}])).toThrow();
+  expect(read([row]).ruling?.exchanges).toEqual([{...loan,id:"2"}]);
+  for (const old of [{id:"2",item:"糖"},{id:"1",item:"碎布"}])
+    expect(()=>read([row],[old])).toThrow();
+  for (const bad of [[row,row],[{...row,id:1.2}],[{...row,kind:"return"}],[{...row,key_item:"fan"}]])
+    expect(()=>read(bad)).toThrow();
+});
+
+it("allows the original writer to supply only a missing first transfer id", () => {
+  const plan = (ruling:object) => {
+    const raw = wire(ruling);
+    try { parseWriterDraft(raw); } catch(error) { return planReferenceRepair(context(),error,raw); }
+  };
+  const patch = plan({exchanges:[loan]})!;
+  expect(patch.kind).toBe("exchange");
+  expect(JSON.parse(patch.apply('{"id":"布签"}'))).toEqual({blocks,ruling:{exchanges:[{...loan,id:"布签"}]}});
+  for (const bad of ['{"id":"布签","stage":"received"}','{"id":2}','{"rewrite":true}'])
+    expect(()=>patch.apply(bad)).toThrow();
+  expect(plan({exchanges:[{...loan,kind:"return"}]})).toBeUndefined();
+  expect(plan({exchanges:[loan],minutes:-1})).toBeUndefined();
+});
+
+it("does not ask the writer to choose between questions, change speakers or overwrite a quote", () => {
+  const plan = (body:object[], fields:object = {}) => {
+    const raw = JSON.stringify({blocks:body,ruling:{response_point:{
+      type:"npc_question_pending",question_from_block:9,...fields
+    }}});
+    try { parseWriterDraft(raw); } catch(error) { return planReferenceRepair(context(),error,raw); }
+    throw new Error("bad index unexpectedly accepted");
+  };
+  const line=q("给你做书签，好么？");
+  expect(plan([q("写完了？"),line])).toBeUndefined();
+  expect(plan([{...line,speaker:"player"}])).toBeUndefined();
+  expect(plan([line],{question:"这是你的吗？"})).toBeUndefined();
+  expect(plan([line,q("回见。")])).toBeUndefined();
+  expect(plan([line],{type:"free_action"})).toBeUndefined();
+});
+
+it("assigns a missing ordinary item id locally without converting a proposal to receipt", async () => {
+  const ctx=context();
+  const models=createModelService(offlineHttp,memorySecrets());
+  const calls:string[]=[];
+  models.generate=async (_s,system)=>{
+    calls.push(JSON.stringify(system));
+    if (calls.length===1) return wire({exchanges:[loan],suggested_actions:[]});
+    if (calls.length===2) return '{"id":"布签","stage":"received"}';
+    return wire({minutes:1,suggested_actions:[]});
+  };
+  const result=await createModelNarrator(models,createStoryIndex(storySource),async()=>null)
+    .propose(ctx,new AbortController().signal,p=>{approveNarrative(ctx,p);});
+  expect(calls).toHaveLength(1);
+  expect(result.ruling?.exchanges).toEqual([{...loan,id:"item_1"}]);
+});
+
+it.each(["confirm","other","tamper","unanswered"])("rechecks one citation without changing prose or ruling: %s", async outcome=>{
+  const ctx=context();
+  const models=createModelService(offlineHttp,memorySecrets());
+  const body = [n("守卫看向你。"),{kind:"dialogue",speaker:"guard",text:"你从哪里来？"},
+    n(outcome==="unanswered" ? "等你答完，他才点头。" : "他停下等你回答。")];
+  const first={blocks:body,ruling:{minutes:3,suggested_actions:[],
+    response_point:{type:"npc_question_pending",question_from_block:9}}};
+  const calls:string[]=[];
+  models.generate=async (_s,system)=>{
+    calls.push(JSON.stringify(system));
+    if (calls.length===1) return JSON.stringify(first);
+    if (calls.length===2) return JSON.stringify({question_from_block:outcome==="other"?1:2,
+      ...(outcome==="tamper" && {minutes:100})});
+    return wire({minutes:1,suggested_actions:[]});
+  };
+  const result=await createModelNarrator(models,createStoryIndex(storySource),async()=>null)
+    .propose(ctx,new AbortController().signal,p=>{approveNarrative(ctx,p);});
+  expect(calls[1]).toContain("局部修正");
+  expect(calls).toHaveLength(outcome==="confirm"?2:3);
+  expect(result.blocks).toEqual(outcome==="confirm"?body:blocks);
+  expect(result.ruling?.minutes).toBe(outcome==="confirm"?3:1);
+});
+
 it("#01 #04 #09 #12 only fixes unambiguous writer envelopes",()=>{
   const ruling = {minutes:1440,closed_day:22,appointments:[{id:"a",stage:"met",note:"已见"}]};
   const raw = JSON.stringify({blocks,presentation:[],ruling}).slice(0,-1);
@@ -57,6 +395,58 @@ it("#01 #04 #09 #12 only fixes unambiguous writer envelopes",()=>{
   for (const bad of [JSON.stringify({blocks}).slice(0,-1),wire({notes:["x"]}).slice(0,-2),
       JSON.stringify({blocks,presentation:[],ruling:{presentation:[]}})]) expect(()=>parseWriterDraft(bad)).toThrow();
   expect(()=>parseWriterDraft(raw,"ooc")).toThrow();
+});
+
+it("only tells OOC about already finished play, without exposing private ending conditions", () => {
+  const ctx = context();
+  ctx.command = { ...ctx.command, command_type: "ooc_question", payload: { text: "结束了么？" } };
+  const prompt = () => buildWriterPrompt(ctx, { history: [], excerpts: [] });
+  ctx.state.ending = { ...endingFor(ctx.state), outcome: "PE", phase: "afterword" };
+  expect(JSON.parse(prompt().user)).not.toHaveProperty("本局已结束");
+  expect(prompt().system).not.toContain("不复述片尾文字");
+  ctx.state.ending.phase = "finished";
+  expect(JSON.parse(prompt().user).本局已结束).toBe(true);
+  expect(prompt().user).not.toMatch(/duoduo|fate_requested|ice_rescue|PE|不复述片尾文字/);
+  expect(prompt().system).toContain("不复述片尾文字");
+});
+
+it("normalizes only unambiguous sleep fields without granting progress",()=>{
+  const read=(sleep:object,rule:object={},done=false)=>parseWriterDraft(JSON.stringify({
+    blocks:[n("你合上书。")],ruling:{...rule,sleep:{outcome:"overnight_completed",...sleep}}
+  }),"story",undefined,undefined,{firstDreamDone:done});
+  expect(read({minutes:345}).ruling).toEqual({minutes:345,sleep:{outcome:"overnight_completed"}});
+  expect(read({minutes:345,first_dream_done:true,player_first_sleep:true},{minutes:345},true).ruling)
+    .toEqual({minutes:345,sleep:{outcome:"overnight_completed"}});
+  expect(()=>read({minutes:345},{minutes:30})).toThrow();
+  expect(()=>read({minutes:"345"})).toThrow();
+  expect(()=>read({first_dream_done:true})).toThrow();
+  expect(()=>read({closed_day:15})).toThrow();
+  const draft=read({minutes:345});
+  expect(sleepClosureError(context(),{...draft,events:[],sources:[],response_point:{type:"free_action"}})).toBeTruthy();
+});
+
+it("resolves a unique dialogue ordinal but never guesses among questions or accepts a conflicting quote",()=>{
+  const read=(blocks:unknown[],index:number,other={})=>parseWriterDraft(JSON.stringify({
+    blocks,ruling:{response_point:{type:"npc_question_pending",question_from_block:index,...other}}
+  })).ruling?.response_point;
+  const blocks=[n("她停步。"),q("你去哪儿？"),n("她站着等。")];
+  expect(read(blocks,1)).toMatchObject({question:"你去哪儿？"});
+  const pause=[n("她转过身。"),q("外头冷。"),q("你去哪儿？"),n("她等你开口。")];
+  expect(read(pause,4)).toMatchObject({question:"你去哪儿？"});
+  expect(()=>read([n("她停步。"),q("你去哪儿？"),q("明日再说。"),n("她走了。")],4)).toThrow();
+  expect(()=>read([n("她停步。"),q("你去哪儿？"),q("你要走？"),n("她等着。")],4)).toThrow();
+  expect(read(blocks,2,{question:"你去哪儿？"})).toMatchObject({question:"你去哪儿？"});
+  expect(()=>read(blocks,2,{question:"你不走了？"})).toThrow();
+  expect(()=>read([...blocks,q("你还回来么？")],1)).toThrow();
+  expect(()=>read([n("她摇头。"),q("我不走。")],1)).toThrow();
+  expect(()=>read(blocks,4)).toThrow();
+});
+
+it("drops only complete illustration placeholders, never infers a cue",()=>{
+  const read=(text:string)=>parseWriterDraft(JSON.stringify({blocks:[n(text)],ruling:{}}));
+  expect(read("到此结束。 ![](插图/12.图)").blocks).toEqual([n("到此结束。")]);
+  expect(read("到此结束。 ![](插图/12.图)").ruling).toEqual({});
+  expect(()=>read("![](插图/12.图)")).toThrow();
 });
 
 it("#13 #14 resolves B-128 before deleting A-63/A-79 echo",()=>{
@@ -179,7 +569,7 @@ it("#08 #15 #16 #18 grounds guard and separates waiting from asking",()=>{
   expect(()=>checkAttribution(ctx,[guard])).toThrow();
   const check=(s:string)=>checkPendingAnswer(ctx,{...draft({}),blocks:[q(s),n("她等你说话。")]});
   expect(()=>check("我不是这个意思。")).not.toThrow();
-  expect(()=>check("知宥，你愿不愿意同我走？")).toThrow();
+  expect(()=>check("知宥，你愿不愿意同我走？")).not.toThrow();
   action(ctx,"我双手接住香囊。「多谢您。她还请春杏带了别的话给我么？」我低头看看这香囊，收在自己怀里。");
   expect(actionForReview(ctx,[guard])).toHaveLength(2);
   for (const s of ["我心里想：「明天走。」","我低声只告诉春杏：「明天走。」","我尚未接住香囊。"]) {
@@ -206,6 +596,26 @@ it.each([10,15])("#10 computes day %i and strips sleep from events",day=>{
   expect(()=>run("睡到天明。")).toThrow("Unauthorized");
   ctx.command={...ctx.command,command_type:"fast_forward",payload:{minutes:480}};
   expect(()=>run("天亮了。")).toThrow("Waiting");
+});
+
+it("reports the exact stop at a due appointment without changing its stage or silently clipping the turn",async()=>{
+  const ctx=context();
+  action(ctx,"我留在摊边，看街上的车马。");
+  const plan={id:"temple",stage:"agreed" as const,at:d0,note:"庙门见",updated_clock:d0};
+  ctx.state.host!.appointments=[plan];
+  const hints=async()=> (await trackEvents(ctx,"","")).guidance.join("");
+  expect(await hints()).toContain("ruling.minutes 必须为 0");
+  expect(checkEventAdvance(ctx,1)).toContain("ruling.minutes 必须为 0");
+  expect(checkEventAdvance(ctx,0)).toBeUndefined();
+  expect(ctx.state.host!.appointments).toEqual([plan]);
+  ctx.state.host!.appointments=[{...plan,at:storyMoment(2,23,9)}];
+  expect(await hints()).toContain("不超过 60");
+  expect(checkEventAdvance(ctx,60)).toBeUndefined();
+  expect(checkEventAdvance(ctx,61)).toContain("不超过 60");
+  for(const stage of ["proposed","cancelled","met"] as const) {
+    ctx.state.host!.appointments=[{...plan,stage}];
+    expect(await hints()).not.toContain("ruling.minutes 必须为 0");
+  }
 });
 
 it("#11 patches only the missed agreed meeting",()=>{
@@ -311,11 +721,11 @@ it("#14 rejects player aliases and blank citations before echo removal",()=>{
   expect(parse("林翩翩","  你还记得么？ ").ruling?.response_point).toMatchObject({question:"你还记得么？"});
 });
 
-it("#16 keeps a prior question open across a statement",()=>{
+it("#16 allows a free response after a question and a clarifying statement",()=>{
   const check=(...lines:string[])=>checkPendingAnswer(context(),{
     ...draft({}),blocks:[...lines.map(q),n("她停下来，等你回答。")]
   });
-  expect(()=>check("你愿意同我走吗？","我明早就走。")).toThrow(expect.objectContaining({internalReason:"context boundary: outstanding question"}));
+  expect(()=>check("你愿意同我走吗？","我明早就走。")).not.toThrow();
   expect(()=>check("我不是这个意思。")).not.toThrow();
   expect(()=>check("她托我捎句话，明早再来。")).not.toThrow();
 });

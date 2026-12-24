@@ -15,6 +15,7 @@ const writerCorrections = new Map([
   ["Onset cannot be confirmed in the future", "尚未起病只能预排 onset_day，不提前写入 doduo_onset。"],
   ["The selected onset day is already recorded", "本分支已有起病日期，沿用记录。实际起病另按发生时间记。"],
   ["Conflicting confirmed onset", "实际起病时间已经记入本局，不能改写。传播与得讯分开记。"],
+  ["Conflicting exchange history", "同一交接编号不能更换物名、方向或改写已收、已拒的结果。归还是新一笔 return，请换新编号，沿用借出时的物名。旁人的物品不记入两人交接。"],
   ["Joint deaths exclude onset", "联手线两王已死，不再登记起病日或实际起病。"],
   ["Internal identifier used as a location label", "location_label 是玩家看见的中文地名，不能填内部编号或字段名。若未移动就省略地点。"],
   ["Pending question missing from prose", "新问题须在本轮正文中实际提出，停下等玩家答复。没有问题时用 free_action，不填 question 或 asker_display_name。"],
@@ -49,6 +50,9 @@ const invalidBlockShape = /\$\.blocks\[\d+\](?:=unrecognized_keys|\.kind=invalid
 function writerSchemaCorrection(summary: string, ctx: StoryContext): string {
   // Only summarizeZodIssues output reaches this path. Never interpolate unknown
   // keys or the value that failed validation into the next request.
+  if (summary.includes("question_from_block")) return "待答引用有误。请去掉 question_from_block，改用 ruling.response_point.question 逐字复制确实向知宥发问的非玩家对白。无人等答用 free_action。";
+  if (summary.includes("$.ruling.exchanges[")) return "物品交接放在 ruling.exchanges 数组。每项必须有字符串 id、item、from、to、kind、stage。新交接给独立短编号，旧交接沿用原编号。保留交接双方与实际阶段，未发生的交接不要补写。";
+  if (summary.includes("$.ruling.sleep")) return "sleep 只允许 outcome 和可选的 authorization_quote。实际分钟放 ruling.minutes，首次入睡才加 ruling.milestones 中的 player_first_sleep，首梦完成才加 ruling.story_flags 中的 first_dream_done。";
   if (summary.includes("$.ruling.closed_day")) return "ruling.closed_day 仅用于二月分册收束进度（整数 10 至 15），不是日历日期；已收至十五请省略，实际经过时长仍填 ruling.minutes（或改用 ruling.sleep 报告本轮睡眠结果）。";
   const hints = ["请修正 " + summary + "。"];
   if (ctx.command.command_type === "ooc_question") return hints.join("") + "每个答复块只留 kind、text。";
