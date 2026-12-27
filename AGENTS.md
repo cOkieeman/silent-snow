@@ -1,7 +1,8 @@
 # AGENTS.md — 《哀鸿·雪落无声》协同开发总约定（Local-First v0.2）
 
 本仓库服务单故事 AI 互动叙事游戏《哀鸿·雪落无声》（当前默认故事基线 `v20.0`，保留 `v19.0` 只读历史基线；**Local-First 本地优先架构**）。
-开工前必读：`PRODUCT.md`、`DESIGN.md`、`docs/handoff/CODEX_LOCAL_ENGINE_ALIGNMENT_v0.2.md`，以及 `docs/tasks/` 中对应工作线的规则与验收矩阵（其中拓扑与部署架构以 `v0.2` 本地优先为准，不再搭建独立 Python FastAPI 服务器）。
+开工前阅读 `PRODUCT.md` 和 `DESIGN.md`。部署采用 `v0.2` 本地优先架构，不再搭建独立 Python FastAPI 服务器。
+维护者在本地开工前还须查阅 `docs/handoff/CODEX_LOCAL_ENGINE_ALIGNMENT_v0.2.md` 和 `docs/tasks/` 中对应工作线的规则与验收矩阵。任务书、内部交接和验收报告仅在本地维护。
 
 ## 1. 工作区与目录所有权（严禁跨组抢写）
 

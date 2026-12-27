@@ -94,7 +94,7 @@ silent-snow/
 ├── frontend/                    # React 19 + Vite 6 + Electron 35 + Capacitor 6 四端客户端与打包脚本
 ├── tests/                       # 契约隔离、真实 SQLite 确定性联调与故障注入全量测试 (39 文件 / 740 项)
 ├── 哀鸿·雪落无声_v23.3/         # 当前默认只读故事基线原稿（另保留 v19.0 / v20.0 / v22.0 / v22.8 只读对照）
-├── docs/                        # 协同交接文档、多端构建指南与 UI 展示截图
+├── docs/                        # 构建指南与项目首页截图
 └── .github/workflows/           # Windows/Android 双端构建与 macOS/iOS Apple 构建工作流
 ```
 
@@ -140,7 +140,6 @@ npm run dev
 - 玩家在客户端「小笺」填写的模型密钥仅存储于本机安全区（Windows DPAPI / macOS & iOS 原生存储 / Android 应用私有存储），全部对话请求由客户端直连所配模型端点，不经过第三方中转收集；
 - 公开界面严格受 `check:public-boundary` 与引擎投影约束，不会泄露主持私记、未公开身份或后台事件触发条件。
 
-## 改动与验收台账
+## 版本记录
 
-- 完整历史发版说明见 [CHANGELOG.md](./CHANGELOG.md)；
-- 各条需求（R01–R28）的离线复核记录见 [tests/VERIFICATION.md](./tests/VERIFICATION.md)。
+主要变更见 [CHANGELOG.md](./CHANGELOG.md)。
