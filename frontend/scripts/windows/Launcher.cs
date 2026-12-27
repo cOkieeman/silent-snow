@@ -14,9 +14,11 @@ using System.Windows.Forms;
 [assembly: AssemblyTitle("雪落无声")]
 [assembly: AssemblyProduct("哀鸿 · 雪落无声")]
 
-internal sealed class Launcher : Form {
+internal sealed partial class Launcher : Form {
     const string Game = "雪落无声.exe";
     const string Ready = ".xueluo-ready";
+    const string Inventory = ".xueluo-files";
+    const string GatePrefix = @"Local\Xueluo.Portable.";
     static readonly Assembly Self = Assembly.GetExecutingAssembly();
     readonly Label caption = new Label();
     readonly Panel fill = new Panel();
@@ -102,7 +104,7 @@ internal sealed class Launcher : Form {
             foreach (var file in Directory.EnumerateFileSystemEntries(folder)) {
                 var flags = File.GetAttributes(file);
                 if ((flags & FileAttributes.ReparsePoint) != 0) return false;
-                if (file == Path.Combine(root, Ready)) continue;
+                if (file == Path.Combine(root, Ready) || file == Path.Combine(root, Inventory)) continue;
                 if ((flags & FileAttributes.Directory) != 0) { pending.Push(file); continue; }
                 string expected;
                 if (!hashes.TryGetValue(file.Substring(root.Length + 1), out expected)) return false;
@@ -167,6 +169,10 @@ internal sealed class Launcher : Form {
         }
         string staging = Path.Combine(root, build + "-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(staging);
+        // Record ownership before extraction, even if the app never gets to Ready.
+        using (var input = Self.GetManifestResourceStream("files"))
+        using (var output = new FileStream(Path.Combine(staging, Inventory), FileMode.CreateNew))
+            input.CopyTo(output);
         Extract(staging, existing);
         using (File.Create(Path.Combine(staging, Ready))) { }
         return staging;
@@ -193,10 +199,19 @@ internal sealed class Launcher : Form {
             var start = new ProcessStartInfo(Path.Combine(dir, Game), string.Join(" ", args.Select(Quote))) {
                 UseShellExecute = false, WorkingDirectory = dir
             };
+            using (var signal = StartupSignal.Create(start))
             using (var app = Process.Start(start)) {
                 for (int n = 0; n < 150 && !app.WaitForExit(100); n++) {
                     app.Refresh();
                     if (app.MainWindowHandle != IntPtr.Zero) break;
+                }
+                BeginInvoke(new Action(Hide));
+                // A visible window may still be opening SQLite. Only collect after
+                // this specific child has loaded its session and rendered the UI.
+                if (signal != null) {
+                    try {
+                        if (signal.WaitForReady(app)) CollectOldCaches(dir);
+                    } catch (Exception) { /* Maintenance must never fail the game. */ }
                 }
             }
         } catch (InvalidDataException) {
@@ -224,7 +239,7 @@ internal sealed class Launcher : Form {
                 Environment.ExitCode = 1;
                 return;
             }
-            using (var gate = new Mutex(false, @"Local\Xueluo.Portable." + form.build)) {
+            using (var gate = new Mutex(false, GatePrefix + form.build)) {
                 try { if (!gate.WaitOne(0)) return; } catch (AbandonedMutexException) { }
                 try {
                     form.Shown += delegate { ThreadPool.QueueUserWorkItem(_ => form.Launch(args)); };

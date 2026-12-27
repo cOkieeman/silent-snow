@@ -23,7 +23,7 @@ function extract(rows: Row[], system: string) {
     const text = shared ? shared + "；" + row.shared : row.shared;
     if (text.length <= 260) shared = text;
   }
-  const date = /pianpian_reflection 开头用(【[^】]+】)/u.exec(system)?.[1];
+  const date = /pianpian_reflection[，\s]+开头用(【[^】]+】)/u.exec(system)?.[1];
   return {
     shared: shared || "本段无新增共同见闻",
     ...(anchors.length && { anchors }),

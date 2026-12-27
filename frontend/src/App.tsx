@@ -34,6 +34,12 @@ export function App() {
   const session = useGameSession();
   const isMobile = useIsMobileViewport();
 
+  useEffect(() => {
+    if (session.startup === 'ready' && session.engineKind === 'real_local_engine') {
+      window.xueluoDesktop?.startupReady?.();
+    }
+  }, [session.startup, session.engineKind]);
+
   const seenCgAssetIds = session.snapshot?.seen_cg_asset_ids ?? [];
   const unlockedMapAssetIds = session.snapshot?.unlocked_map_asset_ids ?? [];
   const viewingMap = Boolean(session.galleryCgAssetId?.startsWith('map_'));

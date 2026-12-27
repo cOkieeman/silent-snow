@@ -3,7 +3,8 @@ import type { StoryIndex } from "../retrieval/index.js";
 import { ZodError } from "zod";
 import { maxStoryBlocks } from "@xueluo/contracts/internal";
 import type { GameRuntimePort, StreamEvent } from "@xueluo/contracts";
-import type { GenerationStage, NarrativeProposal, StoryContext, Narrator, WorldEvent } from "@xueluo/contracts/internal";
+import type { GenerationStage, NarrativeProposal, StoryContext, WorldEvent } from "@xueluo/contracts/internal";
+import { failureCategory, GenerationRun, TurnTimeout, type TimedNarrator } from "../narrative/generation-run.js";
 import type { SqliteDriver } from "@xueluo/contracts/ports";
 import type { SqliteRepository, StoryTransaction } from "../storage/index.js";
 import { approveNarrative, InvalidProposal, projectBlocks } from "../domain/narrative.js";
@@ -95,7 +96,7 @@ export async function recordRejectedProposal(repo: SqliteRepository, context: St
 export class JobRunner {
   private readonly live: LiveJobs;
 
-  constructor(private readonly repo: SqliteRepository, private readonly narrator: Narrator, driver: SqliteDriver,
+  constructor(private readonly repo: SqliteRepository, private readonly narrator: TimedNarrator, driver: SqliteDriver,
     private readonly story: Pick<StoryIndex, "banquetAfterword" | "heInvitation" | "fullBookWithRefs" | "loadManifest">, private readonly tracePrompts = false,
     private readonly progressReminders = true,
     private readonly flags: Pick<StoryContext, "record_times" | "witness_sources" | "stable_item_refs"> = {},
@@ -195,7 +196,7 @@ export class JobRunner {
     for (const [cid, tid, anchorSession] of work) this.schedule(cid, tid, anchorSession);
   }
 
-  private async claim(campaignId: string, turnId: string, anchorSession: number, controller: AbortController): Promise<ClaimedJob | null> {
+  private async claim(campaignId: string, turnId: string, anchorSession: number, controller: AbortController, run: GenerationRun): Promise<ClaimedJob | null> {
     let prepared: ClaimedJob | undefined;
     const acquire = (failed?: { error: unknown }) => this.repo.transaction(async (tx) => {
       const campaign = await tx.getCampaign<CampaignRow>(campaignId);
@@ -226,6 +227,7 @@ export class JobRunner {
       }
       const generation_attempt_id = newId("attempt_");
       const attempt: AttemptRow = { campaign_id: campaignId, generation_attempt_id, job_id: job.job_id, turn_id: turnId, status: "running" };
+      attempt.diagnostics = run.snapshot();
       if (this.tracePrompts) attempt.prompt_trace = {
         turn_id: turnId, branch_id: branch.branch_id, status: "generating", created_at: new Date().toISOString(),
         sources: [], history_omitted: 0, repair_attempts: [],
@@ -344,12 +346,24 @@ export class JobRunner {
     const release = () => {
       if (this.live.claims.get(key)?.controller === controller) this.live.claims.delete(key);
     };
-    const claim = await this.claim(campaignId, turnId, anchorSession, controller).catch((error: unknown) => {
+    const run = new GenerationRun();
+    const claim = await this.claim(campaignId, turnId, anchorSession, controller, run).catch((error: unknown) => {
       release();
       throw error;
     });
     if (!claim) { release(); this.wake(campaignId); return; }
     this.wake(campaignId);
+    // Checkpoint before network waits. A delayed write can only update its
+    // own still-running attempt, never a replacement or a terminal result.
+    run.checkpoint = data => {
+      const id = claim.context.generation_attempt_id;
+      void this.repo.transaction(async tx => {
+        const attempt = await tx.get<AttemptRow>("attempts", campaignId, id);
+        if (attempt?.status !== "running" || (attempt.diagnostics?.elapsed_ms ?? 0) > data.elapsed_ms) return;
+        attempt.diagnostics = data;
+        await tx.put("attempts", campaignId, id, attempt);
+      }).catch(() => { /* Diagnostics must not fail a turn. */ });
+    };
     const warnings: TurnRepairAttempt[] = [];
     const amendTrace = (attempt: AttemptRow, patch: Partial<TurnSourceTrace>) => {
       if (!attempt.prompt_trace) return;
@@ -378,9 +392,17 @@ export class JobRunner {
       const checked: { result?: ReturnType<typeof prepare> } = {};
       let accepted: ReturnType<typeof prepare>;
       try {
-        const proposed = await this.narrator.propose({
+        const proposed = await run.bounded(controller, () => this.narrator.propose({
           ...claim.context, state: { ...claim.requestState, response_point: claim.displayedResponse },
-        }, controller.signal, (proposal, warn) => { checked.result = prepare(proposal, warn); }, stage => this.notifyStage(claim, stage));
+        }, controller.signal, (proposal, warn) => {
+          run.mark("validating");
+          checked.result = prepare(proposal, warn);
+        }, stage => {
+          if (controller.signal.aborted) return;
+          run.mark(stage);
+          this.notifyStage(claim, stage);
+        }, run));
+        run.mark("validating");
         // Fixed or injected narrators may not call the validation hook.
         accepted = checked.result?.proposal === proposed ? checked.result : prepare(proposed);
         if (proposed.ruling?.authored_passage) {
@@ -413,10 +435,11 @@ export class JobRunner {
           reviewNarrativeBoundaries(claim.context, proposal, book);
         }
       } catch (error) {
-        await this.failJob(claim, error, "Narration", amendTrace);
+        await this.failJob(claim, error, "Narration", amendTrace, run);
         return;
       }
       const { planned, blocks } = accepted;
+      run.mark("commit");
       let resumeLockedAt: number | undefined;
       await this.withClaim(claim, async (tx, campaign, branch, turn, job, attempt) => {
         amendTrace(attempt, {
@@ -443,7 +466,7 @@ export class JobRunner {
           turn.response_point = { type: "decision_confirmation", decision_id: row.decision_id };
           await tx.put("decisions", campaignId, row.decision_id, row);
           await tx.put("candidates", campaignId, candidateId, preview);
-          await this.finish(tx, campaign, branch, turn, job, attempt, "turn_status");
+          await this.finish(tx, campaign, branch, turn, job, attempt, run, "turn_status");
           if (turn.replay_decision_id) {
             const prior = await tx.get<DecisionRow>("decisions", campaignId, turn.replay_decision_id);
             const sameStakes = prior?.action_summary === row.action_summary && prior.success_stakes === row.success_stakes &&
@@ -504,14 +527,14 @@ export class JobRunner {
           }
           await writeDomainEvents(tx, branch, turn, candidate, events);
         }
-        await this.finish(tx, campaign, branch, turn, job, attempt, previewOnly ? "turn_status" : "turn_committed");
+        await this.finish(tx, campaign, branch, turn, job, attempt, run, previewOnly ? "turn_status" : "turn_committed");
         if (!previewOnly && command.command_type !== "ooc_question") await ensureFateChoice(tx, campaign, branch);
       });
       if (resumeLockedAt !== undefined) this.schedule(campaignId, turnId, resumeLockedAt);
     } catch (error) {
       // If the transaction failed before COMMIT, expose a recoverable failure. After COMMIT
       // the token is already retired, so failJob leaves the committed result in place.
-      await this.failJob(claim, error, "Commit", amendTrace);
+      await this.failJob(claim, error, "Commit", amendTrace, run);
     } finally {
       release();
       this.wake(campaignId);
@@ -519,16 +542,19 @@ export class JobRunner {
   }
 
   private async finish(tx: StoryTransaction, campaign: CampaignRow, branch: BranchRow, turn: TurnRow,
-    job: JobRow, attempt: AttemptRow, notice: StreamEvent["type"]): Promise<void> {
+    job: JobRow, attempt: AttemptRow, run: GenerationRun, notice: StreamEvent["type"]): Promise<void> {
     campaign.session_revision++;
     job.status = "succeeded";
     job.token = null;
     attempt.status = "succeeded";
+    // Persist together with the adopted result. If the transaction rolls back,
+    // the live run remains at "commit" for the recoverable error record.
+    attempt.diagnostics = { ...run.snapshot(true), stage: "done" };
     await this.persistFinish(tx, campaign, branch, turn, job, attempt, notice);
   }
 
   private async failJob(claim: ClaimedJob, error: unknown, stage: "Narration" | "Commit",
-    amendTrace: (attempt: AttemptRow, patch: Partial<TurnSourceTrace>) => void): Promise<void> {
+    amendTrace: (attempt: AttemptRow, patch: Partial<TurnSourceTrace>) => void, run: GenerationRun): Promise<void> {
     const external = error && typeof error === "object" && "code" in error ? error.code : undefined;
     const local = isStoryFailure(error) || sqliteFault(error)
       ? runtimeFailure(error, stage === "Commit" ? "commit" : "narration") : undefined;
@@ -551,6 +577,10 @@ export class JobRunner {
       if (claim.previewOnly) branch.pending_turn_id = null;
       turn.error = local ? { ...local, state_version: branch.state_version, session_revision: campaign.session_revision }
         : failure(code, campaign, branch);
+      attempt.diagnostics = run.snapshot(true, failureCategory(error, code === "STORAGE_ERROR", code === "INVALID_PROPOSAL"));
+      if (error instanceof TurnTimeout) {
+        turn.error.message = "本轮等待时间过长，已停止自动重试。可重新生成本轮，已锁定的骰点会保留。";
+      }
       if (local?.retryable && !claim.previewOnly) {
         turn.error.recovery = "get_turn";
         if (code === "STORAGE_ERROR") turn.error.message = "本轮未能保存。请重试本轮，已锁定的骰点会保留。";

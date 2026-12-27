@@ -472,6 +472,19 @@ function translateToCodexCommand(cmd: PlayerCommand): Record<string, unknown> {
 export class LocalEngineBridgeRuntime implements GameRuntimePort {
   public readonly adapterName = 'codex_local_engine_v0.2';
   public readonly isRealEngine = true;
+  private readonly branchLabelCache = new Map<string, Map<string, string>>();
+
+  private rememberBranches(campaignId: string, rows: CodexBranchSummary[]): void {
+    const map = new Map<string, string>();
+    for (const row of rows) {
+      map.set(row.branch_id, row.label);
+    }
+    this.branchLabelCache.set(campaignId, map);
+  }
+
+  private getCachedBranchLabel(campaignId: string, branchId: string): string | null {
+    return this.branchLabelCache.get(campaignId)?.get(branchId) ?? null;
+  }
 
   private async rpc<T>(method: string, args: unknown[] = []): Promise<T> {
     if (isCapacitorNativeHostReady()) {
@@ -528,17 +541,35 @@ export class LocalEngineBridgeRuntime implements GameRuntimePort {
     return json.data as T;
   }
 
-  private async hydrateSnapshot(raw: CodexPlayerSnapshot): Promise<PlayerSnapshot> {
-    let branchLabel = '主线';
+  private async hydrateSnapshot(
+    raw: CodexPlayerSnapshot,
+    lightweight = false
+  ): Promise<PlayerSnapshot> {
+    const cachedLabel = this.getCachedBranchLabel(raw.campaign_id, raw.branch_id);
+    let branchLabel = cachedLabel ?? (raw.branch_id === 'branch_main' ? '主线' : raw.branch_id);
     let candidates: CandidateSummary[] = [];
-    try {
-      const branches = await this.rpc<CodexBranchSummary[]>('listBranches', [raw.campaign_id]);
-      const match = branches.find((b) => b.branch_id === raw.branch_id);
-      if (match) branchLabel = match.label;
-    } catch {
-      // fallback label
+
+    if (lightweight) {
+      return mapSnapshot(raw, branchLabel, candidates);
     }
-    if (raw.turn_id) {
+
+    const isRunning =
+      raw.turn_phase === 'accepted' ||
+      raw.turn_phase === 'generating' ||
+      raw.turn_phase === 'decision_locked_pending_narration';
+
+    if (!isRunning || !cachedLabel) {
+      try {
+        const branches = await this.rpc<CodexBranchSummary[]>('listBranches', [raw.campaign_id]);
+        this.rememberBranches(raw.campaign_id, branches);
+        const match = branches.find((b) => b.branch_id === raw.branch_id);
+        if (match) branchLabel = match.label;
+      } catch {
+        // fallback label
+      }
+    }
+
+    if (raw.turn_id && !isRunning) {
       try {
         const turn = await this.rpc<CodexTurnDetail>('getTurn', [raw.campaign_id, raw.turn_id]);
         candidates = mapCandidates(
@@ -651,7 +682,11 @@ export class LocalEngineBridgeRuntime implements GameRuntimePort {
   }
 
   async deleteCampaign(campaignId: string): Promise<{ deleted: boolean }> {
-    return this.rpc<{ deleted: boolean }>('deleteCampaign', [campaignId]);
+    const res = await this.rpc<{ deleted: boolean }>('deleteCampaign', [campaignId]);
+    if (res.deleted) {
+      this.branchLabelCache.delete(campaignId);
+    }
+    return res;
   }
 
   async getPlayerState(campaignId: string, deviceId?: string): Promise<PlayerSnapshot> {
@@ -659,17 +694,26 @@ export class LocalEngineBridgeRuntime implements GameRuntimePort {
       'getPlayerState',
       deviceId ? [campaignId, deviceId] : [campaignId]
     );
-    return this.hydrateSnapshot(raw);
+    return this.hydrateSnapshot(raw, !deviceId);
   }
 
-  async getHistory(campaignId: string, branchId: string): Promise<HistoryPage> {
+  async getHistory(
+    campaignId: string,
+    branchId: string,
+    startCursor?: string,
+    limit = 100
+  ): Promise<HistoryPage> {
     const allBlocks: StoryBlock[] = [];
     const seenCursors = new Set<string>();
-    let cursor: string | undefined = undefined;
+    const pageSize = Math.max(1, Math.min(200, Math.round(limit) || 100));
+    let cursor: string | undefined = startCursor;
+    if (cursor) {
+      seenCursors.add(cursor);
+    }
     for (;;) {
       const page: { blocks: StoryBlock[]; next_cursor: string | null } = await this.rpc(
         'getHistory',
-        cursor ? [campaignId, branchId, cursor, 100] : [campaignId, branchId]
+        cursor ? [campaignId, branchId, cursor, pageSize] : [campaignId, branchId]
       );
       allBlocks.push(...page.blocks.map(mapStoryBlock));
       if (!page.next_cursor || seenCursors.has(page.next_cursor)) break;
@@ -707,6 +751,7 @@ export class LocalEngineBridgeRuntime implements GameRuntimePort {
 
   async listBranches(campaignId: string): Promise<BranchSummary[]> {
     const rows = await this.rpc<CodexBranchSummary[]>('listBranches', [campaignId]);
+    this.rememberBranches(campaignId, rows);
     return rows.map((row) => ({
       branch_id: row.branch_id,
       parent_branch_id: row.parent_branch_id,

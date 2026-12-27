@@ -4,8 +4,12 @@
  * From 0.9.9.1 onward reserve two more digits for hotfixes.
  */
 import fs from 'node:fs';
+import { createRequire } from 'node:module';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+
+const require = createRequire(import.meta.url);
+const { parseReleaseVersion } = require('./release-version.cjs');
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const frontendRoot = path.resolve(__dirname, '..');
@@ -18,15 +22,7 @@ if (!fs.existsSync(gradlePath)) {
 }
 
 const pkg = JSON.parse(fs.readFileSync(pkgPath, 'utf8'));
-const versionName = String(pkg.version || '0.2.1').trim().replace('+', '.');
-if (!/^\d+\.\d{1,2}\.\d{1,2}(?:\.\d{1,2})?$/.test(versionName)) {
-  throw new Error('Invalid Android release version');
-}
-const [major, minor, patch, revision = 0] = versionName.split('.').map(Number);
-const baseCode = major * 10000 + minor * 100 + patch;
-const versionCode = baseCode < 909 || (baseCode === 909 && revision === 0)
-  ? baseCode
-  : baseCode * 100 + revision;
+const { displayVersion: versionName, versionCode } = parseReleaseVersion(pkg.version);
 
 let gradle = fs.readFileSync(gradlePath, 'utf8');
 gradle = gradle.replace(/versionCode\s+\d+/, `versionCode ${versionCode}`);

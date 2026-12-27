@@ -46,7 +46,7 @@ jobs:
           npm run check:public-boundary
           npm run build
           npm run build:engine
-          npx electron-builder --config electron-builder.json --mac --arm64 --x64
+          npx electron-builder --config electron-builder.cjs --mac --arm64 --x64
 
       - name: Upload macOS DMG & ZIP artifacts
         uses: actions/upload-artifact@v4
@@ -112,7 +112,7 @@ jobs:
             archive
           mkdir -p ios/build/ipa-stage/Payload
           cp -R ios/build/App.xcarchive/Products/Applications/App.app ios/build/ipa-stage/Payload/App.app
-          APP_VER=$(node -p "JSON.parse(require('fs').readFileSync('./package.json','utf8')).version")
+          APP_VER=$(node -p "require('./scripts/release-version.cjs').parseReleaseVersion(JSON.parse(require('fs').readFileSync('./package.json','utf8')).version).displayVersion")
           cd ios/build/ipa-stage && zip -qry "../../../release/雪落无声_${APP_VER}_iOS_unsigned.ipa" Payload
 
       - name: Upload iOS unsigned IPA

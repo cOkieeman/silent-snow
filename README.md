@@ -4,7 +4,7 @@
 
 **顺治六年早春北京 · 本地优先（Local-First）单故事 AI 互动叙事与轻跑团客户端**
 
-![应用版本](https://img.shields.io/badge/App-v0.9.9.1-8c2d19?style=flat-square)
+![源码版本](https://img.shields.io/badge/Source-v0.9.9.3-8c2d19?style=flat-square)
 ![故事基线](https://img.shields.io/badge/Story-v28.2-2f4858?style=flat-square)
 ![平台支持](https://img.shields.io/badge/Platforms-Windows%20%7C%20macOS%20%7C%20Android%20%7C%20iOS-4a6b53?style=flat-square)
 ![离线测试](https://img.shields.io/badge/Tests-2175%20passed-3a5a40?style=flat-square)
@@ -27,9 +27,9 @@
 > 本仓库 [GitHub Releases](../../releases) 提供的全部安装包均为**不含任何内置 API Key 的纯净公开版**。  
 > 完整导语与永定门开篇可离线阅读；进入互动对局后，在客户端右上角/菜单的 **「设置 → AI 线路」** 中填入你自己的 **OpenAI 兼容 / Anthropic / Gemini** 接口与 API Key，即可由本机直连模型游玩。
 
-- **Windows 桌面版**：前往 [Releases](../../releases) 下载 `Xueluo-0.9.9.1-Windows-x64.exe`（单文件便携版，首次解压后复用程序缓存）。
-- **Android 手机版**：前往 [Releases](../../releases) 下载 `Xueluo-0.9.9.1-Android.apk` 直接安装。
-- **macOS 桌面版**：前往 [Releases](../../releases) 下载 `Xueluo-0.9.9.1-macOS-arm64.zip`（Apple 芯片）或 `Xueluo-0.9.9.1-macOS-x64.zip`（Intel）。本版使用临时签名，未经 Apple 公证。
+- **Windows 桌面版**：前往 [Releases](../../releases) 下载 `Xueluo-0.9.9.2-Windows-x64.exe`（单文件便携版，首次解压后复用程序缓存）。
+- **Android 手机版**：前往 [Releases](../../releases) 下载 `Xueluo-0.9.9.2-Android.apk` 直接安装。
+- **macOS 桌面版**：前往 [Releases](../../releases) 下载 `Xueluo-0.9.9.2-macOS-arm64.zip`（Apple 芯片）或 `Xueluo-0.9.9.2-macOS-x64.zip`（Intel）。本版使用临时签名，未经 Apple 公证。
 - **iOS**：支持通过本仓库源码与构建脚本自编译打包（见 [MAC_AND_IOS_BUILD_GUIDE.md](./docs/handoff/MAC_AND_IOS_BUILD_GUIDE.md)）。
 - **模型配置建议**：支持 OpenAI 兼容协议、Anthropic Messages 协议及 Google Gemini 原生协议；可选填独立的轻量辅助模型（`extractor`）负责行动建议与外文串词修正，降低成本并加快响应。
 
@@ -68,7 +68,7 @@
 
 ---
 
-## 核心特性（v0.9.9.1 · 故事基线 v28.2）
+## 核心特性（v0.9.9.3 · 故事基线 v28.2）
 
 本次更新减少了因模型漏写格式或数字偏差造成的重试，改进了长局与跨日回忆的连贯性，并保留检定、剧情分支和角色视角的关键约束。
 

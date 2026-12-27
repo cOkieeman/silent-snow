@@ -552,6 +552,8 @@ export function DesktopShell({ session }: DesktopShellProps) {
                   isVisible={section === 'play'}
                   isGenerating={session.isGenerating}
                   generationStage={session.generationStage}
+                  generationStartedAt={session.generationStartedAt}
+                  syncing={session.syncing}
                   typewriterReveal={prefs.typewriterReveal && !session.effectiveReducedMotion}
                   fontSizePx={prefs.fontSizePx}
                   lineHeight={prefs.lineHeight}
@@ -570,7 +572,9 @@ export function DesktopShell({ session }: DesktopShellProps) {
                   onAdoptCandidate={(cid) =>
                     void session.dispatchCommand('adopt_candidate', { candidate_id: cid })
                   }
+                  onSyncArchive={() => void session.syncAfterConflict()}
                   onStopGeneration={() => void session.dispatchCommand('stop_generation')}
+                  onWaitThreshold={session.recordWaitThreshold}
                   onRetryTurn={() => void session.dispatchCommand('regenerate_latest')}
                   onRestoreInput={() => session.restoreLastInputToDraft()}
                   onCopyText={() => session.showToast('已复制该段文字')}

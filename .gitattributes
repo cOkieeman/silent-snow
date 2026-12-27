@@ -7,5 +7,6 @@
 04_原文世界书.json -text
 哀鸿·雪落无声_*/王府图/主持用/*.html -text
 哀鸿·雪落无声_v27.*/** -text
+哀鸿·雪落无声_v28.2/** -text
 docs/story-releases/v25.1/patches/*.patch -text -whitespace
 docs/story-releases/v26.5/patches/*.patch -text -whitespace

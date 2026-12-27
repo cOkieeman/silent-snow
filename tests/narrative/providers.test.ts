@@ -6,6 +6,7 @@ import type { StoryContext } from "@xueluo/contracts/internal";
 import { createGameRuntime } from "@xueluo/engine";
 import { internalFixtures } from "../../packages/contracts/src/fixtures/internal.js";
 import { createModelNarrator, validateProposal } from "../../packages/engine/src/narrative/index.js";
+import { GenerationRun } from "../../packages/engine/src/narrative/generation-run.js";
 import { summarizeZodIssues } from "../../packages/engine/src/narrative/diagnostics.js";
 import { InvalidProposal } from "../../packages/engine/src/domain/narrative.js";
 import { createModelService, ModelError } from "../../packages/engine/src/providers/index.js";
@@ -37,6 +38,48 @@ describe("BYOK requests over the injected local transport", () => {
   };
   const flash = { ...astra, model:"deepseek-flash", base_url:"https://api.deepseek.com/v1", api_key:"fixture-backup" };
   const badGateway = {status:502,headers:{},text:"{}"};
+
+  it("allows a single empty Astra JSON retry without weakening filtered response handling", async () => {
+    const http = transport(envelopes.openai_compatible("{}"));
+    const service = createModelService(http, secretStore());
+    const settings = await service.save(astra, null);
+    const run = new GenerationRun();
+    http.request.mockResolvedValueOnce({ status: 200, headers: {}, text: JSON.stringify(envelopes.openai_compatible("")) });
+    const generate = () => service.generate(settings, "契约", "正文", undefined, "json", "writer", undefined, { run });
+    expect(await generate()).toBe("{}");
+    const requests = http.request.mock.calls.map(([req]) => JSON.parse(req.body!));
+    expect(requests.map(r => r.response_format)).toEqual([{ type: "json_object" }, undefined]);
+    expect(run.snapshot()).toMatchObject({ writer_requests: 2, extractor_requests: 0, used_fallback: false });
+    http.request.mockResolvedValueOnce({ status: 200, headers: {}, text: JSON.stringify({
+      choices: [{ finish_reason: "content_filter", message: { content: "" } }],
+    }) });
+    await expect(generate()).rejects.toBeInstanceOf(ModelError);
+    expect(http.request).toHaveBeenCalledTimes(3);
+  });
+
+  it("counts a real fallback and never starts a backup after the turn retry cutoff", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      const http = transport(envelopes.openai_compatible("{}"));
+      const service = createModelService(http, secretStore(), undefined, [astra, flash]);
+      const settings = await service.captureCredentials(await service.save(astra, null));
+      const generate = (run: GenerationRun) =>
+        service.generate(settings, "契约", "正文", undefined, "json", "writer", undefined, { run });
+      const first = new GenerationRun();
+      http.request.mockResolvedValueOnce(badGateway);
+      await generate(first);
+      expect(first.snapshot()).toMatchObject({ writer_requests: 2, used_fallback: true,
+        steps: [{ stage: "context" }, { model: "astra", http_status: 502 }, { model: "flash", http_status: 200 }] });
+      const second = new GenerationRun();
+      http.request.mockImplementationOnce(async () => {
+        vi.setSystemTime(Date.now() + 180_001);
+        return badGateway;
+      });
+      await expect(generate(second)).rejects.toBeInstanceOf(ModelError);
+      expect(second.snapshot()).toMatchObject({ writer_requests: 1, http_status: 502, used_fallback: false });
+      expect(http.request).toHaveBeenCalledTimes(3);
+    } finally { vi.useRealTimers(); }
+  });
 
   it("routes one built-in Astra 502 to official Flash, keeps GLM and returns to Astra", async () => {
     const http = transport(envelopes.openai_compatible("{}"));

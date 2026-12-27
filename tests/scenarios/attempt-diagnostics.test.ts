@@ -89,6 +89,7 @@ it("records invalid contact data privately while preserving the original guard s
   const exported = rawSave.tables.attempts.find(row => row.id === attemptId);
   expect(exported?.value).toMatchObject({generation_attempt_id:attemptId,status:"failed"});
   expect(JSON.stringify(rawSave)).not.toContain("internal_reason");
+  expect(exported?.value).not.toHaveProperty("diagnostics");
   expect(JSON.stringify(rawSave)).not.toContain(rule);
   const archive = await game.exportSaveArchive(cid);
   const copied = await game.importSaveArchive(archive);
@@ -130,9 +131,21 @@ it("records the provider's length stop after one retry with a larger budget, wit
 it("records an HTTP failure by status even when the upstream error body echoes private request data", async () => {
   const body = JSON.stringify({error:{message:rawMarker + " " + input + " " + apiKey}});
   const failure = {status:503,content:body};
-  const {turn,diagnostic,request} = await run([failure, failure, failure]);
+  const {turn,diagnostic,request,cid,attemptId} = await run([failure, failure, failure]);
   expect(turn.error?.code).toBe("GENERATION_FAILED");
   expect(request).toHaveBeenCalledTimes(3);
   expect(diagnostic).toMatch(/HTTP.*503/i);
   expect(logs.some(line => /HTTP.*503/i.test(line))).toBe(true);
+  const [reopened] = await sandbox.open().query<{ data: string }>(
+    "SELECT json_extract(payload,'$.diagnostics') data FROM xl_attempts WHERE campaign_id=? AND id=?", [cid,attemptId]);
+  const data = JSON.parse(reopened!.data);
+  expect(data).toMatchObject({ writer_requests: 3, extractor_requests: 0, http_status: 503,
+    failure: "http", stage: "writing", used_fallback: false });
+  expect(data.steps.filter((s: {http_status?: number}) => s.http_status === 503)).toHaveLength(3);
+  expect(data.elapsed_ms).toBeGreaterThanOrEqual(700);
+  expect(Date.parse(data.finished_at)).toBeGreaterThanOrEqual(Date.parse(data.started_at));
+  for (const marker of [apiKey, rawMarker, input, "diagnostics-test", "example.test"]) {
+    expect(reopened!.data).not.toContain(marker);
+  }
+  expect(turn).not.toHaveProperty("diagnostics");
 });

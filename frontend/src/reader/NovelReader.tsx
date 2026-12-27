@@ -57,6 +57,8 @@ interface NovelReaderProps {
   isVisible?: boolean;
   isGenerating?: boolean;
   generationStage?: GenerationStage | null;
+  generationStartedAt?: number | null;
+  syncing?: boolean;
   typewriterReveal?: boolean;
   fontSizePx?: number;
   lineHeight?: number;
@@ -71,7 +73,9 @@ interface NovelReaderProps {
   onSubmitPlayerRoll: (rawRoll: number) => void;
   onCancelDecision: () => void;
   onAdoptCandidate: (candidateId: string) => void;
+  onSyncArchive?: () => void;
   onStopGeneration?: () => void;
+  onWaitThreshold?: (thresholdSec: 30 | 60 | 120) => void;
   onRetryTurn?: () => void;
   onRestoreInput?: () => void;
   onCopyText?: (text: string) => void;
@@ -91,6 +95,8 @@ export function NovelReader({
   isVisible = true,
   isGenerating = false,
   generationStage = null,
+  generationStartedAt = null,
+  syncing = false,
   typewriterReveal = false,
   fontSizePx = 17.5,
   lineHeight = 1.88,
@@ -105,7 +111,9 @@ export function NovelReader({
   onSubmitPlayerRoll,
   onCancelDecision,
   onAdoptCandidate,
+  onSyncArchive,
   onStopGeneration,
+  onWaitThreshold,
   onRetryTurn,
   onRestoreInput,
   onCopyText,
@@ -842,9 +850,12 @@ export function NovelReader({
         {/* Self-contained Ink-Thinking Indicator (timer isolated from reader blocks) */}
         {showThinking && (
           <InkThinkingStrip
-            startedAt={pendingUserInput?.startedAt}
+            startedAt={generationStartedAt ?? pendingUserInput?.startedAt}
             stage={generationStage}
+            syncing={syncing}
+            onSyncArchive={onSyncArchive}
             onStopGeneration={onStopGeneration}
+            onWaitThreshold={onWaitThreshold}
           />
         )}
 

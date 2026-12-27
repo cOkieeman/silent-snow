@@ -19,6 +19,7 @@ import { closedDayFor } from "../domain/story-stage.js";
 import { record, normalizePresentation } from "./model-output.js";
 import { PresentationSuggestionSchema } from "@xueluo/contracts/internal";
 import { isStoryBlock, type RecentHistoryPlan } from "./recent-history.js";
+import { conversationPace, inSecondDream } from "./conversation.js";
 import type { EventCheck } from "./event-review.js";
 import { summarizeZodIssues } from "./diagnostics.js";
 import { decodeModelOutput, ModelOutputSyntaxError, type ModelOutputRepair } from "./model-output.js";
@@ -106,6 +107,10 @@ function sceneGuidance(ctx: StoryContext, omitHints = false, loadedOpening?: str
   const { command, state } = ctx;
   const guidance: string[] = [closedDayFor(state) >= 15 ? "已收至十五，省略 closed_day，睡眠用 ruling.sleep。" :
     "closed_day 上限15，过夜只报 ruling.sleep 与实际 minutes。"];
+  const pace = conversationPace(ctx);
+  if (pace) guidance.push(pace);
+  if (inSecondDream(ctx)) guidance.push(
+    "扬州首梦已结束，知宥主动再入梦。梦中可以自由交谈，梦中人的对白省略 speaker。现实仍在痘神庙，梦里所见、赠物、约定与感情只写正文，不登记现实变化。保留真正等答的问句，不强催醒来；醒转时明确写出知宥醒来。");
   if (command.command_type === "player_action") {
     if (!omitHints && state.location === "yongding_gate" && state.gate_queue && !state.gate_tutorial_used && !ctx.decision && !ctx.fate) {
       guidance.push("若按原稿进入偷听教学，此轮须交付 ruling.decision（kind 为 gate_eavesdropping，difficulty_dc 为 10，specialty_key 为 cunning）。正文只写到将要听清的那一刻。选本事、讲解规则和选择掷骰方式由界面展示，不在正文中列选项、问玩家掷骰或提前揭晓结果。只看守卫、不想偷听或离队等其他行动照常裁定。");

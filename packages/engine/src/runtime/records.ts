@@ -36,6 +36,7 @@ export interface AttemptRow {
   campaign_id: string; job_id: string; turn_id: string; generation_attempt_id: string;
   status: "running" | "superseded" | "succeeded" | "cancelled" | "failed";
   internal_reason?: string;
+  diagnostics?: import("../narrative/generation-run.js").AttemptDiagnostics;
   prompt_trace?: import("./development-checkpoints.js").TurnSourceTrace;
 }
 export interface OperationRow {
