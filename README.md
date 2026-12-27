@@ -11,8 +11,6 @@
 
 <p>
   <a href="#下载与游玩须知"><strong>下载与上手</strong></a> ·
-  <a href="./docs/使用教程.md">玩家图文教程</a> ·
-  <a href="./docs/编剧使用教程.md">编剧工作台教程</a> ·
   <a href="./docs/story-releases/INDEX.md">剧本版本档案</a> ·
   <a href="#从源码运行与构建">源码构建</a>
 </p>
@@ -33,7 +31,6 @@
 - **Android 手机版**：前往 [Releases](../../releases) 下载 `Xueluo-0.9.8-Android.apk` 直接安装。
 - **macOS / iOS**：支持通过本仓库源码与构建脚本自编译打包（见 [MAC_AND_IOS_BUILD_GUIDE.md](./docs/handoff/MAC_AND_IOS_BUILD_GUIDE.md)）。
 - **模型配置建议**：支持 OpenAI 兼容协议、Anthropic Messages 协议及 Google Gemini 原生协议；可选填独立的轻量辅助模型（`extractor`）负责行动建议与外文串词修正，降低成本并加快响应。
-- **新手上手**：详细图文说明见 [《哀鸿·雪落无声》玩家图文使用教程](./docs/使用教程.md)。
 
 ---
 
@@ -101,7 +98,7 @@ silent-snow/
 ├── tests/                       # 契约隔离、真实 SQLite 确定性联调、迁移与故障注入测试（2,175 项离线回归）
 ├── 哀鸿·雪落无声_v28.2/         # 当前默认只读故事基线原稿（历史版本 v19.0–v28.1 归档于 Git 历史与 script 分支）
 ├── scripts/                     # 媒体同步、世界书校验、剧本比对与本地发布脚本
-├── docs/                        # 玩家教程、编剧教程、剧本版本档案（story-releases）、构建指南与截图
+├── docs/                        # 剧本版本档案、构建指南与项目首页截图
 └── .github/workflows/           # Apple (macOS / iOS) 构建工作流
 ```
 
@@ -153,10 +150,8 @@ npm run dev
 
 ## 文档与版本记录
 
-- 玩家图文教程：[docs/使用教程.md](./docs/使用教程.md)
-- 编剧工作台教程：[docs/编剧使用教程.md](./docs/编剧使用教程.md)
 - 剧本版本档案与 `v28.2` 改动说明：[docs/story-releases/INDEX.md](./docs/story-releases/INDEX.md) · [v28.2 changelog](./docs/story-releases/v28.2/changelog.md)
-- 历史版本变更记录：[CHANGELOG.md](./CHANGELOG.md)
+- [客户端版本记录](./CHANGELOG.md)
 
 ---
 

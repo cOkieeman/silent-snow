@@ -28,4 +28,4 @@
 - 新只读原稿目录：`哀鸿·雪落无声_v26.5/`
 - 新迁移文件：`packages/engine/migrations/013-story-v26-5.ts`
 - 新清单哈希：`4814e97b7f68132ab29ff1e2a59da1a34855185bc6291295062d0019aa12297d`
-- 本次 `apply --engine-only` 跳过了前端。后续已单独完成[客户端接入与验证](../../handoff/FRONTEND_STORY_V26_5.md)。
+- 本次 `apply --engine-only` 跳过了前端。后续已单独完成客户端接入与验证。
