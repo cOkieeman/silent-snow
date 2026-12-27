@@ -290,8 +290,8 @@ export function DesktopShell({ session }: DesktopShellProps) {
                 type="button"
                 className={`tb-craft-btn ${escMenuOpen ? 'is-active' : ''}`}
                 onClick={() => toggleEscMenu()}
-                aria-label="打开卷轴菜单"
-                title="卷轴菜单（ESC）"
+                aria-label="打开菜单"
+                title="菜单（ESC）"
               >
                 <IconMenu size={14} />
                 <span>菜单</span>
@@ -419,8 +419,8 @@ export function DesktopShell({ session }: DesktopShellProps) {
                 audioEngine.playUiSfx('click');
                 updatePrefs({ theme: prefs.theme === 'paper' ? 'ink' : 'paper' });
               }}
-              aria-label={prefs.theme === 'paper' ? '切换寒夜墨卷' : '切换宣纸日卷'}
-              title={prefs.theme === 'paper' ? '切换寒夜墨卷' : '切换宣纸日卷'}
+              aria-label={prefs.theme === 'paper' ? '切换墨卷主题' : '切换宣纸主题'}
+              title={prefs.theme === 'paper' ? '切换墨卷主题' : '切换宣纸主题'}
             >
               {prefs.theme === 'paper' ? <IconMoon size={17} /> : <IconSun size={17} />}
             </button>
@@ -552,10 +552,12 @@ export function DesktopShell({ session }: DesktopShellProps) {
                   isVisible={section === 'play'}
                   isGenerating={session.isGenerating}
                   generationStage={session.generationStage}
+                  generationStartedAt={session.generationStartedAt}
+                  syncing={session.syncing}
                   typewriterReveal={prefs.typewriterReveal && !session.effectiveReducedMotion}
                   fontSizePx={prefs.fontSizePx}
                   lineHeight={prefs.lineHeight}
-                  needsModelConfig={isRealEngine && !isLocalApiReady}
+                  needsModelConfig={isRealEngine && !session.builtinModel.available && !isLocalApiReady}
                   turnError={session.errorBanner}
                   onOpenModelSettings={session.openModelSettings}
                   pendingUserInput={session.pendingUserInput}
@@ -570,7 +572,9 @@ export function DesktopShell({ session }: DesktopShellProps) {
                   onAdoptCandidate={(cid) =>
                     void session.dispatchCommand('adopt_candidate', { candidate_id: cid })
                   }
+                  onSyncArchive={() => void session.syncAfterConflict()}
                   onStopGeneration={() => void session.dispatchCommand('stop_generation')}
+                  onWaitThreshold={session.recordWaitThreshold}
                   onRetryTurn={() => void session.dispatchCommand('regenerate_latest')}
                   onRestoreInput={() => session.restoreLastInputToDraft()}
                   onCopyText={() => session.showToast('已复制该段文字')}
@@ -598,7 +602,7 @@ export function DesktopShell({ session }: DesktopShellProps) {
                   onStop={() => void session.dispatchCommand('stop_generation')}
                   onSyncConflict={() => void session.syncAfterConflict()}
                   onRetryOperation={() => void session.retryFailedCommand()}
-                  onOpenModelSettings={() => setSection('settings')}
+                  onOpenModelSettings={session.openModelSettings}
                   onDismissError={() => session.setErrorBanner(null)}
                   showQuickPrompts={prefs.developerMode}
                   suppressQuickPrompts={openingStepping}
@@ -666,7 +670,7 @@ export function DesktopShell({ session }: DesktopShellProps) {
             onClick={() => toggleEscMenu(false)}
             role="dialog"
             aria-modal="true"
-            aria-label="卷轴暂停菜单"
+            aria-label="游戏菜单"
           >
             <motion.div
               className="esc-scroll-sheet"
@@ -744,7 +748,7 @@ export function DesktopShell({ session }: DesktopShellProps) {
                   </button>
                 </div>
                 <div className="esc-scroll-hint">
-                  按 ESC 收放卷轴
+                  按 ESC 打开或关闭菜单
                 </div>
               </nav>
 
@@ -815,7 +819,7 @@ export function DesktopShell({ session }: DesktopShellProps) {
                 ) : (
                   <div>
                     <div className="esc-pane-head">
-                      <h3>快捷画面与阅读</h3>
+                      <h3>画面与阅读</h3>
                       <button
                         type="button"
                         className="btn btn-subtle"
@@ -831,13 +835,13 @@ export function DesktopShell({ session }: DesktopShellProps) {
                     <div className="esc-quick-rows">
                       <div className="esc-quick-row">
                         <div>
-                          <div className="esc-quick-name">卷面主题</div>
-                          <div className="esc-quick-hint">宣纸日卷 / 寒夜墨卷</div>
+                          <div className="esc-quick-name">主题</div>
+                          <div className="esc-quick-hint">宣纸 / 墨卷</div>
                         </div>
                         <div
                           className="segmented-control"
                           role="radiogroup"
-                          aria-label="卷面主题"
+                          aria-label="主题"
                           onKeyDown={(e) => {
                             if (e.key === 'ArrowLeft' || e.key === 'ArrowRight' || e.key === 'ArrowUp' || e.key === 'ArrowDown') {
                               e.preventDefault();
@@ -923,13 +927,13 @@ export function DesktopShell({ session }: DesktopShellProps) {
 
                       <div className="esc-quick-row">
                         <div>
-                          <div className="esc-quick-name">显文节奏</div>
-                          <div className="esc-quick-hint">墨韵逐句 / 即刻全显</div>
+                          <div className="esc-quick-name">文字显示</div>
+                          <div className="esc-quick-hint">逐段出现 / 直接显示</div>
                         </div>
                         <div
                           className="segmented-control"
                           role="radiogroup"
-                          aria-label="显文节奏"
+                          aria-label="文字显示"
                           onKeyDown={(e) => {
                             if (e.key === 'ArrowLeft' || e.key === 'ArrowRight' || e.key === 'ArrowUp' || e.key === 'ArrowDown') {
                               e.preventDefault();
@@ -945,7 +949,7 @@ export function DesktopShell({ session }: DesktopShellProps) {
                             className={`segmented-btn ${prefs.typewriterReveal ? 'is-active' : ''}`}
                             onClick={() => updatePrefs({ typewriterReveal: true })}
                           >
-                            墨韵逐句
+                            逐段出现
                           </button>
                           <button
                             type="button"
@@ -955,7 +959,7 @@ export function DesktopShell({ session }: DesktopShellProps) {
                             className={`segmented-btn ${!prefs.typewriterReveal ? 'is-active' : ''}`}
                             onClick={() => updatePrefs({ typewriterReveal: false })}
                           >
-                            即刻全显
+                            直接显示
                           </button>
                         </div>
                       </div>

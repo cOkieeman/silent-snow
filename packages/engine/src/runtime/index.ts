@@ -14,8 +14,9 @@ import { displayBlocks } from "../domain/expression.js";
 import { SqliteRepository } from "../storage/index.js";
 import type { StoryTransaction } from "../storage/index.js";
 import { submit } from "./commands.js";
+import { retryBusy, runtimeFailure } from "./recovery.js";
 import { JobRunner, recordRejectedProposal } from "./jobs.js";
-import { failure, GameRuntimeError, loadBranch, loadCampaign, loadCandidate, loadTurn, snapshot, turnDetail } from "./projection.js";
+import { failure, GameRuntimeError, loadBranch, loadCampaign, loadTurn, snapshot, turnDetail } from "./projection.js";
 import type { AttemptRow, BranchRow, CampaignRow, CandidateRow } from "./records.js";
 import { newId } from "./records.js";
 import { createModelSettingsStore } from "./model-settings.js";
@@ -81,7 +82,7 @@ export async function createDevelopmentGameRuntime(options: RuntimeOptions): Pro
 async function initializeRuntime(options: InternalRuntimeOptions, initialState: WorldState, development = false) {
   const repo = new SqliteRepository(options.sqlite);
   try { await repo.initialize(); }
-  catch { throw new GameRuntimeError(failure("STORAGE_ERROR")); }
+  catch (error) { throw new GameRuntimeError(runtimeFailure(error, "open")); }
   const index = createStoryIndex(options.storySource);
   const models = createModelService(options.http, options.secrets, undefined, options.builtinWriters);
   const archives = new SaveArchives(repo, options.secrets);
@@ -96,10 +97,11 @@ async function initializeRuntime(options: InternalRuntimeOptions, initialState: 
           message: "这局的完整备份超出了当前设备能处理的大小。本机存档仍可继续游玩。",
         });
       }
-      throw new GameRuntimeError(failure("STORAGE_ERROR"));
+      throw new GameRuntimeError(runtimeFailure(error, "runtime"));
     }
   };
   const transaction = <T>(work: (tx: StoryTransaction) => Promise<T>) => safe(() => repo.transaction(work));
+  const read = <T>(work: (tx: StoryTransaction) => Promise<T>) => safe(() => retryBusy(() => repo.transaction(work)));
   const modelSettings = createModelSettingsStore(repo, options.secrets, options.http);
   // Local play/history can still open when the device credential store is unavailable.
   // Model operations retry recovery before using any keys.
@@ -142,7 +144,7 @@ async function initializeRuntime(options: InternalRuntimeOptions, initialState: 
 
   const game: GameRuntimePort = {
     listCampaigns() {
-      return transaction(async (tx) => (await tx.listCampaigns<CampaignRow>()).map((row) => CampaignSummarySchema.parse(row)));
+      return read(async (tx) => (await tx.listCampaigns<CampaignRow>()).map((row) => CampaignSummarySchema.parse(row)));
     },
     renameCampaign(campaignId, title) {
       return transaction(async tx => {
@@ -171,13 +173,13 @@ async function initializeRuntime(options: InternalRuntimeOptions, initialState: 
     },
     createCampaign: (request) => createCampaign(request, initialState),
     getPlayerState(campaignId, deviceId) {
-      return transaction(async (tx) => {
+      return read(async (tx) => {
         const campaign = await loadCampaign(tx, campaignId);
         const branch = await loadBranch(tx, campaignId, campaign.active_branch_id);
         const state = await snapshot(tx, campaign, branch);
         if (!deviceId) return state;
         const reading = await tx.get<Record<string, unknown>>("reading_cursors", campaignId, JSON.stringify([deviceId, branch.branch_id]));
-        if (!reading || !(await publicHistory(tx, branch)).some((block) => block.block_id === reading.block_id)) return state;
+        if (!reading || typeof reading.block_id !== "string" || !(await readingBlock(tx, branch, reading.block_id))) return state;
         return {
           ...state, reading_cursor: ReadingCursorSchema.parse({
             branch_id: reading.branch_id, block_id: reading.block_id, block_offset: reading.block_offset,
@@ -186,10 +188,10 @@ async function initializeRuntime(options: InternalRuntimeOptions, initialState: 
       });
     },
     getHistory(campaignId, branchId, cursor, limit = 40) {
-      return transaction(async (tx) => {
+      return read(async (tx) => {
         if (!Number.isInteger(limit) || limit < 1 || limit > 200) throw new GameRuntimeError(failure("INVALID_INPUT"));
         const branch = await loadBranch(tx, campaignId, branchId);
-        const blocks = await publicHistory(tx, branch);
+        const blocks = await publicHistory(tx, branch, cursor, limit);
         const position = cursor === undefined ? -1 : blocks.findIndex((block) => block.block_id === cursor);
         if (cursor !== undefined && position < 0) throw new GameRuntimeError(failure("STATE_CONFLICT"));
         const page = blocks.slice(position + 1, position + 1 + limit);
@@ -198,10 +200,10 @@ async function initializeRuntime(options: InternalRuntimeOptions, initialState: 
       });
     },
     getTurn(campaignId, turnId) {
-      return transaction(async (tx) => turnDetail(tx, await loadCampaign(tx, campaignId), await loadTurn(tx, campaignId, turnId)));
+      return read(async (tx) => turnDetail(tx, await loadCampaign(tx, campaignId), await loadTurn(tx, campaignId, turnId)));
     },
     listBranches(campaignId) {
-      return transaction(async (tx) => {
+      return read(async (tx) => {
         const campaign = await loadCampaign(tx, campaignId);
         return (await tx.list<BranchRow>("branches", campaignId)).map((row): BranchSummary => BranchSummarySchema.parse({
           branch_id: row.branch_id, label: row.label, parent_branch_id: row.parent_branch_id,
@@ -237,8 +239,7 @@ async function initializeRuntime(options: InternalRuntimeOptions, initialState: 
       return transaction(async (tx) => {
         const parsed = ReadingCursorSchema.safeParse(readAt);
         if (!parsed.success || !/^[a-zA-Z0-9_-]{1,128}$/.test(deviceId)) throw new GameRuntimeError(failure("INVALID_INPUT"));
-        const book = await publicHistory(tx, await loadBranch(tx, campaignId, parsed.data.branch_id));
-        const block = book.find((item) => item.block_id === parsed.data.block_id);
+        const block = await readingBlock(tx, await loadBranch(tx, campaignId, parsed.data.branch_id), parsed.data.block_id);
         if (!block || (parsed.data.block_offset ?? 0) > block.text.length) throw new GameRuntimeError(failure("FORBIDDEN"));
         const key = JSON.stringify([deviceId, parsed.data.branch_id]);
         const prior = await tx.get<{ block_id: string; block_offset?: number }>("reading_cursors", campaignId, key);
@@ -278,10 +279,40 @@ async function initializeRuntime(options: InternalRuntimeOptions, initialState: 
   return { game, createCampaign, transaction };
 }
 
-async function publicHistory(tx: StoryTransaction, branch: BranchRow): Promise<StoryBlock[]> {
-  const output: StoryBlock[] = [];
-  for (const id of branch.history) output.push(...displayBlocks(branch, await loadCandidate(tx, branch.campaign_id, id)));
-  return output;
+// projectBlocks names blocks <candidate>_<seq>. The ID is only a seek hint:
+// still require membership and an exact block match. Direct/legacy IDs use
+// the same ordered read from the beginning, including OOC and intro text.
+function cursorIndex(branch: BranchRow, cursor: string): number {
+  const match = /^(result_[a-f0-9]{32})_\d+$/.exec(cursor);
+  return match ? branch.history.indexOf(match[1]!) : -1;
+}
+
+async function readingBlock(tx: StoryTransaction, branch: BranchRow, id: string) {
+  const at = cursorIndex(branch, id);
+  const ids = at < 0 ? branch.history : [branch.history[at]!];
+  const rows = await tx.displayedCandidates(branch.campaign_id, ids);
+  const row = rows.find(r => r.blocks.some(b => b.block_id === id));
+  return row && displayBlocks(branch, row).find(b => b.block_id === id);
+}
+
+async function publicHistory(tx: StoryTransaction, branch: BranchRow, cursor?: string, limit?: number): Promise<StoryBlock[]> {
+  const start = cursor === undefined ? 0 : Math.max(0, cursorIndex(branch, cursor));
+  const blocks: StoryBlock[] = [];
+  let position = cursor === undefined ? -1 : undefined;
+  // Bound bridge payloads even when the save spans hundreds of turns. Read
+  // one extra block to tell a complete last page from a page with a successor.
+  const batch = limit ? Math.min(32, Math.ceil(limit / 5) + 2) : 64;
+  for (let i = start; i < branch.history.length; i += batch) {
+    const rows = await tx.displayedCandidates(branch.campaign_id, branch.history.slice(i, i + batch));
+    for (const row of rows) {
+      for (const block of displayBlocks(branch, row)) {
+        if (position === undefined && block.block_id === cursor) position = blocks.length;
+        blocks.push(block);
+        if (limit && position !== undefined && blocks.length > position + 1 + limit) return blocks;
+      }
+    }
+  }
+  return blocks;
 }
 
 function escapeMarkdown(text: string): string {

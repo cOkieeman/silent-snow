@@ -532,15 +532,52 @@ export class FixtureReplayRuntime implements GameRuntimePort {
     return clone(br.snapshot);
   }
 
-  async getHistory(campaignId: string, branchId: string): Promise<HistoryPage> {
+  async getHistory(
+    campaignId: string,
+    branchId: string,
+    cursor?: string,
+    limit?: number
+  ): Promise<HistoryPage> {
     const camp = this.requireCampaign(campaignId);
     const br = camp.branches[branchId] ?? camp.branches[camp.activeBranchId];
+    let slice = br.blocks;
+    let nextCursor: string | null = null;
+    if (cursor !== undefined) {
+      const idx = br.blocks.findIndex((b) => b.block_id === cursor);
+      if (idx < 0) {
+        const err = new Error('History cursor not found') as Error & {
+          runtimeError?: {
+            error_code: 'STATE_CONFLICT';
+            message: string;
+            retryable: boolean;
+            recovery_action: 'sync_player_state';
+          };
+        };
+        err.runtimeError = {
+          error_code: 'STATE_CONFLICT',
+          message: '历史段落已变更，请重新同步。',
+          retryable: false,
+          recovery_action: 'sync_player_state'
+        };
+        throw err;
+      }
+      const after = br.blocks.slice(idx + 1);
+      if (typeof limit === 'number' && limit > 0 && after.length > limit) {
+        slice = after.slice(0, limit);
+        nextCursor = slice[slice.length - 1]?.block_id ?? null;
+      } else {
+        slice = after;
+      }
+    } else if (typeof limit === 'number' && limit > 0 && br.blocks.length > limit) {
+      slice = br.blocks.slice(0, limit);
+      nextCursor = slice[slice.length - 1]?.block_id ?? null;
+    }
     return {
       campaign_id: campaignId,
       branch_id: br.meta.branch_id,
-      blocks: clone(br.blocks),
+      blocks: clone(slice),
       cues: clone(br.cues),
-      next_cursor: null
+      next_cursor: nextCursor
     };
   }
 

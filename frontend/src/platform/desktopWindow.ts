@@ -7,6 +7,7 @@ export interface DesktopWindowState {
 export interface XueluoDesktopBridge {
   readonly isElectron: true;
   readonly platform: string;
+  startupReady?(): void;
   health(): Promise<{ ok?: boolean; engine?: string; sqlite_file?: string; message?: string }>;
   rpc(method: string, args?: unknown[]): Promise<{ ok: boolean; data?: unknown; error?: unknown }>;
   listModels(input: {

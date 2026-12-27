@@ -22,18 +22,39 @@ import {
   type MobileSqliteDriver
 } from './capacitorNativeHost';
 import { getDesktopBridge } from './desktopWindow';
+import {
+  getDiagnosticTrace,
+  recordDiagnosticEvent,
+  sanitizeAttemptDiagnostics,
+  sanitizeDiagnosticObject,
+  type AttemptDiagnostics,
+  type DiagnosticTraceEntry
+} from './diagnosticCore';
 
-export interface DiagnosticTraceEntry {
-  at: string;
-  level: 'info' | 'warn' | 'error';
-  category:
-    | 'command'
-    | 'stage'
-    | 'engine_warn'
-    | 'runtime_error'
-    | 'lifecycle';
-  message: string;
-  meta?: Record<string, unknown>;
+export {
+  clearCampaignDiagnosticTrace,
+  getDiagnosticActiveCampaign,
+  getDiagnosticTrace,
+  recordDiagnosticEvent,
+  redactSensitiveText,
+  sanitizeAttemptDiagnostics,
+  sanitizeDiagnosticObject,
+  setDiagnosticActiveCampaign,
+  type AttemptDiagnosticFailure,
+  type AttemptDiagnosticModel,
+  type AttemptDiagnostics,
+  type AttemptDiagnosticStage,
+  type AttemptDiagnosticStep,
+  type DiagnosticTraceCategory,
+  type DiagnosticTraceEntry
+} from './diagnosticCore';
+
+export interface SqliteAttemptDiagnosticRecord {
+  generation_attempt_id: string;
+  turn_id: string;
+  status: string;
+  has_internal_reason?: boolean;
+  diagnostics?: AttemptDiagnostics;
 }
 
 export interface SqliteDiagnosticBundle {
@@ -74,13 +95,7 @@ export interface SqliteDiagnosticBundle {
     fate: Record<string, unknown> | null;
     parent_state_brief: Record<string, unknown> | null;
     decision: Record<string, unknown> | null;
-    attempts: Array<{
-      generation_attempt_id: string;
-      turn_id: string;
-      status: string;
-      has_internal_reason?: boolean;
-      internal_reason?: string | null;
-    }>;
+    attempts: SqliteAttemptDiagnosticRecord[];
     committed_events: Array<{
       seq: number;
       state_version: number;
@@ -110,13 +125,7 @@ export interface SqliteDiagnosticBundle {
       result_state_brief: Record<string, unknown> | null;
     }>;
   }>;
-  attempts_with_reasons: Array<{
-    generation_attempt_id: string;
-    turn_id: string;
-    status: string;
-    has_internal_reason?: boolean;
-    internal_reason?: string | null;
-  }>;
+  attempts_with_reasons: SqliteAttemptDiagnosticRecord[];
   host_console_logs: Array<{ at: string; level: string; message: string }>;
 }
 
@@ -146,69 +155,7 @@ export interface FullDiagnosticReport {
   session_trace: DiagnosticTraceEntry[];
 }
 
-const MAX_ENTRIES = 400;
-const traceBuffer: DiagnosticTraceEntry[] = [];
 let interceptorsInstalled = false;
-
-const SECRET_REGEXES = [
-  /\b(sk-[A-Za-z0-9_-]{16,})\b/g,
-  /\b(AIza[0-9A-Za-z_-]{20,})\b/g,
-  /(Bearer\s+)[A-Za-z0-9._-]{16,}/gi,
-  /((?:api[_-]?key|authorization|x-api-key|x-goog-api-key)\s*[:=]\s*["']?)[A-Za-z0-9._-]{12,}/gi
-];
-
-export function redactSensitiveText(input: string): string {
-  let out = input;
-  for (const pat of SECRET_REGEXES) {
-    out = out.replace(pat, (match, prefix) => {
-      if (typeof prefix === 'string' && prefix.length < match.length) {
-        return `${prefix}[REDACTED]`;
-      }
-      return '[REDACTED]';
-    });
-  }
-  return out;
-}
-
-export function sanitizeDiagnosticObject<T>(value: T): T {
-  if (typeof value === 'string') return redactSensitiveText(value) as T;
-  if (Array.isArray(value)) return value.map((item) => sanitizeDiagnosticObject(item)) as T;
-  if (value && typeof value === 'object') {
-    const out: Record<string, unknown> = {};
-    for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
-      if (/api[_-]?key|secret|passphrase|password|token|authorization/i.test(k)) {
-        out[k] = '[REDACTED]';
-      } else {
-        out[k] = sanitizeDiagnosticObject(v);
-      }
-    }
-    return out as T;
-  }
-  return value;
-}
-
-export function recordDiagnosticEvent(
-  category: DiagnosticTraceEntry['category'],
-  message: string,
-  meta?: Record<string, unknown>,
-  level: DiagnosticTraceEntry['level'] = 'info'
-): void {
-  const entry: DiagnosticTraceEntry = {
-    at: new Date().toISOString(),
-    level,
-    category,
-    message: redactSensitiveText(message),
-    ...(meta ? { meta: sanitizeDiagnosticObject(meta) } : {})
-  };
-  traceBuffer.push(entry);
-  if (traceBuffer.length > MAX_ENTRIES) {
-    traceBuffer.splice(0, traceBuffer.length - MAX_ENTRIES);
-  }
-}
-
-export function getDiagnosticTrace(): DiagnosticTraceEntry[] {
-  return [...traceBuffer];
-}
 
 function formatConsoleArgs(args: unknown[]): string {
   return args
@@ -294,6 +241,9 @@ export function buildFullDiagnosticReport(opts: {
     sqliteDiagnostics
   } = opts;
 
+  const targetCampaignId =
+    snapshot?.campaign_id ?? sqliteDiagnostics?.campaign.campaign_id ?? null;
+
   return {
     format: 'xueluo_playtest_diagnostics_v1',
     exported_at: new Date().toISOString(),
@@ -338,7 +288,7 @@ export function buildFullDiagnosticReport(opts: {
       : null,
     sqlite_diagnostics: sqliteDiagnostics,
     fallback_blocks: sqliteDiagnostics ? null : sanitizeDiagnosticObject(blocks),
-    session_trace: getDiagnosticTrace()
+    session_trace: getDiagnosticTrace(targetCampaignId)
   };
 }
 
@@ -356,6 +306,22 @@ function fmtBriefState(brief: Record<string, unknown> | null): string {
   const idKnown = brief.identity_known ? '已认出' : '未认出';
   const rel = brief.relationships ? `关系:${String(brief.relationships)}` : '';
   return [datePart.trim(), loc, `${vis}(${idKnown})`, rel].filter(Boolean).join(' · ');
+}
+
+function fmtAttemptCompact(a: SqliteAttemptDiagnosticRecord): string {
+  const diag = sanitizeAttemptDiagnostics(a.diagnostics);
+  if (!diag) return `\`${a.status}\``;
+  const parts: string[] = [];
+  if (diag.stage) parts.push(`stage=${diag.stage}`);
+  if (typeof diag.elapsed_ms === 'number') parts.push(`${diag.elapsed_ms}ms`);
+  if (typeof diag.writer_requests === 'number' || typeof diag.extractor_requests === 'number') {
+    parts.push(`req=${diag.writer_requests ?? 0}/${diag.extractor_requests ?? 0}`);
+  }
+  if (diag.used_fallback) parts.push('fallback');
+  if (typeof diag.http_status === 'number') parts.push(`http=${diag.http_status}`);
+  if (diag.failure) parts.push(`failure=${diag.failure}`);
+  if (Array.isArray(diag.steps) && diag.steps.length > 0) parts.push(`steps=${diag.steps.length}`);
+  return parts.length > 0 ? `\`${a.status}\`(${parts.join(', ')})` : `\`${a.status}\``;
 }
 
 function fmtEventCompact(ev: Record<string, unknown>): string {
@@ -455,7 +421,7 @@ export function formatDiagnosticMarkdown(report: FullDiagnosticReport): string {
       lines.push(`### 引擎拒审 / 重试计数（${rejectedAttempts.length}）`);
       for (const a of rejectedAttempts) {
         lines.push(
-          `- \`${a.turn_id}\` / \`${a.generation_attempt_id}\` [\`${a.status}\`]${a.has_internal_reason ? '（内部规则校验触发重试，明细已脱敏）' : ''}`
+          `- \`${a.turn_id}\` / \`${a.generation_attempt_id}\` [${fmtAttemptCompact(a)}]${a.has_internal_reason ? '（内部规则校验触发重试，明细已脱敏）' : ''}`
         );
       }
     }
@@ -506,7 +472,7 @@ export function formatDiagnosticMarkdown(report: FullDiagnosticReport): string {
         );
       }
       if (t.attempts.length > 0) {
-        const summary = t.attempts.map((a) => `\`${a.status}\``).join(' → ');
+        const summary = t.attempts.map((a) => fmtAttemptCompact(a)).join(' → ');
         lines.push(`- **生成尝试（${t.attempts.length}）**：${summary}`);
       }
       if (t.committed_events.length > 0) {
@@ -719,17 +685,19 @@ async function collectDiagnosticsFromMobileSqlite(
     branches[0] ??
     null;
 
-  const allAttempts = attemptRows
+  const allAttempts: SqliteAttemptDiagnosticRecord[] = attemptRows
     .map((r) => safeParseJson<Record<string, unknown>>(r.payload))
     .filter((x): x is Record<string, unknown> => Boolean(x))
-    .map((a) =>
-      sanitizeDiagnosticObject({
+    .map((a) => {
+      const diagnostics = sanitizeAttemptDiagnostics(a.diagnostics);
+      return sanitizeDiagnosticObject({
         generation_attempt_id: String(a.generation_attempt_id ?? ''),
         turn_id: String(a.turn_id ?? ''),
         status: String(a.status ?? ''),
-        has_internal_reason: Boolean(a.internal_reason)
-      })
-    );
+        has_internal_reason: Boolean(a.internal_reason),
+        ...(diagnostics ? { diagnostics } : {})
+      });
+    });
   const attemptsByTurn = new Map<string, typeof allAttempts>();
   for (const a of allAttempts) {
     const list = attemptsByTurn.get(a.turn_id) ?? [];
@@ -896,6 +864,36 @@ async function collectDiagnosticsFromMobileSqlite(
   };
 }
 
+function sanitizeBundleAttemptRecord(
+  raw: SqliteAttemptDiagnosticRecord
+): SqliteAttemptDiagnosticRecord {
+  const diagnostics = sanitizeAttemptDiagnostics(raw.diagnostics);
+  return {
+    generation_attempt_id: String(raw.generation_attempt_id ?? ''),
+    turn_id: String(raw.turn_id ?? ''),
+    status: String(raw.status ?? ''),
+    has_internal_reason: Boolean(raw.has_internal_reason),
+    ...(diagnostics ? { diagnostics } : {})
+  };
+}
+
+function sanitizeHostDiagnosticBundle(bundle: SqliteDiagnosticBundle): SqliteDiagnosticBundle {
+  return {
+    ...bundle,
+    turns: Array.isArray(bundle.turns)
+      ? bundle.turns.map((turn) => ({
+          ...turn,
+          attempts: Array.isArray(turn.attempts)
+            ? turn.attempts.map(sanitizeBundleAttemptRecord)
+            : []
+        }))
+      : [],
+    attempts_with_reasons: Array.isArray(bundle.attempts_with_reasons)
+      ? bundle.attempts_with_reasons.map(sanitizeBundleAttemptRecord)
+      : []
+  };
+}
+
 /**
  * Fetches read-only SQLite diagnostics from the active host (Android / Electron / Vite Dev).
  * Returns null gracefully in offline demo fixture mode.
@@ -921,7 +919,7 @@ export async function fetchHostSqliteDiagnostics(
     try {
       const res = await desktop.exportDiagnostics(campaignId);
       if (res?.ok && res.data) {
-        return res.data as SqliteDiagnosticBundle;
+        return sanitizeHostDiagnosticBundle(res.data as SqliteDiagnosticBundle);
       }
       return null;
     } catch {
@@ -933,7 +931,7 @@ export async function fetchHostSqliteDiagnostics(
     const res = await fetch(`/_local-engine/diagnostics?campaignId=${encodeURIComponent(campaignId)}`);
     if (!res.ok) return null;
     const json = (await res.json()) as { ok?: boolean; data?: SqliteDiagnosticBundle };
-    return json.ok && json.data ? json.data : null;
+    return json.ok && json.data ? sanitizeHostDiagnosticBundle(json.data) : null;
   } catch {
     return null;
   }

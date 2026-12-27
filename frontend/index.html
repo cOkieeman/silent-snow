@@ -36,6 +36,28 @@
     <link rel="icon" type="image/png" href="./icon.png" />
     <title>哀鸿 · 雪落无声</title>
     <style>
+      .snow-start {
+        --paper: #f5f1e8; --ink: #22362d; --seal: #973f24;
+        position: fixed; inset: 0; display: grid; align-content: center;
+        justify-items: center; padding: 24px; text-align: center;
+        color: var(--ink); background: var(--paper);
+        font: 15px/1.7 "PingFang SC", "Microsoft YaHei", sans-serif;
+      }
+      [data-theme="ink"] .snow-start { --paper: #121c16; --ink: #ede6d5; --seal: #dfa585; }
+      .snow-start strong {
+        font: 600 clamp(26px, 6vw, 36px)/1.6 "Songti SC", SimSun, serif;
+        letter-spacing: .26em; padding-left: .26em;
+      }
+      .snow-start span { margin: 12px 0 20px; }
+      .snow-start i {
+        display: block; height: 2px; width: min(240px, 70vw);
+        background: linear-gradient(90deg, transparent, var(--seal), transparent) 0 0 / 50% 100% no-repeat;
+        border-bottom: 1px solid #998c7638;
+        animation: snow-wait 1.4s ease-in-out infinite alternate;
+      }
+      @keyframes snow-wait { to { background-position: 100% 0; } }
+      @media (prefers-reduced-motion: reduce) { .snow-start i { animation: none; background-position: center; } }
+      .snow-start button { color: var(--seal); padding: 9px 22px; border: 1px solid currentColor; border-radius: 6px; }
       @font-face {
         font-family: 'XueLuoSerif';
         src: url('./fonts/xueluo-serif-400.woff') format('woff');
@@ -53,7 +75,11 @@
     </style>
   </head>
   <body>
-    <div id="root"></div>
+    <div id="root">
+      <div class="snow-start" role="status">
+        <strong>雪落无声</strong><span>正在准备游戏…</span><i aria-hidden="true"></i>
+      </div>
+    </div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

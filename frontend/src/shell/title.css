@@ -118,8 +118,7 @@
 }
 
 .title-game-primary-btn,
-.title-game-link,
-.title-guide button {
+.title-game-link {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -253,48 +252,3 @@
   .title-cover-heading { font-size: calc(8 * var(--cover-vh)); }
   .title-game-menu { max-width: 35vw; }
 }
-
-.title-guide-backdrop {
-  position: fixed;
-  inset: 0;
-  z-index: var(--z-sheet);
-  display: grid;
-  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
-  place-items: center;
-  padding: calc(20px + var(--safe-top)) max(24px, var(--safe-right))
-    calc(20px + var(--safe-bottom)) max(24px, var(--safe-left));
-  background: #091713b8;
-}
-
-.title-guide {
-  position: relative;
-  max-height: 100%;
-  width: min(100%, 490px);
-  overflow-y: auto;
-  color: var(--ink-primary);
-  background: var(--bg-paper);
-  padding: 20px clamp(16px, 3vw, 36px) 14px;
-  box-shadow: 0 0 0 5px var(--bg-paper), 0 0 0 6px var(--brass-border), 0 0 0 11px var(--bg-paper);
-  font: 16px/1.84 var(--font-serif);
-}
-
-.title-guide h2 {
-  margin: 0 32px 10px 0;
-  font-size: 22px;
-  font-weight: 600;
-}
-
-.title-guide p { margin: 0.78em 0; }
-.title-guide .title-guide-note { color: var(--ink-secondary); font: 14px/1.65 var(--font-sans); }
-.title-guide button { color: var(--cinnabar); }
-.title-guide-close { position: absolute; top: 6px; right: 5px; }
-.title-guide footer {
-  display: flex;
-  justify-content: space-between;
-  flex-wrap: wrap;
-  gap: 8px;
-  margin-top: 12px;
-  padding-top: 8px;
-  border-top: 1px solid var(--hairline-strong);
-}
-.title-guide footer button:last-child { font-weight: 600; }

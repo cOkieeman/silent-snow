@@ -74,8 +74,8 @@ export function deriveComposerGateState(
         !snapshot.allowed_commands.includes('ooc_question')
       ) {
         return compactCopy
-          ? '本轮未落笔，请先切回行动改写重发或点「重试本轮」'
-          : '本轮尚未落笔，请先切回「行动」改写重发，或点击上方「重试本轮」';
+          ? '这一轮生成失败，请先切回行动改写重发或点「重试本轮」'
+          : '这一轮生成失败，请先切回「行动」改写重发，或点击上方「重试本轮」';
       }
       return null;
     }
@@ -100,15 +100,15 @@ export function deriveComposerGateState(
         : '已进入终章后记，请点击上方「续读后记」收束此卷，或点上方「回溯」续写前文';
     }
     if (snapshot.ending?.phase === 'finished') {
-      return '此卷已终，可前往「旧卷」回溯另开支线';
+      return '本局已结束，可前往「画廊与回顾」回溯另开支线';
     }
     if (
       !snapshot.allowed_commands.includes('player_action') &&
       snapshot.allowed_commands.includes('continue_narration')
     ) {
       return compactCopy
-        ? '请点右侧菜单「继续推进」续读下文'
-        : '当前段落需由主持续写，请点击右侧「…」中的「继续推进」';
+        ? '请点左下角「+」里的「继续推进」继续阅读'
+        : '当前段落需要继续推进，请点击输入框旁「…」中的「继续推进」';
     }
     return null;
   })();
@@ -116,8 +116,8 @@ export function deriveComposerGateState(
   const softRecoveryHint =
     composerMode === 'action' && canRewriteFailedTurn && draft.trim().length === 0
       ? compactCopy
-        ? '本轮未落笔：可直接改写重发，或点上方「重试本轮」'
-        : '本轮尚未落笔：可直接改写重发，或点击上方「重试本轮」'
+        ? '这一轮生成失败：可直接改写重发，或点上方「重试本轮」'
+        : '这一轮生成失败：可直接改写重发，或点击上方「重试本轮」'
       : null;
 
   return {

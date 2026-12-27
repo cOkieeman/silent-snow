@@ -41,7 +41,7 @@ function formatRelativeUpdatedAt(iso?: string): string | null {
   return `${d.getMonth() + 1}月${d.getDate()}日`;
 }
 
-/** 卷首共用同一个开局流程，作者导语可从游玩说明进入。 */
+/** 普通新局先读正式导语，点「开始正篇」后进入永定门。 */
 export function TitleView({ session, active = true }: TitleViewProps) {
   const {
     manifest,
@@ -49,7 +49,6 @@ export function TitleView({ session, active = true }: TitleViewProps) {
     campaigns,
     busy,
     prefs,
-    modelConfig,
     startNewCampaign,
     loadCampaign,
     renameCampaign,
@@ -75,8 +74,6 @@ export function TitleView({ session, active = true }: TitleViewProps) {
   }, [renamingId]);
 
   const heroArt = getCachedAsset(manifest, 'cg_01');
-  const needsModelSetup =
-    session.engineKind === 'real_local_engine' && modelConfig && !modelConfig.has_api_key;
 
   const visibleCampaigns = useMemo(() => {
     const filtered = prefs.developerMode
@@ -107,14 +104,14 @@ export function TitleView({ session, active = true }: TitleViewProps) {
   const hasProgress = Boolean(snapshot || visibleCampaigns.length);
   const resumeScene = snapshot?.scene ?? visibleCampaigns[0]?.scene;
 
-  const startAt = (opening_mode: 'skip_intro' | 'read_intro') => {
+  const startGame = () => {
     triggerHaptic('medium');
-    void startNewCampaign({ opening_mode });
+    void startNewCampaign({ opening_mode: 'read_intro' });
   };
 
   const handlePrimaryPlay = () => {
     if (!hasProgress) {
-      startAt('read_intro');
+      startGame();
       return;
     }
     triggerHaptic('medium');
@@ -169,39 +166,11 @@ export function TitleView({ session, active = true }: TitleViewProps) {
         </div>
 
         <nav className="title-game-menu" aria-label="主菜单">
-          <Dialog.Root>
-            <Dialog.Trigger className="title-game-link" disabled={busy}>
-              {hasProgress ? '开始新游戏' : '初次游玩'}
-            </Dialog.Trigger>
-            <Dialog.Portal>
-              <Dialog.Overlay className="title-guide-backdrop">
-                <Dialog.Content className="title-guide mac-scroll">
-                  <Dialog.Close className="title-guide-close" aria-label="关闭游玩说明">
-                    <IconClose size={19} />
-                  </Dialog.Close>
-                  <Dialog.Title>{hasProgress ? '开始新游戏' : '初次游玩'}</Dialog.Title>
-                  <Dialog.Description>
-                    你是方知宥。到了永定门外，前面两个人说起了今天的盘查，声音压得很低。你可以凑近听听，也可以只顾自己的事。
-                  </Dialog.Description>
-                  <p>写下你想说的话，或打算做的事。想先问问规则，就选“场外提问”，故事里的时间会停在原处。</p>
-                  <p className="title-guide-note">
-                    开篇可以离线读。行动和场外提问会连到所选线路，由 AI 主持回应。
-                    {hasProgress && '新游戏会另存一份，原来的进度仍在。'}
-                  </p>
-                  {needsModelSetup && !session.builtinModel.active && (
-                    <Dialog.Close className="title-guide-settings" onClick={session.openModelSettings}>
-                      设置线路
-                    </Dialog.Close>
-                  )}
-                  <footer>
-                    <Dialog.Close onClick={() => startAt('read_intro')} disabled={busy}>
-                      读完整导语
-                    </Dialog.Close>
-                  </footer>
-                </Dialog.Content>
-              </Dialog.Overlay>
-            </Dialog.Portal>
-          </Dialog.Root>
+          {hasProgress && (
+            <button type="button" className="title-game-link" disabled={busy} onClick={startGame}>
+              开始新游戏
+            </button>
+          )}
 
           {(hasProgress || prefs.developerMode) && (
             <button
@@ -297,7 +266,7 @@ export function TitleView({ session, active = true }: TitleViewProps) {
                   disabled={busy}
                   onClick={() => {
                     setSavesOpen(false);
-                    startAt('read_intro');
+                    startGame();
                   }}
                 >
                   <IconBookOpen size={15} />
@@ -309,8 +278,8 @@ export function TitleView({ session, active = true }: TitleViewProps) {
                 <div className="mac-group">
                   <div className="mac-row">
                     <div className="mac-row-info">
-                      <span className="mac-row-label">暂无本地手卷</span>
-                      <span className="mac-row-desc">点击上方「开始新游戏」，先读导语进入正篇。</span>
+                      <span className="mac-row-label">暂无本地存档</span>
+                      <span className="mac-row-desc">点击上方「开始新游戏」，从导语开始。</span>
                     </div>
                   </div>
                 </div>
@@ -504,7 +473,7 @@ export function TitleView({ session, active = true }: TitleViewProps) {
         title="删除本地存档？"
         description={
           pendingDeleteCampaign
-            ? `确定要永久移除手卷「${pendingDeleteCampaign.title}」吗？该局的所有分支与进度都会一并清除，无法撤销。`
+            ? `确定删除存档「${pendingDeleteCampaign.title}」吗？这局的所有分支和进度都会一并删除，无法恢复。`
             : ''
         }
         confirmLabel="确认删除"

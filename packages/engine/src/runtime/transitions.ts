@@ -98,6 +98,14 @@ export async function invalidateJob(tx: StoryTransaction, turn: TurnRow, status:
     const attempt = await tx.get<AttemptRow>("attempts", turn.campaign_id, job.attempt_id);
     if (attempt?.status === "running") {
       attempt.status = status === "cancelled" ? "cancelled" : "superseded";
+      if (attempt.diagnostics) {
+        const now = new Date();
+        attempt.diagnostics.finished_at = now.toISOString();
+        attempt.diagnostics.failure = "cancelled";
+        // Recovery may be days later. Do not count time when the app was closed.
+        if (status === "cancelled") attempt.diagnostics.elapsed_ms = Math.max(
+          attempt.diagnostics.elapsed_ms, now.getTime() - Date.parse(attempt.diagnostics.started_at));
+      }
       await tx.put("attempts", turn.campaign_id, job.attempt_id, attempt);
     }
   }

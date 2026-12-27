@@ -213,7 +213,23 @@ function overrideSource(cfg, name) {
   return null;
 }
 
-export function createOverlayStoryLoader(officialRoot, getConfig) {
+// A portable executable may lose its temporary resources while still running.
+// Keep only the shipped books in memory. Writer overrides must always stay live.
+export async function cachePackagedBooks(officialRoot) {
+  const books = new Map();
+  const names = await fsp.readdir(officialRoot, { recursive: true }).catch(() => []);
+  await Promise.all(names.map(async entry => {
+    const name = entry.replaceAll('\\', '/');
+    if (!isImportableFile(name) && name !== '02_原作文本.md') return;
+    try {
+      const bytes = await fsp.readFile(resolveSafeChild(officialRoot, name));
+      if (bytes.length) books.set(name, bytes);
+    } catch { /* A later on-demand read can recover. */ }
+  }));
+  return books;
+}
+
+export function createOverlayStoryLoader(officialRoot, getConfig, packagedBooks) {
   const read = async (rel, encoding) => {
     const name = String(rel || '').replace(/\\/g, '/').replace(/^\/+/, '');
     const cfg = getConfig();
@@ -227,7 +243,10 @@ export function createOverlayStoryLoader(officialRoot, getConfig) {
     }
     const source = overrideSource(cfg, name);
     if (source?.text !== undefined) return encoding ? source.text : Buffer.from(source.text);
-    return fsp.readFile(source?.fullPath ?? resolveDiskFileWithPrefixFallback(officialRoot, name), encoding);
+    if (source?.fullPath) return fsp.readFile(source.fullPath, encoding);
+    const bytes = packagedBooks?.get(name);
+    if (bytes) return encoding ? bytes.toString(encoding) : Buffer.from(bytes);
+    return fsp.readFile(resolveDiskFileWithPrefixFallback(officialRoot, name), encoding);
   };
   return {
     readText: rel => read(rel, 'utf8'),

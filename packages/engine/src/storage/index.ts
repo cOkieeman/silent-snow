@@ -198,7 +198,7 @@ export class SqliteRepository {
       for (const table of storageTables) tables[table] = await tx.entries(table, cid);
       // Generation diagnostics stay in the local database, including when an archive is exported.
       tables.attempts = tables.attempts.map(({ id, value }) => {
-        const { internal_reason, prompt_trace, ...attempt } = object(value);
+        const { internal_reason, prompt_trace, diagnostics, ...attempt } = object(value);
         return { id, value: attempt };
       });
       const outbox = await tx.eventsAfter(cid, 0);

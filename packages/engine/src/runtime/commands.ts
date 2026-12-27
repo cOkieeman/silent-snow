@@ -19,6 +19,7 @@ import { editFromHistory } from "./fact-edit.js";
 import { sha256 } from "./save-archive.js";
 import { inheritExpressionRevisions, tryReviseExpression } from "./expression.js";
 import { ensureFateChoice, handleFateRoll } from "./fate.js";
+import { retryBusy, runtimeFailure } from "./recovery.js";
 
 type Dispatch = { turn: TurnRow | null; scheduled?: string; cancelled?: string };
 
@@ -53,7 +54,7 @@ export async function submit(repo: SqliteRepository, jobs: JobRunner, cid: strin
   try {
     const fingerprint = await sha256(canonicalJson(scoped));
     let cancelCommitted: (() => void) | undefined;
-    const { result, scheduled } = await repo.transaction(async (tx) => {
+    const attempt = () => repo.transaction(async (tx) => {
       const campaign = await loadCampaign(tx, cid);
       const branch = await loadBranch(tx, cid, campaign.active_branch_id);
       const previous = await tx.get<OperationRow>("operations", cid, command.operation_id);
@@ -94,12 +95,18 @@ export async function submit(repo: SqliteRepository, jobs: JobRunner, cid: strin
         return replayOperation(tx, cid, receipt);
       });
     });
+    // Reuse the exact operation id, fingerprint and expected versions. Even if the
+    // acknowledgement was lost, the receipt is checked before any new dispatch.
+    // A not-yet-committed GM roll can draw random numbers. Reconcile its receipt
+    // as above, but never dispatch a fresh random draw automatically.
+    const { result, scheduled } = await (command.command_type === "confirm_decision_gm_roll"
+      ? attempt() : retryBusy(attempt));
     cancelCommitted?.();
     if (scheduled && result.ok) jobs.schedule(cid, scheduled, result.snapshot.session_revision);
     jobs.wake(cid);
     return result;
   } catch (error) {
-    return { ok: false, error: error instanceof GameRuntimeError ? error.detail : failure("STORAGE_ERROR") };
+    return { ok: false, error: error instanceof GameRuntimeError ? error.detail : runtimeFailure(error, "command") };
   }
 }
 

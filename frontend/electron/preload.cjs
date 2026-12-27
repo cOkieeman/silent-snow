@@ -1,10 +1,21 @@
 const { contextBridge, ipcRenderer } = require('electron');
 
 let subCounter = 0;
+let startupPipe = process.env.XUELUO_STARTUP_PIPE;
 
 contextBridge.exposeInMainWorld('xueluoDesktop', {
   isElectron: true,
   platform: process.platform,
+  startupReady: () => {
+    if (process.platform !== 'win32' || !/^Xueluo\.Boot\.[a-f0-9]{32}$/.test(startupPipe)) return;
+    const name = startupPipe;
+    startupPipe = undefined;
+    try {
+      const socket = require('node:net').createConnection('\\\\.\\pipe\\' + name);
+      socket.on('error', () => socket.destroy());
+      socket.end();
+    } catch { /* A missing launcher must never prevent play. */ }
+  },
 
   health: () => ipcRenderer.invoke('xueluo:health'),
 

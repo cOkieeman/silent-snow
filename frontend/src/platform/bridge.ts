@@ -5,6 +5,10 @@ interface CapacitorAppPluginLike {
     ev: 'backButton',
     cb: (info: { canGoBack: boolean }) => void
   ): Promise<{ remove: () => Promise<void> }>;
+  addListener(
+    ev: 'appStateChange',
+    cb: (info: { isActive: boolean }) => void
+  ): Promise<{ remove: () => Promise<void> }>;
   exitApp(): Promise<void>;
 }
 
@@ -372,18 +376,63 @@ export function subscribeAppLifecycle(handlers: {
   onResume: () => void;
   onBackground: () => void;
 }): () => void {
+  let disposed = false;
+  let lastResumeAt = 0;
+  let lastBgAt = 0;
+  let nativeRemove: (() => Promise<void>) | null = null;
+
+  const fireResume = () => {
+    const now = Date.now();
+    if (now - lastResumeAt < 250) return;
+    lastResumeAt = now;
+    handlers.onResume();
+  };
+
+  const fireBackground = () => {
+    const now = Date.now();
+    if (now - lastBgAt < 250) return;
+    lastBgAt = now;
+    handlers.onBackground();
+  };
+
   const onVisibility = () => {
     if (document.visibilityState === 'visible') {
-      handlers.onResume();
+      fireResume();
     } else {
-      handlers.onBackground();
+      fireBackground();
     }
   };
   document.addEventListener('visibilitychange', onVisibility);
-  window.addEventListener('online', handlers.onResume);
+  window.addEventListener('online', fireResume);
+
+  const appPlugin = Capacitor.isNativePlatform() ? getAppPlugin() : null;
+  if (appPlugin) {
+    void appPlugin
+      .addListener('appStateChange', (info) => {
+        if (disposed) return;
+        if (info?.isActive) {
+          fireResume();
+        } else {
+          fireBackground();
+        }
+      })
+      .then((handle) => {
+        if (disposed) {
+          void handle.remove();
+        } else {
+          nativeRemove = handle.remove;
+        }
+      })
+      .catch(() => undefined);
+  }
+
   return () => {
+    disposed = true;
     document.removeEventListener('visibilitychange', onVisibility);
-    window.removeEventListener('online', handlers.onResume);
+    window.removeEventListener('online', fireResume);
+    if (nativeRemove) {
+      void nativeRemove().catch(() => undefined);
+    }
   };
 }
 

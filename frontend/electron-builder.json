@@ -7,6 +7,7 @@
     "output": "release"
   },
   "afterPack": "scripts/mac-after-pack.cjs",
+  "afterAllArtifactBuild": "scripts/windows/build-launcher.cjs",
   "files": [
     "dist/**/*",
     "!dist/**/*.map",
@@ -40,13 +41,10 @@
     "icon": "electron/icon.ico",
     "target": [
       {
-        "target": "portable",
+        "target": "dir",
         "arch": ["x64"]
       }
     ]
-  },
-  "portable": {
-    "artifactName": "雪落无声_${version}_绿色便携版.exe"
   },
   "mac": {
     "icon": "electron/icon.icns",

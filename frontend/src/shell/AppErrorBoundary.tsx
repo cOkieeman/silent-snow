@@ -19,7 +19,7 @@ export class AppErrorBoundary extends Component<Props, State> {
   static getDerivedStateFromError(error: Error): State {
     return {
       hasError: true,
-      message: error?.message || '界面渲染遇到未预期中断'
+      message: error?.message || '界面加载出现异常'
     };
   }
 
@@ -39,9 +39,9 @@ export class AppErrorBoundary extends Component<Props, State> {
             <span>哀</span>
             <span>鸿</span>
           </div>
-          <h1 className="app-crash-title">卷页微损</h1>
+          <h1 className="app-crash-title">页面出错了</h1>
           <p className="app-crash-desc">
-            界面方才遇到一处意外波动，你的本机存档仍安然无恙。点击下方即可重整画卷继续阅读。
+            刚才界面出现了一点异常，本地存档没有丢，点下面刷新就能继续。
           </p>
           {this.state.message && <p className="app-crash-detail">{this.state.message}</p>}
           <button
@@ -50,7 +50,7 @@ export class AppErrorBoundary extends Component<Props, State> {
             style={{ minHeight: 42, padding: '0 24px' }}
             onClick={() => window.location.reload()}
           >
-            重整画卷
+            刷新页面
           </button>
         </div>
       </div>

@@ -17,6 +17,12 @@ import { historicalGateOpening, legacyStorySource, readGitBlob } from "../suppor
 const root = resolve(`哀鸿·雪落无声_${storyVersion}`);
 const readText = (p: string) => readFile(resolve(root, p), "utf8");
 const readLegacy = (p: string) => legacyStorySource.readText(p);
+it("retries a temporary story read failure without falling back to a different book", async () => {
+  const read = vi.fn(readText).mockRejectedValueOnce(Object.assign(new Error("busy"), { code: "EBUSY" }));
+  const index = createStoryIndex({ readText: read });
+  expect(await index.loadManifest()).not.toBeNull();
+  expect(read.mock.calls).toEqual([[loadManifestPath], [loadManifestPath]]);
+});
 function quotedGateOpening(manual: string): string {
   const part = manual.split(/### 第一段 队伍里\s*\r?\n/)[1]!.split(/\r?\n### 第二段 前面两人说话/)[0]!;
   return part.split(/\r?\n/).filter(row => row.startsWith("> ")).map(row => row.slice(2)).join("\n\n");

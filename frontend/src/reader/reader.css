@@ -767,6 +767,14 @@
   color: var(--ink-tertiary);
 }
 
+.ink-thinking-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.ink-thinking-sync-btn,
 .ink-thinking-stop-btn {
   display: inline-flex;
   align-items: center;
@@ -781,9 +789,26 @@
   transition: color 150ms ease, border-color 150ms ease;
 }
 
+.ink-thinking-sync-btn {
+  border-color: var(--brass-border);
+  color: var(--ink-primary);
+}
+
+.ink-thinking-sync-btn:disabled {
+  opacity: 0.6;
+  cursor: wait;
+}
+
+.ink-thinking-sync-btn:hover:not(:disabled),
 .ink-thinking-stop-btn:hover {
   color: var(--ink-primary);
   border-color: var(--brass-border);
+}
+
+.ink-thinking-note {
+  font-size: 12px;
+  line-height: 1.55;
+  color: var(--ink-secondary);
 }
 
 .ink-thinking-hairline {

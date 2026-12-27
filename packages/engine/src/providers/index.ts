@@ -24,7 +24,11 @@ function cachedSystem(input: SystemPrompt) {
   return recalled ? [...blocks, { type: "text", text: recalled }] : blocks;
 }
 
-interface GenerationOptions { shortDeadline?: boolean; compactReview?: boolean }
+interface GenerationOptions {
+  shortDeadline?: boolean;
+  compactReview?: boolean;
+  run?: import("../narrative/generation-run.js").GenerationRun;
+}
 
 interface GenerationObserver {
   usage(usage: TurnPromptUsage | null): void;
@@ -321,13 +325,17 @@ export function createModelService(http: HttpTransport, secrets: SecretStore, de
     const review = role === "extractor" && options?.compactReview;
     let outputTokens = review ? 1280 : tokenLimit;
     let retries = 0;
-    const timeoutMs = settings.timeout_seconds === undefined ? defaultTimeoutMs : settings.timeout_seconds * 1000;
+    const configuredTimeout = settings.timeout_seconds === undefined ? defaultTimeoutMs : settings.timeout_seconds * 1000;
+    // An optional suggestion pass must not use the whole turn and discard an
+    // already approved draft if its endpoint stalls.
+    const timeoutMs = options?.shortDeadline && options.run ? Math.min(configuredTimeout, 30_000) : configuredTimeout;
     const controller = new AbortController();
     const cancel = () => controller.abort();
     signal?.addEventListener("abort", cancel, { once: true });
-    const deadline = parentDeadline ?? performance.now() + timeoutMs;
+    const run = options?.run;
+    const deadline = parentDeadline ?? performance.now() + Math.min(timeoutMs, run?.remaining ?? timeoutMs);
     const remaining = () => Math.min(timeoutMs, Math.ceil(deadline - performance.now()));
-    const timer = setTimeout(cancel, parentDeadline === undefined ? timeoutMs : Math.max(0, remaining()));
+    const timer = setTimeout(cancel, Math.max(0, remaining()));
     try {
       if (signal?.aborted) throw new ModelError("GENERATION_FAILED", "provider request cancelled");
       const interruption = () => signal?.aborted
@@ -337,7 +345,9 @@ export function createModelService(http: HttpTransport, secrets: SecretStore, de
       const interrupted = new Promise<never>((_, reject) => {
         controller.signal.addEventListener("abort", () => reject(interruption()), { once: true });
       });
+      let sent = false;
       const send = () => {
+        run?.ensureTime(sent || parentDeadline !== undefined);
         const budget = remaining();
         if (controller.signal.aborted || budget <= 0) throw interruption();
         const payload = { ...body,
@@ -346,6 +356,8 @@ export function createModelService(http: HttpTransport, secrets: SecretStore, de
           ...(requestJson && provider === "openai_compatible" ? { response_format: { type: "json_object" } } : {}),
           ...(disableThinking ? { thinking: { type: "disabled" } } : {}),
           ...(cacheSystem ? { system: cachedSystem(input) } : {}) };
+        if (role) run?.request(role, model, parentDeadline !== undefined);
+        sent = true;
         return Promise.race([
           http.request({ url, method: "POST", headers, body: JSON.stringify(payload), timeoutMs: budget, signal: controller.signal }), interrupted,
         ]);
@@ -354,7 +366,7 @@ export function createModelService(http: HttpTransport, secrets: SecretStore, de
         if (controller.signal.aborted) throw interruption();
         if (!role || parentDeadline !== undefined || retries >= 2) return false;
         const delay = Math.max(250 * 2 ** retries, minimumDelay);
-        if (delay >= remaining()) return false;
+        if (delay >= remaining() || (run && delay >= run.retryRemaining)) return false;
         retries++;
         let pause: ReturnType<typeof setTimeout> | undefined;
         try {
@@ -369,12 +381,13 @@ export function createModelService(http: HttpTransport, secrets: SecretStore, de
           if (connectionWasReset(error) && await backoff()) continue;
           throw error;
         }
+        run?.response(result.status);
         if (controller.signal.aborted || remaining() <= 0) throw interruption();
         // A single writer request can change provider once. Rebuild headers and
         // options for Flash, keeping the original deadline, abort and GLM settings.
         const backup = result.status === 502 && role === "writer" && parentDeadline === undefined
           ? fallbackFor(settings, key) : null;
-        if (backup) {
+        if (backup && (!run || run.canRetry)) {
           return await ask({ ...settings, base_url: flashBase, model: "deepseek-flash" },
             backup, input, user, tokenLimit, signal, format, observer, role, options, deadline);
         }
@@ -427,7 +440,8 @@ export function createModelService(http: HttpTransport, secrets: SecretStore, de
           // Some successful JSON-mode responses are blank. Retry once
           // without the server formatter, under the original deadline and
           // local schema checks. Never cache this as a capability rejection.
-          if (error instanceof EmptyCompletion && deepseek && requestJson && await backoff()) {
+          if (error instanceof EmptyCompletion && requestJson && (deepseek || (run && role === "writer" &&
+              provider === "openai_compatible" && model === "gpt-6.3-astra")) && await backoff()) {
             requestJson = false;
             continue;
           }

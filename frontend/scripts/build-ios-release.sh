@@ -102,7 +102,7 @@ fi
 
 (cd "$FRONTEND_DIR/ios/App" && pod install)
 
-APP_VERSION="$(node -p "JSON.parse(require('fs').readFileSync('./package.json','utf8')).version")"
+APP_VERSION="$(node -p "require('./scripts/release-version.cjs').parseReleaseVersion(JSON.parse(require('fs').readFileSync('./package.json','utf8')).version).displayVersion")"
 mkdir -p "$FRONTEND_DIR/release"
 
 if [[ "$TARGET_MODE" == "open" ]]; then

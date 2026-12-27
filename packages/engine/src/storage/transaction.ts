@@ -161,6 +161,25 @@ export class StoryTransaction {
     });
   }
 
+  // Only load public blocks, in this branch's order. A candidate also carries
+  // an entire historical world snapshot, which must not cross the mobile bridge.
+  async displayedCandidates(cid: string, ids: readonly string[]) {
+    if (!ids.length) return [];
+    const rows = await this.db.query<{ id: string; turn_id: string; blocks: string }>(
+      `SELECT c.id, c.turn_id, json_extract(c.payload,'$.blocks') AS blocks
+       FROM json_each(?) a JOIN xl_candidates c ON c.campaign_id=? AND c.id=a.value
+       WHERE json_extract(c.payload,'$.ever_adopted')=1 AND json_extract(c.payload,'$.kind')='result'
+       ORDER BY a.key`, [JSON.stringify(ids), cid]);
+    if (rows.length !== ids.length) throw new Error("Incomplete adopted parent chain");
+    return rows.map((row, i) => {
+      const blocks = StoryBlockSchema.array().parse(JSON.parse(row.blocks));
+      if (row.id !== ids[i] || blocks.some(b => b.candidate_id !== row.id || b.turn_id !== row.turn_id)) {
+        throw new Error("Inconsistent adopted story block");
+      }
+      return { candidate_id: row.id, blocks };
+    });
+  }
+
   // OOC can read recent *displayed* prose. Page from the end of the selected
   // branch so a string of OOC questions cannot hide the last story exchange.
   async recentPublicStory(cid: string, history: readonly string[], display: (candidate: {
@@ -169,19 +188,10 @@ export class StoryTransaction {
     const result = [];
     for (let end = history.length; end > 0 && budget > 0; end -= 8) {
       const ids = history.slice(Math.max(0, end - 8), end).reverse();
-      const rows = await this.db.query<{ id: string; turn_id: string; blocks: string }>(
-        `SELECT c.id, c.turn_id, json_extract(c.payload,'$.blocks') AS blocks
-         FROM json_each(?) a JOIN xl_candidates c ON c.campaign_id=? AND c.id=a.value
-         WHERE json_extract(c.payload,'$.ever_adopted')=1 AND json_extract(c.payload,'$.kind')='result'
-         ORDER BY a.key`, [JSON.stringify(ids), cid]);
-      if (rows.length !== ids.length) throw new Error("Incomplete adopted parent chain");
-      for (const [i, row] of rows.entries()) {
-        const blocks = StoryBlockSchema.array().parse(JSON.parse(row.blocks));
-        if (row.id !== ids[i] || blocks.some(b => b.candidate_id !== row.id || b.turn_id !== row.turn_id)) {
-          throw new Error("Inconsistent adopted story block");
-        }
+      for (const row of await this.displayedCandidates(cid, ids)) {
+        const { blocks } = row;
         if (blocks.some(b => b.kind === "ooc_question" || b.kind === "ooc_answer")) continue;
-        const shown = display({ candidate_id: row.id, blocks });
+        const shown = display(row);
         for (let j = shown.length - 1; j >= 0; j--) {
           const block = shown[j]!;
           if (["intro_fixed", "system_notice", "decision_proposal"].includes(block.kind)) continue;

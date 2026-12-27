@@ -93,7 +93,7 @@ if [[ "$SIGNED_MODE" != "1" ]]; then
   export CSC_IDENTITY_AUTO_DISCOVERY=false
 fi
 
-BUILDER_ARGS=(--config electron-builder.json --mac)
+BUILDER_ARGS=(--config electron-builder.cjs --mac)
 if [[ "$ARCH_MODE" == "arm64" ]]; then
   BUILDER_ARGS+=(--arm64)
 elif [[ "$ARCH_MODE" == "x64" ]]; then

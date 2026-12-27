@@ -15,6 +15,7 @@ import { reportsFateRoll } from "./fate-disclosure.js";
 import { preserveSleepProgress, sleepClosureError } from "./sleep-closure.js";
 import { illustrations } from "./scene-illustrations.js";
 import { summarizeZodIssues } from "../narrative/diagnostics.js";
+import { inSecondDream, isolateSecondDream } from "../narrative/conversation.js";
 import { inventoryReferences, itemToken } from "../narrative/inventory-references.js";
 import { matter } from "../narrative/private-journal.js";
 import { archivedMatters, witnessedRelays } from "../narrative/event-tracking.js";
@@ -565,6 +566,10 @@ export function approveNarrative(parent: StoryContext, raw: unknown, warn?: (rea
     assertIdentityVisible(text, state);
     return { proposal, events: [], response: state.response_point };
   }
+  // A fixed narrator can bypass provider-side validation. Check event ownership
+  // before discarding dream-only changes, including in restored legacy results.
+  if (proposal.events.length && inSecondDream(context, proposal.blocks)) changesFor(proposal, state);
+  isolateSecondDream(context, proposal);
   const sleepError = sleepClosureError(context, proposal);
   if (sleepError) throw new InvalidProposal(sleepError);
   if ((proposal.decision || proposal.ruling?.request_fate) && !state.host?.ice_rescue && isJointIceCrossing(state) &&

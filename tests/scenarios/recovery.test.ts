@@ -5,6 +5,7 @@ import type { Narrator, NarrativeProposal, StoryContext } from "@xueluo/contract
 import { createGameRuntime } from "@xueluo/engine";
 import { internalFixtures } from "../../packages/contracts/src/fixtures/internal.js";
 import { createFixtureRuntime } from "../../packages/engine/src/runtime/testing.js";
+import { ModelError } from "../../packages/engine/src/providers/index.js";
 import { command, deferred, memorySecrets, offlineHttp, storySource, submit, waitState, waitTurn } from "../support/game.js";
 import { createSqliteSandbox } from "../support/sqlite-sandbox.js";
 
@@ -56,6 +57,157 @@ async function prepare(runtime: GameRuntimePort, initial: Awaited<ReturnType<Gam
 }
 
 describe("S04 runtime faults against real SQLite", () => {
+  it("reads a long branch in bounded batches and checks cursors against adopted blocks", async () => {
+    const { runtime, initial, sqlite } = await boot({ async propose(ctx) {
+      return { ...resultProposal(), blocks: Array.from({ length: 5 }, (_, i) =>
+        ({ kind: "narration" as const, text: "门外有脚步声。" + ctx.state_version + "-" + i })) };
+    } });
+    const cid = initial.campaign_id, bid = initial.branch_id;
+    let current = initial;
+    const ids: string[] = [];
+    for (let i = 0; i < 42; i++) {
+      const sent = await submit(runtime, current, { command_type: "player_action", payload: { text: "我听一听。" } });
+      for (let tries = 0; tries < 200; tries++) {
+        await new Promise<void>(resolve => setImmediate(resolve));
+        current = await runtime.getPlayerState(cid);
+        if (current.turn_id === sent.turn_id && current.turn_phase === "committed") break;
+      }
+      expect(current.turn_phase).toBe("committed");
+      ids.push(...current.latest_blocks.map(block => block.block_id));
+    }
+    expect(ids).toHaveLength(252);
+    const cursor = { block_id: ids[220]!, branch_id: bid, block_offset: 1 };
+    await runtime.saveReadingCursor(cid, "pe", cursor);
+    let reads = 0;
+    sqlite.setFaultHook(({operation,phase,sql}) => {
+      if (operation === "query" && phase === "before" && sql?.includes("xl_candidates")) reads++;
+    });
+    expect((await runtime.getPlayerState(cid, "pe")).reading_cursor).toEqual(cursor);
+    expect(reads).toBeLessThanOrEqual(2);
+    reads = 0;
+    const actual: string[] = [];
+    let after: string | undefined;
+    do {
+      const page = await runtime.getHistory(cid, bid, after, 63);
+      actual.push(...page.blocks.map(block => block.block_id));
+      after = page.next_cursor ?? undefined;
+    } while (after && actual.length <= ids.length);
+    expect(actual).toEqual(ids);
+    expect(reads).toBeLessThanOrEqual(8);
+    const missing = cursor.block_id.replace(/_\d+$/, "_999");
+    await expect(runtime.getHistory(cid, bid, missing, 5)).rejects.toMatchObject({detail:{code:"STATE_CONFLICT"}});
+    await expect(runtime.saveReadingCursor(cid, "pe", {...cursor, block_id: missing})).rejects.toMatchObject({detail:{code:"FORBIDDEN"}});
+  });
+
+  it("times out an unresponsive generation once, then keeps only the player's successful retry", async () => {
+    const started = deferred<AbortSignal>();
+    const late = deferred<NarrativeProposal>();
+    let calls = 0;
+    const { runtime, initial, sqlite } = await boot({ async propose(_ctx, signal) {
+      if (++calls === 1) {
+        started.resolve(signal!);
+        return late.promise;
+      }
+      return resultProposal("守卫向你点了点头。");
+    } });
+    const cid = initial.campaign_id;
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+    try {
+      await submit(runtime, initial, { command_type: "player_action", payload: { text: "我看向守卫。" } });
+      const signal = await started.promise;
+      await vi.advanceTimersByTimeAsync(240_000);
+      expect(signal.aborted).toBe(true);
+    } finally { vi.useRealTimers(); }
+    const failed = await waitState(runtime, cid, s => s.turn_phase === "failed");
+    const tid = failed.turn_id!;
+    expect(failed.allowed_commands).toContain("regenerate_latest");
+    expect((await runtime.getTurn(cid, tid)).error?.message).toContain("等待时间过长");
+    expect(failed.state_version).toBe(initial.state_version);
+    expect(calls).toBe(1);
+    await submit(runtime, failed, { command_type: "regenerate_latest", payload: { turn_id: tid } });
+    await waitState(runtime, cid, s => s.turn_phase === "committed");
+    late.resolve(resultProposal("迟到的上一份结果。"));
+    await new Promise<void>(resolve => setImmediate(resolve));
+    const turn = await runtime.getTurn(cid, tid);
+    expect(turn.candidates).toHaveLength(1);
+    expect(turn.candidates[0]!.blocks.at(-1)?.text).toBe("守卫向你点了点头。");
+    expect(calls).toBe(2);
+    expect(await sqlite.query(
+      "SELECT json_extract(payload,'$.diagnostics.failure') failure, json_extract(payload,'$.diagnostics.stage') stage " +
+      "FROM xl_attempts WHERE campaign_id=? ORDER BY rowid", [cid]
+    )).toEqual([{failure: "timeout", stage: "context"}, {failure: null, stage: "done"}]);
+  });
+
+  it.each(["command", "commit", "ack"] as const)("recovers a temporary SQLite lock at %s without repeating the story", async stage => {
+    const narrator = { propose: vi.fn(async () => resultProposal("你在门边等了一会。")) };
+    const { runtime, initial, sqlite } = await boot(narrator);
+    const cid = initial.campaign_id;
+    const request = command(initial, { command_type: "player_action", payload: { text: "我等着。" } });
+    let injected = false;
+    sqlite.setFaultHook(({ operation, phase, sql }) => {
+      const hit = stage === "ack" ? operation === "commit" && phase === "after" :
+        operation === "run" && phase === "before" && sql?.includes(stage === "command" ? "INSERT INTO xl_operations" : "INSERT INTO xl_candidates");
+      if (!hit || injected) return;
+      injected = true;
+      throw Object.assign(new Error("database is locked"), { code: "ERR_SQLITE_ERROR", errcode: 5 });
+    });
+    const accepted = await runtime.submitCommand(cid, request);
+    if (!accepted.ok) throw new Error(accepted.error.code);
+    const turn = await waitTurn(runtime, cid, accepted.turn_id!, t => t.phase === "committed");
+    expect(injected).toBe(true);
+    expect(await runtime.submitCommand(cid, request)).toEqual(accepted);
+    expect(turn.candidates).toHaveLength(1);
+    expect(narrator.propose).toHaveBeenCalledTimes(1);
+    expect(await sqlite.query("SELECT id FROM xl_operations WHERE campaign_id=?", [cid])).toHaveLength(1);
+  });
+
+  it("retries busy snapshot reads but does not retry a damaged database or expose raw errors", async () => {
+    const { runtime, initial, sqlite } = await boot({ propose: async () => resultProposal() });
+    let attempts = 0;
+    sqlite.setFaultHook(({ operation, phase }) => {
+      if (operation === "query" && phase === "before" && attempts++ === 0) {
+        throw Object.assign(new Error("hidden driver detail"), { code: "SQLITE_LOCKED_SHAREDCACHE" });
+      }
+    });
+    expect(await runtime.getPlayerState(initial.campaign_id)).toEqual(initial);
+    expect(attempts).toBeGreaterThan(1);
+    attempts = 0;
+    sqlite.setFaultHook(({ operation, phase }) => {
+      if (operation === "query" && phase === "before") {
+        attempts++;
+        throw Object.assign(new Error("hidden driver detail"), { code: "SQLITE_CORRUPT" });
+      }
+    });
+    await expect(runtime.getPlayerState(initial.campaign_id)).rejects.toMatchObject({
+      detail: { code: "STORAGE_ERROR", recovery: "none", retryable: false, message: expect.stringContaining("完整性") },
+    });
+    expect(attempts).toBe(1);
+    sqlite.setFaultHook();
+    expect(await runtime.getPlayerState(initial.campaign_id)).toEqual(initial);
+  });
+
+  it("identifies missing story resources and recovers the same pending turn after reopening", async () => {
+    const narrator = { propose: vi.fn(async () => resultProposal("门边有人。")) };
+    narrator.propose.mockRejectedValueOnce(new ModelError("GENERATION_FAILED", "story context source: STORY_SOURCE_UNAVAILABLE"));
+    const { runtime, initial, sqlite, sandbox, shared } = await boot(narrator);
+    const cid = initial.campaign_id;
+    await submit(runtime, initial, { command_type: "player_action", payload: { text: "我等着。" } });
+    const failed = await waitState(runtime, cid, s => s.turn_phase === "failed");
+    expect(failed.state_version).toBe(initial.state_version);
+    const tid = failed.turn_id!;
+    expect((await runtime.getTurn(cid, tid)).error).toMatchObject({
+      code: "GENERATION_FAILED", recovery: "get_turn", message: expect.stringContaining("剧本"),
+    });
+    await sqlite.close();
+    const reopened = await createFixtureRuntime({ ...shared, sqlite: sandbox.open(), narrator }, fixture.initial_state);
+    const ready = await reopened.getPlayerState(cid);
+    expect(ready.turn_id).toBe(tid);
+    await submit(reopened, ready, { command_type: "regenerate_latest", payload: { turn_id: tid } });
+    const completed = await waitTurn(reopened, cid, tid, t => t.phase === "committed");
+    expect(completed.error).toBeNull();
+    expect(completed.candidates).toHaveLength(1);
+  });
+
   it.each(["before", "after"] as const)("recovers a lost worker claim %s COMMIT without another action or model call", async faultPhase => {
     const narrator = { propose: vi.fn(async () => resultProposal("你在门边等了一会。")) };
     const { runtime, initial, sqlite } = await boot(narrator);
@@ -94,7 +246,7 @@ describe("S04 runtime faults against real SQLite", () => {
     });
     await submit(runtime, proposal, { command_type: "submit_player_roll", payload: { decision_id, raw_roll: 15 } });
     const failed = await waitTurn(runtime, cid, turnId, turn => turn.phase === "failed");
-    expect(failed).toMatchObject({ job_status: "failed", error: { code: "STORAGE_ERROR" }, decision: { raw_roll: 15 } });
+    expect(failed).toMatchObject({ job_status: "failed", error: { code: "STORAGE_ERROR", recovery: "get_turn" }, decision: { raw_roll: 15 } });
     sqlite.setFaultHook();
     const ready = await runtime.getPlayerState(cid);
     expect(ready.allowed_commands).toContain("regenerate_latest");

@@ -43,6 +43,117 @@ export function sanitizeValue(value) {
   return value;
 }
 
+const ALLOWED_ATTEMPT_STAGES = new Set([
+  'context',
+  'writing',
+  'extracting',
+  'validating',
+  'repairing',
+  'commit',
+  'done'
+]);
+
+const ALLOWED_ATTEMPT_FAILURES = new Set([
+  'timeout',
+  'http',
+  'network',
+  'empty',
+  'truncated',
+  'format',
+  'context',
+  'validation',
+  'storage',
+  'cancelled',
+  'unknown'
+]);
+
+const ALLOWED_ATTEMPT_MODELS = new Set(['astra', 'glm', 'flash', 'other']);
+const MAX_ATTEMPT_STEPS = 24;
+const ISO_TIMESTAMP_RE =
+  /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,9})?(?:Z|[+-]\d{2}:\d{2})$/;
+
+function isValidIsoTimestamp(value) {
+  return (
+    typeof value === 'string' &&
+    value.length <= 40 &&
+    ISO_TIMESTAMP_RE.test(value) &&
+    !Number.isNaN(Date.parse(value))
+  );
+}
+
+function isNonNegativeInt(value) {
+  return (
+    typeof value === 'number' &&
+    Number.isInteger(value) &&
+    value >= 0 &&
+    Number.isSafeInteger(value)
+  );
+}
+
+function isValidHttpStatus(value) {
+  return typeof value === 'number' && Number.isInteger(value) && value >= 100 && value <= 599;
+}
+
+/**
+ * Strictly whitelists optional `xl_attempts.diagnostics` fields.
+ * Never passes through unknown fields, error text, internal reasons, prompts, or notes.
+ */
+export function sanitizeAttemptDiagnostics(raw) {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return undefined;
+  const out = {};
+
+  if (isValidIsoTimestamp(raw.started_at)) {
+    out.started_at = raw.started_at;
+  }
+  if (isValidIsoTimestamp(raw.finished_at)) {
+    out.finished_at = raw.finished_at;
+  }
+  if (isNonNegativeInt(raw.elapsed_ms)) {
+    out.elapsed_ms = raw.elapsed_ms;
+  }
+  if (isNonNegativeInt(raw.writer_requests)) {
+    out.writer_requests = raw.writer_requests;
+  }
+  if (isNonNegativeInt(raw.extractor_requests)) {
+    out.extractor_requests = raw.extractor_requests;
+  }
+  if (typeof raw.used_fallback === 'boolean') {
+    out.used_fallback = raw.used_fallback;
+  }
+  if (isValidHttpStatus(raw.http_status)) {
+    out.http_status = raw.http_status;
+  }
+  if (typeof raw.stage === 'string' && ALLOWED_ATTEMPT_STAGES.has(raw.stage)) {
+    out.stage = raw.stage;
+  }
+  if (typeof raw.failure === 'string' && ALLOWED_ATTEMPT_FAILURES.has(raw.failure)) {
+    out.failure = raw.failure;
+  }
+  if (Array.isArray(raw.steps)) {
+    const steps = [];
+    for (const item of raw.steps) {
+      if (steps.length >= MAX_ATTEMPT_STEPS) break;
+      if (!item || typeof item !== 'object' || Array.isArray(item)) continue;
+      if (typeof item.stage !== 'string' || !ALLOWED_ATTEMPT_STAGES.has(item.stage)) continue;
+      if (!isNonNegativeInt(item.at_ms)) continue;
+      const cleanStep = {
+        stage: item.stage,
+        at_ms: item.at_ms
+      };
+      if (isValidHttpStatus(item.http_status)) {
+        cleanStep.http_status = item.http_status;
+      }
+      if (typeof item.model === 'string' && ALLOWED_ATTEMPT_MODELS.has(item.model)) {
+        cleanStep.model = item.model;
+      }
+      steps.push(cleanStep);
+    }
+    out.steps = steps;
+  }
+
+  return Object.keys(out).length > 0 ? out : undefined;
+}
+
 function safeJsonParse(raw) {
   if (typeof raw !== 'string') return null;
   try {
@@ -213,14 +324,16 @@ export async function collectSqliteCampaignDiagnostics(sqlite, campaignId, hostL
   const allAttempts = attemptRows
     .map((r) => safeJsonParse(r.payload))
     .filter(Boolean)
-    .map((a) =>
-      sanitizeValue({
+    .map((a) => {
+      const diagnostics = sanitizeAttemptDiagnostics(a.diagnostics);
+      return sanitizeValue({
         generation_attempt_id: a.generation_attempt_id,
         turn_id: a.turn_id,
         status: a.status,
-        has_internal_reason: Boolean(a.internal_reason)
-      })
-    );
+        has_internal_reason: Boolean(a.internal_reason),
+        ...(diagnostics ? { diagnostics } : {})
+      });
+    });
   for (const a of allAttempts) {
     const list = attemptsByTurn.get(a.turn_id) ?? [];
     list.push(a);

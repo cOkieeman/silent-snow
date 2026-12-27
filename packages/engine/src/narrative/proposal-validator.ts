@@ -5,6 +5,7 @@ import { pianpianName } from "../domain/narrative.js";
 import { sleepClosureError, sleepCorrection } from "../domain/sleep-closure.js";
 import { ModelError } from "../providers/index.js";
 import { isStoryBlock, reviewPrefix } from "./adopted-history.js";
+import { isolateSecondDream } from "./conversation.js";
 import { manualPath } from "../retrieval/index.js";
 import { sourceFingerprint, summarizeZodIssues } from "./diagnostics.js";
 
@@ -117,6 +118,7 @@ export function validateProposal(input: unknown, ctx: StoryContext): NarrativePr
       reject("proposal unconfirmed payment", "最新的报价只有询价经过。未见玩家付过这笔款，不写成已交付，只回答能查到的事实。");
   }
   if (p.ruling && p.events.length) reject("proposal mixes host ruling with legacy events", "ruling 与旧格式 events 不可混用。");
+  isolateSecondDream(ctx, p);
   const sleepError = sleepClosureError(ctx, p);
   if (sleepError) reject(sleepError, sleepCorrection(sleepError));
   if (p.decision && (ctx.decision?.raw_roll != null || ctx.fate)) reject("proposal decision attempts to reopen locked roll", "骰值已经锁定，请删去 decision，按原成败后果写正文。");

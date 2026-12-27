@@ -1,11 +1,15 @@
 /**
  * Keeps Android Gradle `versionCode` and `versionName` synchronized with `frontend/package.json`.
- * Computes monotonic versionCode = major * 10000 + minor * 100 + patch (e.g. 0.2.1 -> 201)
- * so every bumped APK upgrades cleanly over previous Android installs.
+ * Through 0.9.9 the code was major * 10000 + minor * 100 + patch.
+ * From 0.9.9.1 onward reserve two more digits for hotfixes.
  */
 import fs from 'node:fs';
+import { createRequire } from 'node:module';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+
+const require = createRequire(import.meta.url);
+const { parseReleaseVersion } = require('./release-version.cjs');
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const frontendRoot = path.resolve(__dirname, '..');
@@ -18,11 +22,7 @@ if (!fs.existsSync(gradlePath)) {
 }
 
 const pkg = JSON.parse(fs.readFileSync(pkgPath, 'utf8'));
-const versionName = String(pkg.version || '0.2.1').trim();
-const match = versionName.match(/^(\d+)\.(\d+)\.(\d+)/);
-const versionCode = match
-  ? Number(match[1]) * 10000 + Number(match[2]) * 100 + Number(match[3])
-  : 201;
+const { displayVersion: versionName, versionCode } = parseReleaseVersion(pkg.version);
 
 let gradle = fs.readFileSync(gradlePath, 'utf8');
 gradle = gradle.replace(/versionCode\s+\d+/, `versionCode ${versionCode}`);

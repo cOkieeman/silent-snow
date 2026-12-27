@@ -3,6 +3,7 @@ import { AnimatePresence, motion } from 'motion/react';
 import type { PlayerSnapshot, SpecialtyKey } from '../contracts/public';
 import { IconArchive, IconClose, IconSeal } from '../design/icons';
 import { backdropVariants, dialogVariants, useRestoreFocus } from '../design/motion';
+import { PUBLIC_CG_CATALOG } from '../history/cgCatalog';
 import './play.css';
 
 interface StatusDrawerProps {
@@ -116,13 +117,13 @@ export function StatusDrawer({ open, snapshot, onClose, onOpenArchive }: StatusD
                     <div className="status-info-card">
                       <span className="status-info-label">画卷收录</span>
                       <strong className="status-info-value tabular">
-                        {snapshot.seen_cg_asset_ids.length} / 7
+                        {snapshot.seen_cg_asset_ids.length} / {PUBLIC_CG_CATALOG.length}
                       </strong>
                       <div className="status-cg-meter" aria-hidden="true">
                         <span
                           className="status-cg-meter-fill"
                           style={{
-                            width: `${Math.min(100, Math.round((snapshot.seen_cg_asset_ids.length / 7) * 100))}%`
+                            width: `${Math.min(100, Math.round((snapshot.seen_cg_asset_ids.length / PUBLIC_CG_CATALOG.length) * 100))}%`
                           }}
                         />
                       </div>
@@ -141,7 +142,7 @@ export function StatusDrawer({ open, snapshot, onClose, onOpenArchive }: StatusD
                     }}
                   >
                     <IconArchive size={15} />
-                    <span>前往旧卷查看分支与画卷</span>
+                    <span>前往画廊与回顾</span>
                   </button>
                 </div>
               </motion.aside>

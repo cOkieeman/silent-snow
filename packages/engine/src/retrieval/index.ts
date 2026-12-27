@@ -7,6 +7,30 @@ export { loadManifestPath, supplementRulesPath, worldbookPath, type LoadManifest
 
 const withoutBom = (text: string) => text.replace(/^\uFEFF/u, "");
 
+async function readStoryText(loader: StorySourceLoader, path: string) {
+  for (let n = 0; ; n++) {
+    try { return withoutBom(await loader.readText(path)); }
+    catch (error) {
+      const code = error && typeof error === "object" && "code" in error ? error.code : null;
+      const reason = typeof code === "string" && ["EBUSY", "EAGAIN", "EINTR", "ENOENT", "EPERM", "EACCES"].includes(code)
+        ? code : "unavailable";
+      // A missing manifest is valid for legacy, single-volume drafts.
+      const optional = path === loadManifestPath || path === worldbookPath || path === supplementRulesPath;
+      if (n < 2 && (["EBUSY", "EAGAIN", "EINTR"].includes(reason) || (reason === "ENOENT" && !optional))) {
+        await new Promise<void>(resolve => setTimeout(resolve, n ? 120 : 35));
+        continue;
+      }
+      if (!optional || reason !== "ENOENT") {
+        const kind = path === manualPath ? "manual" : path === originalPath ? "original" :
+          path === loadManifestPath ? "manifest" : path === worldbookPath ? "worldbook" :
+          path === supplementRulesPath ? "supplement" : "book";
+        console.warn("[xueluo] story read", kind, reason);
+      }
+      throw new Error("STORY_SOURCE_UNAVAILABLE");
+    }
+  }
+}
+
 const worldbookEntry = z.object({
   id: z.string().trim().min(1), title: z.string().trim().min(1), enabled: z.boolean(),
   keywords: z.array(z.string().trim()), source_ref: z.string().trim().optional(),
@@ -81,9 +105,7 @@ export function createStoryIndex(loader: StorySourceLoader) {
   function readByContent<T>(path: string, parse: (text: string) => T) {
     let cached: { text: string; value: T } | undefined;
     return async () => {
-      let text: string;
-      try { text = withoutBom(await loader.readText(path)); }
-      catch { throw new Error("STORY_SOURCE_UNAVAILABLE"); }
+      const text = await readStoryText(loader, path);
       if (!cached || cached.text !== text) cached = { text, value: parse(text) };
       return cached.value;
     };
@@ -115,7 +137,7 @@ export function createStoryIndex(loader: StorySourceLoader) {
       });
     } catch { return []; }
   });
-  const original = lazy(async () => indexOriginal(withoutBom(await loader.readText(originalPath))));
+  const original = lazy(async () => indexOriginal(await readStoryText(loader, originalPath)));
 
   async function section(path: string, headingOrAnchor: string) {
     const book = await readBook(path);
@@ -179,7 +201,7 @@ export function createStoryIndex(loader: StorySourceLoader) {
     async supplementRules(): Promise<string | null> {
       // Read through the host each time so hot-loaded rules take effect on the next turn.
       try {
-        const text = withoutBom(await loader.readText(supplementRulesPath));
+        const text = await readStoryText(loader, supplementRulesPath);
         return text.trim() ? text : null;
       } catch {
         return null;

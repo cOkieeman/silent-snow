@@ -54,12 +54,13 @@ if ($WithBuiltin) {
 }
 
 $pkg = Get-Content (Join-Path $frontendDir 'package.json') -Raw | ConvertFrom-Json
+$pkg.version = $pkg.version.Replace('+','.')
 $releaseDir = Join-Path $frontendDir 'release'
 $outExe = Join-Path $releaseDir ("雪落无声_{0}_绿色便携版.exe" -f $pkg.version)
 if (Test-Path $outExe) { Remove-Item -LiteralPath $outExe -Force }
 
 Write-Host '[5/5] 使用 electron-builder 打包独立 Windows .exe...' -ForegroundColor Yellow
-Invoke-Checked 'electron-builder' { npx.cmd electron-builder --config electron-builder.json --win }
+Invoke-Checked 'electron-builder' { npx.cmd electron-builder --config electron-builder.cjs --win }
 
 if (-not (Test-Path $outExe)) {
   throw "未找到本轮生成的 Windows 便携包：$outExe"

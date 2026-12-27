@@ -21,6 +21,7 @@ import { annotationInstructions } from "./prompt-instructions.js";
 import { annotateProposal, dialogueReference, extractProposal, hostProposal, languageRepairInstruction } from "./proposal-extractor.js";
 import { ProposalRejection, validateProposal } from "./proposal-validator.js";
 import { retryableRejection, writerCorrection } from "./retry-feedback.js";
+import type { TimedNarrator } from "./generation-run.js";
 import {
   estimatePromptTokens, parseWriterDraft, trimWriterSignoff, WriterOutputError,
 } from "./writer.js";
@@ -76,9 +77,9 @@ export function createModelNarrator(
   readExposedCg?: (campaignId: string) => Promise<readonly string[]>,
   progressReminders = true,
   recallEncoder?: RecallEncoder,
-): Narrator {
+): TimedNarrator {
   return {
-    async propose(ctx, signal, validate, onStage) {
+    async propose(ctx, signal, validate, onStage, run) {
       const exposed = new Set(await readExposedCg?.(ctx.campaign_id));
       const prompt = await buildStoryContext(index, ctx, exposed, progressReminders, recallEncoder, signal).catch((error: unknown) => {
         if (error instanceof ZodError) throw new ModelError("GENERATION_FAILED", "story context schema: " + summarizeZodIssues(error.issues));
@@ -132,7 +133,7 @@ export function createModelNarrator(
       const pendingCompaction = prompt.writer.system.length + prompt.writer.user.length <= maxNarrativePromptCharacters
         ? await compactMemory(ctx, prompt.excluded, settings ? (system, user, abort) =>
           models.generate(settings, system, user, abort, "json", "extractor",
-            onTrace ? { usage: addUsage, answer: () => {} } : undefined, { shortDeadline: true }) : undefined, signal,
+            onTrace ? { usage: addUsage, answer: () => {} } : undefined, { shortDeadline: true, run }) : undefined, signal,
           reason => viewport.repair_attempts!.push({ attempt: 1, stage: "extracting", reason: "分日整理：" + reason }))
         : undefined;
       for (;;) {
@@ -175,6 +176,7 @@ export function createModelNarrator(
             throw new ModelError("GENERATION_FAILED", "required narrative context exceeds 180000 characters");
           }
         }
+        run?.ensureTime(attempts[stage] > 0);
         attempts[stage]++;
         await flush();
         checkCancelled();
@@ -188,7 +190,7 @@ export function createModelNarrator(
           // Providers can report a partial answer before throwing. Only the
           // completed response returned by generate is eligible for tracing.
           const text = await models.generate(settings, draftPrompt?.writer.systemParts ?? system, user, signal, "json", stage,
-            onTrace ? { usage: addUsage, answer: () => {} } : undefined);
+            onTrace ? { usage: addUsage, answer: () => {} } : undefined, run ? { run } : undefined);
           checkCancelled();
           const inspected = inspectReply(text, stage);
           rawOutput = inspected.diagnostic;
@@ -209,6 +211,7 @@ export function createModelNarrator(
           let source: "writer" | "auxiliary" = stage === "writer" ? "writer" : "auxiliary";
           const approve = (candidate: NarrativeProposal) => {
             validating = true;
+            run?.mark("validating");
             const raw = Array.isArray(candidate.suggested_actions) ? candidate.suggested_actions : [];
             candidate = guardProposal(withCompaction(candidate, pendingCompaction));
             prompt.review?.(candidate, currentWriter);
@@ -280,7 +283,7 @@ export function createModelNarrator(
                 pendingRepair = targeted(ctx,draft);
                 if (pendingRepair) throw new WriterOutputError("writer "+pendingRepair.kind+" requires confirmation");
               }
-              if (suggest || languageWords.length) {
+              if ((suggest || languageWords.length) && (!run || run.canRetry)) {
                 validating = false;
                 onStage?.("extracting");
                 // Never forward history to a separate annotation endpoint.
@@ -308,7 +311,7 @@ export function createModelNarrator(
                       ...(ledger && Object.keys(ledger).length ? { 拟入库记录: ledger } : {}),
                       ...(languageWords.length ? { latin_words: languageWords } : {}) }),
                     signal, "json", "extractor", onTrace ? { usage: addUsage, answer: () => {} } : undefined,
-                    { shortDeadline: true, compactReview: true });
+                    { shortDeadline: true, compactReview: true, run });
                   checkCancelled();
                   const review = decodeModelOutput(auxiliary, false);
                   let enriched = annotateProposal(auxiliary, host, ctx, languageWords);
@@ -428,6 +431,7 @@ export function createModelNarrator(
           }
           await flush();
           if (exhausted) throw new ModelError("INVALID_PROPOSAL", "proposal retries exhausted: " + rejected.reason);
+          run?.ensureTime(true);
           let current: boolean | void = true;
           try { current = await onRejectedProposal?.(ctx, rejected.reason); }
           catch { /* Failure to record diagnostics cannot consume a repair attempt. */ }
