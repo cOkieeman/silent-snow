@@ -95,25 +95,3 @@ bash ./scripts/build-mac-release.sh
 仓库已预置 `.github/workflows/build-apple-platforms.yml`（`macos-latest`，**0 密钥公开构建**）。推送至 GitHub 后在网页端进入 **Actions → `Build Apple Platforms (macOS DMG & iOS IPA)` → `Run workflow`**，即可直接下载 `xueluo-macos-dmg` 与 `xueluo-ios-unsigned-ipa`。
 
 > 注意：仓库可见性以发布时实时查询结果为准，严禁将任何 `.env.builtin.local` 或私人 API Key 提交进 Git 或打进公开产物中。
-
----
-
-## 四、直接复制给 Mac 电脑 AI 助手的接手提示词
-
-把本项目同步到 Mac 电脑后，在 Mac 上的终端或 AI 编程窗口直接粘贴下面整段即可：
-
-```text
-请先阅读仓库根目录的 AGENTS.md、docs/handoff/SESSION_PROGRESS_v0.8.6_HANDOFF.md 和 docs/handoff/MAC_AND_IOS_BUILD_GUIDE.md。
-当前项目已在 Windows 端完成了 macOS Electron（原生红黄绿灯标题栏、macOS 菜单栏、arm64/x64 DMG 配置、icon.icns、ad-hoc 签名钩子）与 iOS Capacitor 6（通用化 4 端口本地引擎、M4A AAC 音频伴生与自动切换、Swift 文件导出/分享桥接、iOS 16.4+ WKWebView 适配与构建脚本）的全部源码与脚手架准备。
-
-我现在就在 Mac 本机上，请你按以下步骤依次执行并帮我排查修复任何本机环境/Xcode/Electron 构建问题：
-1. 检查当前 Mac 环境（node -v 需 >= 22、python3、xcodebuild -version、pod --version），缺失则给出具体安装命令或协助修复。
-2. 在仓库根目录与 frontend/ 安装依赖，并运行检查：
-   - 根目录：npm run check:fixtures && npm run typecheck && npm test
-   - frontend/：npm run typecheck && npm run check:public-boundary
-3. 执行 macOS 客户端构建：cd frontend && bash ./scripts/build-mac-release.sh
-   验证 frontend/release/ 下是否成功生成 macOS arm64/x64 的 .dmg 与 .zip，并实际启动测试窗口、菜单栏复制粘贴、SQLite 存档读写与音频播放。
-4. 执行 iOS 客户端构建：cd frontend && bash ./scripts/build-ios-release.sh --target ipa
-   若报 CocoaPods / Xcode / Swift 编译问题（如 AppDelegate.swift 或 CapacitorCommunitySqlite pod 编译问题），请直接定位修复 frontend/scripts/ios/ 或构建脚本并重新编过，确保最终生成可用的 frontend/release/雪落无声_*_iOS_unsigned.ipa（以及可执行 --target simulator 在本机 iOS 模拟器冒烟启动验证）。
-5. 注意严守 AGENTS.md 红线：不修改 packages/ 与 tests/、不改动 哀鸿·雪落无声_* 只读原稿、不向输出或 Git 泄露任何密钥或本地存档。
-```
