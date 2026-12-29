@@ -7,6 +7,7 @@ import type {
   CampaignSummary,
   CandidateSummary,
   CgExposureReceipt,
+  ClearPreservedBuiltinResult,
   CommandResult,
   ConnectionTestResult,
   CreateCampaignRequest,
@@ -35,6 +36,7 @@ import type {
 } from '../contracts/public';
 import {
   activateMobileBuiltinModel,
+  clearMobilePreservedBuiltinModel,
   getMobileBuiltinModelStatus,
   getOrCreateMobileEngineRuntime,
   isCapacitorNativeHostReady,
@@ -1220,6 +1222,35 @@ export class LocalEngineBridgeRuntime implements GameRuntimePort {
       masked_key_hint: '内置体验模型',
       timeout_seconds: json.data.timeout_seconds ?? 90,
       runtime_mode: 'local_direct_api'
+    };
+  }
+
+  async clearPreservedBuiltinModel(): Promise<ClearPreservedBuiltinResult> {
+    if (isCapacitorNativeHostReady()) {
+      return clearMobilePreservedBuiltinModel();
+    }
+    const desktop = getDesktopBridge();
+    if (desktop?.clearPreservedBuiltinModel) {
+      const json = (await desktop.clearPreservedBuiltinModel()) as RpcResponse<ClearPreservedBuiltinResult>;
+      if (!json.ok || !json.data) {
+        throw new Error(json.error?.message || '清除本机保留的内测线路失败');
+      }
+      return {
+        ...json.data,
+        status: {
+          ...json.data.status,
+          profiles: Array.isArray(json.data.status?.profiles) ? json.data.status.profiles : []
+        }
+      };
+    }
+    const status = await this.getBuiltinModelStatus();
+    return {
+      status,
+      clearedWriterKey: false,
+      clearedExtractorKey: false,
+      keptCurrentConfig: false,
+      unverifiable: false,
+      message: '已清除本机保留的内测线路。'
     };
   }
 }

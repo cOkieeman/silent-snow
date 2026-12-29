@@ -27,6 +27,8 @@ contextBridge.exposeInMainWorld('xueluoDesktop', {
 
   activateBuiltinModel: (profileId) => ipcRenderer.invoke('xueluo:activate-builtin', profileId),
 
+  clearPreservedBuiltinModel: () => ipcRenderer.invoke('xueluo:builtin-clear-preserved'),
+
   exportDiagnostics: (campaignId) => ipcRenderer.invoke('xueluo:diagnostics:export', campaignId),
 
   subscribeEvents: (campaignId, afterCursor, onEvent) => {
@@ -65,6 +67,20 @@ contextBridge.exposeInMainWorld('xueluoDesktop', {
     saveBinary: (opts) => ipcRenderer.invoke('xueluo:fs:save-binary', opts),
     openText: (opts) => ipcRenderer.invoke('xueluo:fs:open-text', opts),
     openDataFolder: () => ipcRenderer.invoke('xueluo:fs:open-data-folder')
+  },
+
+  updater: {
+    getStatus: () => ipcRenderer.invoke('xueluo:update:status'),
+    check: () => ipcRenderer.invoke('xueluo:update:check'),
+    download: () => ipcRenderer.invoke('xueluo:update:download'),
+    cancel: () => ipcRenderer.invoke('xueluo:update:cancel'),
+    apply: () => ipcRenderer.invoke('xueluo:update:apply'),
+    openRelease: () => ipcRenderer.invoke('xueluo:update:open-release'),
+    onStateChange: (cb) => {
+      const listener = (_evt, state) => cb(state);
+      ipcRenderer.on('xueluo:update:state', listener);
+      return () => ipcRenderer.removeListener('xueluo:update:state', listener);
+    }
   },
 
   storyOverride: {

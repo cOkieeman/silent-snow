@@ -45,7 +45,8 @@ async function buildLauncher(outDir) {
       '/reference:System.IO.Compression.dll', '/reference:System.Windows.Forms.dll', '/reference:System.Drawing.dll',
       '/resource:files.txt,files', '/resource:app.zip,app', '/out:launcher.exe',
       '/win32icon:' + path.resolve(__dirname, '../../electron/icon.ico'),
-      'version.cs', path.join(__dirname, 'Launcher.cs'), path.join(__dirname, 'CacheCleanup.cs')
+      'version.cs', path.join(__dirname, 'Launcher.cs'), path.join(__dirname, 'CacheCleanup.cs'),
+      path.join(__dirname, 'SelfUpdate.cs')
     ], opts);
     fs.renameSync(path.join(work, 'launcher.exe'), target);
     return target;

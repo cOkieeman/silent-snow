@@ -1,5 +1,5 @@
 import { AnimatePresence, motion } from 'motion/react';
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import {
   getCachedAsset,
   getWhitelistedPianpianSprites,
@@ -15,6 +15,7 @@ import {
   TRANSITION_SPRITE
 } from '../design/motion';
 import { audioEngine } from './audioEngine';
+import { PianpianPortraitCanvas } from './PianpianPortraitCanvas';
 import { SnowCanvas } from './SnowCanvas';
 import './presentation.css';
 
@@ -53,6 +54,13 @@ function preloadAndDecode(url: string): Promise<void> {
 }
 
 const lakeLabel = /什刹海|前海|湖岸|湖畔|湖心|湖面|冰面|冰水中/;
+const PIANPIAN_EXPRESSION_RE = /^char_pianpian_exp_(0[1-9]|1[0-5])$/;
+
+function parsePianpianExpression(spriteId: string | null): number | null {
+  if (!spriteId) return null;
+  const match = PIANPIAN_EXPRESSION_RE.exec(spriteId);
+  return match ? Number(match[1]) : null;
+}
 
 // Frame the distant shore above the boats for the winter lake. The ferry
 // scene keeps its original composition, including the foreground pier.
@@ -202,20 +210,99 @@ export function CharacterStage({
       'char_pianpian_exp_01'
     : null;
   const spriteAsset = getCachedAsset(manifest, effectiveSpriteId);
+  const pianpianExpression =
+    canShowCharacter && !reducedMotion && spriteAsset?.kind === 'character_sprite'
+      ? parsePianpianExpression(effectiveSpriteId)
+      : null;
+  const nextStaticUrl = spriteAsset?.url ?? null;
+  const characterAlt = stage.character_display_name ?? '林翩翩';
 
   // Zero-jitter, anchor-locked pre-decoded double-buffered sprite crossfade (strictly NO shake/bounce)
-  const [shownUrl, setShownUrl] = useState<string | null>(spriteAsset?.url ?? null);
+  const [shownUrl, setShownUrl] = useState<string | null>(nextStaticUrl);
   const [prevUrl, setPrevUrl] = useState<string | null>(null);
-  const shownSpriteUrlRef = useRef<string | null>(spriteAsset?.url ?? null);
+  const [skipStaticEnterFade, setSkipStaticEnterFade] = useState(false);
+  const shownSpriteUrlRef = useRef<string | null>(nextStaticUrl);
+  const shownSpriteRouteRef = useRef(routeKey);
+  const latestSpriteUrlRef = useRef<string | null>(nextStaticUrl);
+
+  const [portraitReady, setPortraitReady] = useState(false);
+  const [failedRouteKey, setFailedRouteKey] = useState<string | null>(null);
+  const [prevRouteKey, setPrevRouteKey] = useState(routeKey);
+
+  if (prevRouteKey !== routeKey) {
+    setPrevRouteKey(routeKey);
+    setPortraitReady(false);
+    setFailedRouteKey(null);
+    setPrevUrl(null);
+    setShownUrl(nextStaticUrl);
+    setSkipStaticEnterFade(false);
+  }
+
+  const portraitFailed = failedRouteKey === routeKey;
+  const shouldMountPortrait = pianpianExpression !== null && !portraitFailed;
+
+  if (!shouldMountPortrait && portraitReady) {
+    setPortraitReady(false);
+  }
+
+  if (!canShowCharacter && skipStaticEnterFade) {
+    setSkipStaticEnterFade(false);
+  }
+
+  const isPortraitLive = shouldMountPortrait && portraitReady;
+
+  useLayoutEffect(() => {
+    latestSpriteUrlRef.current = nextStaticUrl;
+  }, [nextStaticUrl]);
+
+  const handlePortraitReady = useCallback(() => {
+    setPortraitReady(true);
+    setPrevUrl(null);
+    setSkipStaticEnterFade(false);
+  }, []);
+
+  const handlePortraitFailure = useCallback(() => {
+    const currentUrl = latestSpriteUrlRef.current;
+    setPortraitReady(false);
+    setFailedRouteKey(routeKey);
+    setPrevUrl(null);
+    setShownUrl(currentUrl);
+    shownSpriteUrlRef.current = currentUrl;
+    setSkipStaticEnterFade(true);
+  }, [routeKey]);
 
   useEffect(() => {
-    const nextUrl = spriteAsset?.url ?? null;
+    const nextUrl = nextStaticUrl;
+
+    if (shownSpriteRouteRef.current !== routeKey) {
+      shownSpriteRouteRef.current = routeKey;
+      shownSpriteUrlRef.current = nextUrl;
+      setPrevUrl(null);
+      setShownUrl(nextUrl);
+      return;
+    }
+
+    if (!nextUrl) {
+      shownSpriteUrlRef.current = null;
+      setPrevUrl(null);
+      setShownUrl(null);
+      return;
+    }
+
+    if (isPortraitLive) {
+      shownSpriteUrlRef.current = nextUrl;
+      setPrevUrl(null);
+      setShownUrl(nextUrl);
+      return;
+    }
+
     if (nextUrl === shownSpriteUrlRef.current) return;
     let cancelled = false;
     let clearTimer: number | null = null;
 
     const commit = () => {
       if (cancelled) return;
+      setSkipStaticEnterFade(false);
       setShownUrl((current) => {
         setPrevUrl(current);
         return nextUrl;
@@ -224,17 +311,13 @@ export function CharacterStage({
       clearTimer = window.setTimeout(() => setPrevUrl(null), 260);
     };
 
-    if (nextUrl) {
-      void preloadAndDecode(nextUrl).then(commit);
-    } else {
-      commit();
-    }
+    void preloadAndDecode(nextUrl).then(commit);
 
     return () => {
       cancelled = true;
       if (clearTimer !== null) window.clearTimeout(clearTimer);
     };
-  }, [spriteAsset?.url]);
+  }, [nextStaticUrl, routeKey, isPortraitLive]);
 
   // Gently pre-warm whitelisted expressions once face-to-face begins (WebP ~217KB each)
   const whitelistedSprites = getWhitelistedPianpianSprites(manifest);
@@ -331,12 +414,12 @@ export function CharacterStage({
         <SnowCanvas intensity={snowIntensity} disabled={reducedMotion} />
       )}
 
-      {canShowCharacter && shownUrl && <div className="stage-figure-halo" />}
+      {canShowCharacter && (isPortraitLive || shownUrl) && <div className="stage-figure-halo" />}
 
       {/* Strict defensive visibility lock: immediately unmounts with ZERO exit linger when leaving face_to_face */}
       {canShowCharacter && (
         <div className="stage-sprite-wrap">
-          {prevUrl && (
+          {!isPortraitLive && prevUrl && (
             <motion.img
               key={`sprite-prev-${prevUrl}`}
               src={prevUrl}
@@ -348,16 +431,26 @@ export function CharacterStage({
               draggable={false}
             />
           )}
-          {shownUrl && (
+          {!isPortraitLive && shownUrl && (
             <motion.img
               key={`sprite-shown-${shownUrl}`}
               src={shownUrl}
-              alt={stage.character_display_name ?? '林翩翩'}
+              alt={characterAlt}
               className="stage-sprite-img"
-              initial={{ opacity: prevUrl ? 0 : 0.01 }}
+              initial={skipStaticEnterFade && !prevUrl ? false : { opacity: prevUrl ? 0 : 0.01 }}
               animate={{ opacity: 1 }}
               transition={TRANSITION_SPRITE}
               draggable={false}
+            />
+          )}
+          {shouldMountPortrait && pianpianExpression !== null && (
+            <PianpianPortraitCanvas
+              key={routeKey}
+              expression={pianpianExpression}
+              ready={portraitReady}
+              ariaLabel={characterAlt}
+              onReady={handlePortraitReady}
+              onFailure={handlePortraitFailure}
             />
           )}
         </div>

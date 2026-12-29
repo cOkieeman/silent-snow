@@ -3,6 +3,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { getDemoFaultController } from '../api/adapter';
 import type { ConnectionTestResult, ModelOption, ModelProviderKind } from '../contracts/public';
 import { PUBLIC_CG_CATALOG } from '../history/cgCatalog';
+import { ConfirmDialog } from '../design/ConfirmDialog';
 import {
   IconArchive,
   IconBookOpen,
@@ -19,6 +20,7 @@ import {
   IconUpload,
   IconVolume
 } from '../design/icons';
+import type { AppUpdaterController } from '../platform/appUpdater';
 import { getDesktopBridge } from '../platform/desktopWindow';
 import {
   canShareTextNatively,
@@ -44,6 +46,7 @@ const UI_SCALE_OPTIONS: Array<{ key: UiScalePreset; label: string; pct: string }
 interface SettingsViewProps {
   session: GameSessionController;
   active?: boolean;
+  updater?: AppUpdaterController;
 }
 
 interface ProviderPreset {
@@ -142,7 +145,7 @@ const PROVIDER_PRESETS: ProviderPreset[] = [
  * Short human labels, one-click API presets, real file backup/restore,
  * and developer options tucked cleanly behind progressive disclosure.
  */
-export function SettingsView({ session, active = true }: SettingsViewProps) {
+export function SettingsView({ session, active = true, updater }: SettingsViewProps) {
   const { prefs, updatePrefs, modelConfig, builtinModel } = session;
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const { recordScroll } = usePreserveScroll(scrollRef, active);
@@ -200,6 +203,7 @@ export function SettingsView({ session, active = true }: SettingsViewProps) {
   const [testResult, setTestResult] = useState<ConnectionTestResult | null>(null);
   const [testing, setTesting] = useState(false);
   const [switchingBuiltinId, setSwitchingBuiltinId] = useState<string | null>(null);
+  const [clearPreservedOpen, setClearPreservedOpen] = useState(false);
   const [exportingLog, setExportingLog] = useState(false);
 
   const desktop = getDesktopBridge();
@@ -1060,6 +1064,26 @@ export function SettingsView({ session, active = true }: SettingsViewProps) {
             </div>
               </>
             )}
+
+            {builtinModel.preserved && (
+              <div className="mac-row">
+                <div className="mac-row-info">
+                  <span className="mac-row-label">本机保留的内测线路</span>
+                  <span className="mac-row-desc">
+                    {builtinModel.source === 'preserved'
+                      ? '当前正通过系统安全存储加载本机保留的内测线路，后续更新仍会自动沿用。'
+                      : '本机存有一份加密保留的内测线路缓存，可按需清除，不影响自定义 API 与存档。'}
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  className="btn btn-subtle"
+                  onClick={() => setClearPreservedOpen(true)}
+                >
+                  清除保留线路
+                </button>
+              </div>
+            )}
           </div>
         </section>
         )}
@@ -1656,6 +1680,71 @@ export function SettingsView({ session, active = true }: SettingsViewProps) {
         </>
         )}
 
+        {updater && updater.state.supported && (
+          <section className="mac-section">
+            <h2 className="mac-section-title">版本更新</h2>
+            <div className="mac-group">
+              <div className="mac-row">
+                <div className="mac-row-info">
+                  <span className="mac-row-label tabular">
+                    软件更新 · v{updater.state.currentVersion}
+                  </span>
+                  <span
+                    className="mac-row-desc"
+                    style={
+                      updater.state.status === 'error'
+                        ? { color: 'var(--cinnabar)' }
+                        : undefined
+                    }
+                  >
+                    {updater.state.status === 'checking' || updater.checkingManually
+                      ? '正在检查官方正式版更新…'
+                      : updater.state.available
+                        ? `发现新版本 v${updater.state.available.version}，可点击右侧查看详情与更新。`
+                        : updater.state.status === 'up_to_date'
+                          ? '当前已是官方最新版本。'
+                          : updater.state.status === 'error'
+                            ? updater.state.error || '无法连接更新服务，请稍后重试。'
+                            : '启动封面页会自动检查，也可随时手动检查官方正式版更新。'}
+                  </span>
+                </div>
+                <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
+                  {updater.state.available && (
+                    <button
+                      type="button"
+                      className="btn btn-primary"
+                      onClick={() => updater.openDialog()}
+                    >
+                      <IconDownload size={14} />
+                      <span className="tabular">查看 v{updater.state.available.version}</span>
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    className="btn btn-ghost"
+                    disabled={
+                      updater.checkingManually ||
+                      updater.state.status === 'checking' ||
+                      updater.state.status === 'downloading' ||
+                      updater.state.status === 'patching' ||
+                      updater.state.status === 'verifying' ||
+                      updater.state.status === 'applying'
+                    }
+                    onClick={() => void updater.checkManually()}
+                  >
+                    <IconRefresh size={14} />
+                    <span>
+                      {updater.checkingManually || updater.state.status === 'checking'
+                        ? '检查中…'
+                        : '检查更新'}
+                    </span>
+                  </button>
+                </div>
+              </div>
+            </div>
+          </section>
+        )}
+
         <div
           className="tabular settings-version-footer"
           onClick={handleVersionTap}
@@ -1663,6 +1752,22 @@ export function SettingsView({ session, active = true }: SettingsViewProps) {
           哀鸿 · 雪落无声 v{typeof __APP_VERSION__ !== 'undefined' ? __APP_VERSION__ : '0.9.4'} · 剧本 {session.snapshot?.story_version || STORY_VERSION}
         </div>
       </div>
+
+      <ConfirmDialog
+        open={clearPreservedOpen}
+        onOpenChange={setClearPreservedOpen}
+        title="清除本机保留的内测线路？"
+        description="清除后会删除本机加密保存的内测线路列表；仅会清除经本机核验确属该内测列表的对应密钥，你自行填写的自定义 API、密钥与本地存档均会保留。"
+        confirmLabel="确认清除"
+        tone="danger"
+        onConfirm={async () => {
+          const res = await session.clearPreservedBuiltinModel();
+          if (res.ok && !res.builtinAvailable) {
+            setModelMode('custom');
+          }
+          return res.ok;
+        }}
+      />
     </div>
   );
 }

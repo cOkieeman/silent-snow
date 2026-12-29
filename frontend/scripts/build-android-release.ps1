@@ -111,6 +111,22 @@ foreach ($name in $backupAttributes.Keys) {
     $manifestChanged = $true
   }
 }
+$installPerm = 'android.permission.REQUEST_INSTALL_PACKAGES'
+$hasInstallPerm = $false
+foreach ($node in $manifest.SelectNodes('/manifest/uses-permission')) {
+  if ($node.GetAttribute('name', $androidNs) -eq $installPerm) {
+    $hasInstallPerm = $true
+    break
+  }
+}
+if (-not $hasInstallPerm) {
+  $permElem = $manifest.CreateElement('uses-permission')
+  $permAttr = $manifest.CreateAttribute('android', 'name', $androidNs)
+  $permAttr.Value = $installPerm
+  $permElem.Attributes.SetNamedItem($permAttr) | Out-Null
+  $manifest.DocumentElement.AppendChild($permElem) | Out-Null
+  $manifestChanged = $true
+}
 if ($manifestChanged) { $manifest.Save($manifestPath) }
 if (Get-Command python -ErrorAction SilentlyContinue) {
   python .\scripts\stage-android-icons.py

@@ -22,16 +22,20 @@ import {
   shell
 } from 'electron';
 import {
-  loadBuiltinProfiles,
   resolveBuiltinProfile,
   toPublicBuiltinStatus,
   toSaveModelConfigInput
 } from '../server/builtinModelLoader.mjs';
 import {
+  createDesktopBetaPresetStore,
+  planActiveConfigCleanupAfterClear
+} from '../server/betaPresetStore.mjs';
+import {
   collectSqliteCampaignDiagnostics,
   redactSecrets
 } from '../server/diagnosticsCollector.mjs';
 import { fetchAvailableModels } from '../server/modelListFetcher.mjs';
+import { createDesktopUpdater } from '../server/desktopUpdater.mjs';
 import {
   importedStoryConfig,
   folderStoryConfig,
@@ -104,6 +108,13 @@ const secretsPath = path.join(dataDir, 'secrets.dpapi.json');
 const legacySecretsPath = path.join(dataDir, 'secrets.json');
 const windowStatePath = path.join(dataDir, 'window-state.json');
 const storyOverridePath = path.join(dataDir, 'story-override.json');
+const betaPresetStore = createDesktopBetaPresetStore({
+  frontendRoot,
+  dataDir,
+  isPackaged: app.isPackaged,
+  platform: process.platform,
+  safeStorage
+});
 
 const storyRoot = resolveOfficialStoryRoot(repoRoot, app.isPackaged ? process.resourcesPath : undefined);
 let packagedBooks;
@@ -517,7 +528,33 @@ let storyOverrideConfig = null;
 let storyFolderWatcher = null;
 let storyWatchDebounce = null;
 let mainWindow = null;
+let desktopUpdater = null;
 const activeSubscriptions = new Map();
+
+function getDesktopUpdater() {
+  if (!desktopUpdater) {
+    desktopUpdater = createDesktopUpdater({
+      platform: process.platform,
+      isPackaged: app.isPackaged,
+      currentVersion: app.getVersion(),
+      getBetaPresetMode: () => betaPresetStore.getBetaPreservationMode(),
+      preserveBetaPreset: () => betaPresetStore.preserveForUpdate(),
+      portableExePath: process.env.XUELUO_PORTABLE_EXE,
+      localAppDataDir: process.env.LOCALAPPDATA || app.getPath('temp'),
+      userDataDir: app.getPath('userData'),
+      execPath: process.execPath,
+      resourcesPath: process.resourcesPath,
+      openExternal: (url) => shell.openExternal(url),
+      quitApp: () => app.quit(),
+      onStateChange: (nextState) => {
+        if (mainWindow && !mainWindow.isDestroyed()) {
+          mainWindow.webContents.send('xueluo:update:state', nextState);
+        }
+      }
+    });
+  }
+  return desktopUpdater;
+}
 
 function stopStoryFolderWatcher() {
   if (storyWatchDebounce) {
@@ -617,7 +654,7 @@ async function initializeRuntime() {
   if (!sqliteDriver) {
     sqliteDriver = new ElectronSqliteDriver(dbPath);
   }
-  const profiles = loadBuiltinProfiles(frontendRoot);
+  const { profiles } = betaPresetStore.loadEffectiveProfiles();
   runtime = await engineModCache.createDevelopmentGameRuntime({
     builtinWriters: profiles,
     recallEncoder,
@@ -952,19 +989,20 @@ ipcMain.handle('xueluo:list-models', async (_event, input = {}) => {
 });
 
 ipcMain.handle('xueluo:builtin-status', async () => {
-  const profiles = loadBuiltinProfiles(frontendRoot);
-  if (profiles.length === 0) return toPublicBuiltinStatus(profiles, null);
+  const { profiles, source, hasPreserved } = betaPresetStore.loadEffectiveProfiles();
+  const extra = { source, preserved: source === 'preserved' || hasPreserved };
+  if (profiles.length === 0) return { ...toPublicBuiltinStatus(profiles, null), ...extra };
   try {
     const rt = await ensureRuntime();
     const cur = await rt.getModelConfig();
-    return toPublicBuiltinStatus(profiles, cur);
+    return { ...toPublicBuiltinStatus(profiles, cur), ...extra };
   } catch {
-    return toPublicBuiltinStatus(profiles, null);
+    return { ...toPublicBuiltinStatus(profiles, null), ...extra };
   }
 });
 
 ipcMain.handle('xueluo:activate-builtin', async (_event, profileId) => {
-  const profiles = loadBuiltinProfiles(frontendRoot);
+  const { profiles } = betaPresetStore.loadEffectiveProfiles();
   const builtin = resolveBuiltinProfile(profiles, typeof profileId === 'string' ? profileId : undefined);
   if (!builtin) {
     return {
@@ -994,6 +1032,66 @@ ipcMain.handle('xueluo:activate-builtin', async (_event, profileId) => {
         code: 'STORAGE_ERROR',
         retryable: true,
         message: '启用内置模型失败，请检查本机密钥库后重试。',
+        recovery: 'none'
+      }
+    };
+  }
+});
+
+ipcMain.handle('xueluo:builtin-clear-preserved', async () => {
+  try {
+    const { previousProfiles, hadUnreadablePreserved } = await betaPresetStore.clearPreserved();
+    const afterClear = betaPresetStore.loadEffectiveProfiles();
+    let cleanup;
+    if (afterClear.hasBundled) {
+      cleanup = {
+        shouldSave: false,
+        patch: null,
+        clearedWriterKey: false,
+        clearedExtractorKey: false,
+        keptCurrentConfig: true,
+        unverifiable: false,
+        message: '已清除本机旧保留缓存；当前安装包仍自带内置线路，已保留当前模型配置。'
+      };
+    } else {
+      const rt = await ensureRuntime();
+      const cur = await rt.getModelConfig().catch(() => null);
+      const secretStore = await getSecretStore();
+      cleanup = await planActiveConfigCleanupAfterClear({
+        currentConfig: cur,
+        previousProfiles,
+        hadUnreadablePreserved,
+        readSecret: (credId) => secretStore.get(credId)
+      });
+      if (cleanup.shouldSave && cleanup.patch) {
+        await rt.saveModelConfig(cleanup.patch);
+      }
+    }
+    const rebuilt = await ensureRuntime(true);
+    const nextCur = await rebuilt.getModelConfig().catch(() => null);
+    const { profiles, source, hasPreserved } = betaPresetStore.loadEffectiveProfiles();
+    return {
+      ok: true,
+      data: {
+        status: {
+          ...toPublicBuiltinStatus(profiles, nextCur),
+          source,
+          preserved: source === 'preserved' || hasPreserved
+        },
+        clearedWriterKey: cleanup.clearedWriterKey,
+        clearedExtractorKey: cleanup.clearedExtractorKey,
+        keptCurrentConfig: cleanup.keptCurrentConfig,
+        unverifiable: cleanup.unverifiable,
+        message: cleanup.message
+      }
+    };
+  } catch {
+    return {
+      ok: false,
+      error: {
+        code: 'STORAGE_ERROR',
+        retryable: true,
+        message: '清除本机保留的内测线路失败，请重试。',
         recovery: 'none'
       }
     };
@@ -1114,6 +1212,13 @@ ipcMain.handle('xueluo:fs:open-data-folder', async () => {
   await shell.openPath(dataDir);
   return { ok: true, path: dataDir };
 });
+
+ipcMain.handle('xueluo:update:status', () => getDesktopUpdater().getStatus());
+ipcMain.handle('xueluo:update:check', () => getDesktopUpdater().checkForUpdates());
+ipcMain.handle('xueluo:update:download', () => getDesktopUpdater().downloadUpdate());
+ipcMain.handle('xueluo:update:cancel', () => getDesktopUpdater().cancelDownload());
+ipcMain.handle('xueluo:update:apply', () => getDesktopUpdater().applyUpdate());
+ipcMain.handle('xueluo:update:open-release', () => getDesktopUpdater().openReleasePage());
 
 // Writer Workbench: non-destructive story override & hot-reload IPC handlers
 async function activateStoryOverride(next, persist = true) {
@@ -1332,6 +1437,7 @@ if (!singleLock) {
     });
 
     createMainWindow();
+    void getDesktopUpdater().cleanupStaleStaging();
     void ensureRuntime()
       .then(() => {
         syncStoryFolderWatcher();

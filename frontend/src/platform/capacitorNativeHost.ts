@@ -107,6 +107,8 @@ interface AndroidVaultBridge {
   getSecret(token: string, key: string, migratePreferences: boolean): string;
   setSecret(token: string, key: string, value: string): boolean;
   deleteSecret(token: string, key: string): boolean;
+  getPreservedBetaPreset?(token: string): string;
+  clearPreservedBetaPreset?(token: string): boolean;
 }
 
 interface IosVaultBridge {
@@ -328,15 +330,18 @@ function androidVaultBridge(): AndroidVaultBridge | null {
   return bridge as AndroidVaultBridge;
 }
 
+let sharedAndroidVaultToken: Promise<string> | undefined;
+
+function getAndroidVaultToken(bridge: AndroidVaultBridge): Promise<string> {
+  return (sharedAndroidVaultToken ??= requestAndroidVaultToken(bridge).catch((err) => {
+    sharedAndroidVaultToken = undefined;
+    throw err;
+  }));
+}
+
 function nativeSecretStore(android: AndroidVaultBridge | null): NativeVaultStore | null {
   if (android?.isVaultSupported()) {
-    let pending: Promise<string> | undefined;
-    const token = () => {
-      return pending ??= requestAndroidVaultToken(android).catch((err) => {
-        pending = undefined;
-        throw err;
-      });
-    };
+    const token = () => getAndroidVaultToken(android);
     return {
       get: async (key, migratePreferences = true) =>
         vaultValue(JSON.parse(android.getSecret(await token(), key, migratePreferences))),
@@ -618,7 +623,10 @@ interface PresetEnvelope {
 }
 
 // The WebView hosts the local engine. Cache only the sealed resource between calls.
-let cachedMobileEnvelope: PresetEnvelope | null | undefined;
+let cachedMobileEnvelope:
+  | { obj: PresetEnvelope; source: 'bundled' | 'preserved'; hasPreserved: boolean }
+  | null
+  | undefined;
 
 function presetBytes(field: unknown, length?: number) {
   if (typeof field !== 'string') throw new Error('Invalid preset field');
@@ -654,39 +662,135 @@ async function decodeMobilePreset(obj: PresetEnvelope): Promise<string> {
   return new TextDecoder().decode(clear);
 }
 
-async function loadMobileBuiltinProfiles(): Promise<BuiltinModelRecord[]> {
-  if (cachedMobileEnvelope === null) return [];
-  try {
-    let obj = cachedMobileEnvelope;
-    if (obj === undefined) {
-      const res = await fetch('./assets/runtime-preset.dat');
-      if (!res.ok) {
-        if (res.status === 404) cachedMobileEnvelope = null;
-        return [];
-      }
-      obj = (await res.json()) as PresetEnvelope;
-    }
-    const parsed = JSON.parse(await decodeMobilePreset(obj)) as
-      | Partial<BuiltinModelRecord>
-      | { profiles?: Array<Partial<BuiltinModelRecord>> };
-    const rawList =
-      obj.v === 1
-        ? [parsed as Partial<BuiltinModelRecord>]
-        : Array.isArray(parsed)
-          ? parsed
-          : Array.isArray((parsed as { profiles?: unknown[] })?.profiles)
-            ? (parsed as { profiles: Array<Partial<BuiltinModelRecord>> }).profiles
-            : [];
-    const list: BuiltinModelRecord[] = [];
-    for (let i = 0; i < rawList.length; i += 1) {
-      const normalized = normalizeBuiltinEntry(rawList[i], i + 1);
-      if (normalized) list.push(normalized);
-    }
-    cachedMobileEnvelope = obj;
-    return list;
-  } catch {
-    return [];
+interface PreservedEnvelopeReadResult {
+  envelope: PresetEnvelope | null;
+  unreadable: boolean;
+  hasBundled: boolean;
+}
+
+async function readAndroidPreservedPresetEnvelopeDetailed(): Promise<PreservedEnvelopeReadResult> {
+  if (!Capacitor.isNativePlatform() || Capacitor.getPlatform() !== 'android') {
+    return { envelope: null, unreadable: false, hasBundled: false };
   }
+  const android = androidVaultBridge();
+  if (!android?.isVaultSupported() || typeof android.getPreservedBetaPreset !== 'function') {
+    return { envelope: null, unreadable: false, hasBundled: false };
+  }
+  try {
+    const token = await getAndroidVaultToken(android);
+    const raw = android.getPreservedBetaPreset(token);
+    const parsed = JSON.parse(raw) as {
+      ok?: boolean;
+      envelope?: string | null;
+      hasBundled?: boolean;
+    };
+    const hasBundled = Boolean(parsed?.hasBundled);
+    if (!parsed?.ok) {
+      return { envelope: null, unreadable: true, hasBundled };
+    }
+    if (parsed.envelope === null || parsed.envelope === undefined) {
+      return { envelope: null, unreadable: false, hasBundled };
+    }
+    if (typeof parsed.envelope !== 'string' || !parsed.envelope.trim()) {
+      return { envelope: null, unreadable: true, hasBundled };
+    }
+    return { envelope: JSON.parse(parsed.envelope) as PresetEnvelope, unreadable: false, hasBundled };
+  } catch {
+    return { envelope: null, unreadable: true, hasBundled: false };
+  }
+}
+
+async function readAndroidPreservedPresetEnvelope(): Promise<PresetEnvelope | null> {
+  return (await readAndroidPreservedPresetEnvelopeDetailed()).envelope;
+}
+
+async function decodeEnvelopeProfiles(obj: PresetEnvelope): Promise<BuiltinModelRecord[]> {
+  const parsed = JSON.parse(await decodeMobilePreset(obj)) as
+    | Partial<BuiltinModelRecord>
+    | { profiles?: Array<Partial<BuiltinModelRecord>> };
+  const rawList =
+    obj.v === 1
+      ? [parsed as Partial<BuiltinModelRecord>]
+      : Array.isArray(parsed)
+        ? parsed
+        : Array.isArray((parsed as { profiles?: unknown[] })?.profiles)
+          ? (parsed as { profiles: Array<Partial<BuiltinModelRecord>> }).profiles
+          : [];
+  const list: BuiltinModelRecord[] = [];
+  for (let i = 0; i < rawList.length; i += 1) {
+    const normalized = normalizeBuiltinEntry(rawList[i], i + 1);
+    if (normalized) list.push(normalized);
+  }
+  return list;
+}
+
+async function loadMobileBuiltinProfilesWithSource(): Promise<{
+  profiles: BuiltinModelRecord[];
+  source: 'bundled' | 'preserved' | 'none';
+  hasPreserved: boolean;
+}> {
+  if (cachedMobileEnvelope === null) {
+    return { profiles: [], source: 'none', hasPreserved: false };
+  }
+  try {
+    if (cachedMobileEnvelope !== undefined) {
+      const profiles = await decodeEnvelopeProfiles(cachedMobileEnvelope.obj);
+      return {
+        profiles,
+        source: profiles.length > 0 ? cachedMobileEnvelope.source : 'none',
+        hasPreserved: cachedMobileEnvelope.hasPreserved
+      };
+    }
+
+    // Priority 1: Bundled runtime-preset.dat always takes precedence over any older preserved cache.
+    const res = await fetch('./assets/runtime-preset.dat').catch(() => null);
+    if (res && res.ok) {
+      const bundledObj = (await res.json()) as PresetEnvelope;
+      const bundledProfiles = await decodeEnvelopeProfiles(bundledObj);
+      if (bundledProfiles.length > 0) {
+        const preservedObj = await readAndroidPreservedPresetEnvelope();
+        cachedMobileEnvelope = {
+          obj: bundledObj,
+          source: 'bundled',
+          hasPreserved: Boolean(preservedObj)
+        };
+        return {
+          profiles: bundledProfiles,
+          source: 'bundled',
+          hasPreserved: Boolean(preservedObj)
+        };
+      }
+    }
+
+    // Priority 2: Android Keystore-perserved encrypted envelope on clean updated APKs.
+    const preservedObj = await readAndroidPreservedPresetEnvelope();
+    if (preservedObj) {
+      const preservedProfiles = await decodeEnvelopeProfiles(preservedObj);
+      if (preservedProfiles.length > 0) {
+        cachedMobileEnvelope = {
+          obj: preservedObj,
+          source: 'preserved',
+          hasPreserved: true
+        };
+        return {
+          profiles: preservedProfiles,
+          source: 'preserved',
+          hasPreserved: true
+        };
+      }
+    }
+
+    if (!res || res.status === 404) {
+      cachedMobileEnvelope = null;
+    }
+    return { profiles: [], source: 'none', hasPreserved: false };
+  } catch {
+    return { profiles: [], source: 'none', hasPreserved: false };
+  }
+}
+
+async function loadMobileBuiltinProfiles(): Promise<BuiltinModelRecord[]> {
+  return (await loadMobileBuiltinProfilesWithSource()).profiles;
 }
 
 function resolveMobileBuiltin(
@@ -723,6 +827,8 @@ export async function getMobileBuiltinModelStatus(): Promise<{
   model: string | null;
   active: boolean;
   active_id: string | null;
+  preserved: boolean;
+  source: 'bundled' | 'preserved' | 'none';
   profiles: Array<{
     id: string;
     label: string;
@@ -731,7 +837,8 @@ export async function getMobileBuiltinModelStatus(): Promise<{
     active: boolean;
   }>;
 }> {
-  const profiles = await loadMobileBuiltinProfiles();
+  const { profiles, source, hasPreserved } = await loadMobileBuiltinProfilesWithSource();
+  const preserved = source === 'preserved' || hasPreserved;
   if (profiles.length === 0) {
     return {
       available: false,
@@ -740,6 +847,8 @@ export async function getMobileBuiltinModelStatus(): Promise<{
       model: null,
       active: false,
       active_id: null,
+      preserved,
+      source: 'none',
       profiles: []
     };
   }
@@ -768,6 +877,8 @@ export async function getMobileBuiltinModelStatus(): Promise<{
       model: primary.model,
       active: Boolean(activeEntry),
       active_id: activeEntry ? activeEntry.id : null,
+      preserved,
+      source,
       profiles: profiles.map((p) => ({
         id: p.id,
         label: p.label,
@@ -784,6 +895,8 @@ export async function getMobileBuiltinModelStatus(): Promise<{
       model: fallbackPrimary.model,
       active: false,
       active_id: null,
+      preserved,
+      source,
       profiles: profiles.map((p) => ({
         id: p.id,
         label: p.label,
@@ -793,6 +906,327 @@ export async function getMobileBuiltinModelStatus(): Promise<{
       }))
     };
   }
+}
+
+function normalizeMobileProviderBaseUrl(value: string): string {
+  try {
+    return new URL(value).toString().replace(/\/+$/, '');
+  } catch {
+    return value.trim().replace(/\/+$/, '');
+  }
+}
+
+function mobileProviderCredentialId(
+  provider: string,
+  baseUrl: string,
+  slot: 'model' | 'extractor'
+): string {
+  return `xueluo.${slot}.${provider}.${encodeURIComponent(normalizeMobileProviderBaseUrl(baseUrl))}`;
+}
+
+export interface MobileActiveConfigCleanupPlan {
+  shouldSave: boolean;
+  patch: Record<string, unknown> | null;
+  clearedWriterKey: boolean;
+  clearedExtractorKey: boolean;
+  keptCurrentConfig: boolean;
+  unverifiable: boolean;
+  message: string;
+}
+
+/**
+ * Pure per-slot native secret verification planner matching `packages/engine/src/providers/index.ts`.
+ * Exported for unit tests with fake credentials.
+ */
+export async function planMobileActiveConfigCleanup(opts: {
+  currentConfig: {
+    has_api_key?: boolean;
+    provider?: string;
+    base_url?: string;
+    model?: string;
+    extractor_model?: string;
+    extractor_provider?: string;
+    extractor_base_url?: string;
+    has_extractor_api_key?: boolean;
+    timeout_seconds?: number;
+  } | null;
+  previousProfiles: BuiltinModelRecord[];
+  hadUnreadablePreserved: boolean;
+  readSecret: (credId: string) => Promise<string | null>;
+}): Promise<MobileActiveConfigCleanupPlan> {
+  const { currentConfig, previousProfiles, hadUnreadablePreserved, readSecret } = opts;
+  const hasAnyActiveKey = Boolean(
+    currentConfig?.has_api_key || currentConfig?.has_extractor_api_key
+  );
+
+  if (!currentConfig || !hasAnyActiveKey) {
+    return {
+      shouldSave: false,
+      patch: null,
+      clearedWriterKey: false,
+      clearedExtractorKey: false,
+      keptCurrentConfig: false,
+      unverifiable: false,
+      message: '已清除本机保留的内测线路。'
+    };
+  }
+
+  if (hadUnreadablePreserved || previousProfiles.length === 0) {
+    return {
+      shouldSave: false,
+      patch: null,
+      clearedWriterKey: false,
+      clearedExtractorKey: false,
+      keptCurrentConfig: true,
+      unverifiable: true,
+      message: '已清除本机保留的内测线路列表；因无法确认当前配置来源，已保留你当前的模型配置与密钥。'
+    };
+  }
+
+  const curWriterBase = currentConfig.base_url
+    ? normalizeMobileProviderBaseUrl(currentConfig.base_url)
+    : '';
+  const curExtBase = currentConfig.extractor_base_url
+    ? normalizeMobileProviderBaseUrl(currentConfig.extractor_base_url)
+    : null;
+  const curExtProvider = curExtBase
+    ? currentConfig.extractor_provider || currentConfig.provider || null
+    : null;
+
+  let unverifiable = false;
+  let clearWriterKey = false;
+  let matchedWriterProfile: BuiltinModelRecord | null = null;
+
+  if (currentConfig.has_api_key && currentConfig.provider && currentConfig.base_url) {
+    const writerCredId = mobileProviderCredentialId(
+      currentConfig.provider,
+      currentConfig.base_url,
+      'model'
+    );
+    let storedWriterKey: string | null = null;
+    try {
+      storedWriterKey = await readSecret(writerCredId);
+    } catch {
+      unverifiable = true;
+    }
+    if (!unverifiable && typeof storedWriterKey === 'string' && storedWriterKey.length > 0) {
+      const matched = previousProfiles.find(
+        (p) =>
+          p.provider === currentConfig.provider &&
+          normalizeMobileProviderBaseUrl(p.base_url) === curWriterBase &&
+          p.model === currentConfig.model &&
+          p.api_key === storedWriterKey
+      );
+      if (matched) {
+        clearWriterKey = true;
+        matchedWriterProfile = matched;
+      }
+    }
+  }
+
+  let clearExtractorKey = false;
+  let hasIndependentUserExtractorKey = false;
+
+  if (curExtBase && curExtProvider && currentConfig.has_extractor_api_key) {
+    const extCredId = mobileProviderCredentialId(curExtProvider, curExtBase, 'extractor');
+    let storedExtKey: string | null = null;
+    let extReadFailed = false;
+    try {
+      storedExtKey = await readSecret(extCredId);
+    } catch {
+      extReadFailed = true;
+      unverifiable = true;
+    }
+    if (!extReadFailed && typeof storedExtKey === 'string' && storedExtKey.length > 0) {
+      const matchedExt = previousProfiles.find(
+        (p) =>
+          Boolean(p.extractor_base_url) &&
+          (p.extractor_provider || p.provider) === curExtProvider &&
+          normalizeMobileProviderBaseUrl(p.extractor_base_url!) === curExtBase &&
+          (!p.extractor_model || p.extractor_model === currentConfig.extractor_model) &&
+          typeof p.extractor_api_key === 'string' &&
+          p.extractor_api_key === storedExtKey
+      );
+      if (matchedExt) {
+        clearExtractorKey = true;
+      } else {
+        hasIndependentUserExtractorKey = true;
+      }
+    }
+  }
+
+  if (!clearWriterKey && !clearExtractorKey) {
+    return {
+      shouldSave: false,
+      patch: null,
+      clearedWriterKey: false,
+      clearedExtractorKey: false,
+      keptCurrentConfig: true,
+      unverifiable,
+      message: unverifiable
+        ? '已清除本机保留的内测线路列表；因无法确认当前配置来源，已保留你当前的模型配置与密钥。'
+        : '已清除本机保留的内测线路列表；当前使用的是自定义配置与密钥，已完整保留。'
+    };
+  }
+
+  const clearSharedExtractorModel = Boolean(
+    clearWriterKey &&
+      !curExtBase &&
+      matchedWriterProfile?.extractor_model &&
+      currentConfig.extractor_model === matchedWriterProfile.extractor_model
+  );
+  const clearSharedSameEndpointExtractor = Boolean(
+    clearWriterKey &&
+      !clearExtractorKey &&
+      !hasIndependentUserExtractorKey &&
+      curExtBase &&
+      curExtBase === curWriterBase &&
+      curExtProvider === currentConfig.provider &&
+      matchedWriterProfile?.extractor_base_url &&
+      normalizeMobileProviderBaseUrl(matchedWriterProfile.extractor_base_url) === curExtBase &&
+      !matchedWriterProfile.extractor_api_key
+  );
+
+  const shouldDropExtractor = clearExtractorKey || clearSharedSameEndpointExtractor;
+
+  const patch: Record<string, unknown> = {
+    provider: currentConfig.provider,
+    base_url: currentConfig.base_url,
+    model: currentConfig.model,
+    timeout_seconds: currentConfig.timeout_seconds ?? 90,
+    ...(clearWriterKey ? { api_key: null } : {}),
+    ...(shouldDropExtractor
+      ? {
+          extractor_model: null,
+          extractor_provider: null,
+          extractor_base_url: null,
+          extractor_api_key: null
+        }
+      : {
+          ...(clearSharedExtractorModel
+            ? { extractor_model: null }
+            : currentConfig.extractor_model !== undefined
+              ? { extractor_model: currentConfig.extractor_model }
+              : {}),
+          ...(currentConfig.extractor_base_url !== undefined
+            ? { extractor_base_url: currentConfig.extractor_base_url }
+            : {}),
+          ...(currentConfig.extractor_provider !== undefined
+            ? { extractor_provider: currentConfig.extractor_provider }
+            : {})
+        })
+  };
+
+  const keptOtherSlot =
+    (clearWriterKey && !shouldDropExtractor && Boolean(currentConfig.has_extractor_api_key)) ||
+    (!clearWriterKey && shouldDropExtractor && Boolean(currentConfig.has_api_key));
+
+  const message = keptOtherSlot
+    ? unverifiable
+      ? '已清除本机保留的内测线路及已确认的内测密钥；其余无法确认或自定义的配置与密钥已保留。'
+      : '已清除本机保留的内测线路及对应的内测密钥；你自行填写的其余配置与密钥已保留。'
+    : '已清除本机保留的内测线路及对应密钥，请改用自定义 API。';
+
+  return {
+    shouldSave: true,
+    patch,
+    clearedWriterKey: clearWriterKey,
+    clearedExtractorKey: clearExtractorKey,
+    keptCurrentConfig: keptOtherSlot,
+    unverifiable,
+    message
+  };
+}
+
+export async function clearMobilePreservedBuiltinModel() {
+  const android = androidVaultBridge();
+  const preservedRead = await readAndroidPreservedPresetEnvelopeDetailed();
+  let previousProfiles: BuiltinModelRecord[] = [];
+  let hadUnreadablePreserved = preservedRead.unreadable;
+  if (preservedRead.envelope) {
+    try {
+      previousProfiles = await decodeEnvelopeProfiles(preservedRead.envelope);
+      if (previousProfiles.length === 0) hadUnreadablePreserved = true;
+    } catch {
+      hadUnreadablePreserved = true;
+    }
+  }
+
+  if (android?.isVaultSupported() && typeof android.clearPreservedBetaPreset === 'function') {
+    const token = await getAndroidVaultToken(android);
+    if (!android.clearPreservedBetaPreset(token)) {
+      throw new Error('清除本机保留的内测线路失败，请重试。');
+    }
+  }
+
+  cachedMobileEnvelope = undefined;
+  let cleanup: MobileActiveConfigCleanupPlan = {
+    shouldSave: false,
+    patch: null,
+    clearedWriterKey: false,
+    clearedExtractorKey: false,
+    keptCurrentConfig: false,
+    unverifiable: hadUnreadablePreserved,
+    message: '已清除本机保留的内测线路。'
+  };
+
+  if (preservedRead.hasBundled) {
+    cleanup = {
+      shouldSave: false,
+      patch: null,
+      clearedWriterKey: false,
+      clearedExtractorKey: false,
+      keptCurrentConfig: true,
+      unverifiable: false,
+      message: '已清除本机旧保留缓存；当前安装包仍自带内置线路，已保留当前模型配置。'
+    };
+  } else {
+    try {
+      const rt = await getOrCreateMobileEngineRuntime();
+      const cur = (await rt.getModelConfig()) as {
+        has_api_key?: boolean;
+        provider?: string;
+        base_url?: string;
+        model?: string;
+        extractor_model?: string;
+        extractor_provider?: string;
+        extractor_base_url?: string;
+        has_extractor_api_key?: boolean;
+        timeout_seconds?: number;
+      };
+      const secretStore = getMobileSecretStoreSingleton();
+      cleanup = await planMobileActiveConfigCleanup({
+        currentConfig: cur,
+        previousProfiles,
+        hadUnreadablePreserved,
+        readSecret: (credId) => secretStore.get(credId)
+      });
+      if (cleanup.shouldSave && cleanup.patch) {
+        await rt.saveModelConfig(cleanup.patch);
+      }
+    } catch {
+      cleanup = {
+        shouldSave: false,
+        patch: null,
+        clearedWriterKey: false,
+        clearedExtractorKey: false,
+        keptCurrentConfig: true,
+        unverifiable: true,
+        message: '已清除本机保留的内测线路列表；因无法确认当前配置来源，已保留你当前的模型配置与密钥。'
+      };
+    }
+  }
+
+  resetMobileEngineRuntime();
+  const status = await getMobileBuiltinModelStatus();
+  return {
+    status,
+    clearedWriterKey: cleanup.clearedWriterKey,
+    clearedExtractorKey: cleanup.clearedExtractorKey,
+    keptCurrentConfig: cleanup.keptCurrentConfig,
+    unverifiable: cleanup.unverifiable,
+    message: cleanup.message
+  };
 }
 
 export const getAndroidBuiltinModelStatus = getMobileBuiltinModelStatus;

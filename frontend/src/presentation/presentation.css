@@ -284,6 +284,20 @@
   transition: opacity 260ms var(--ease-fade), height 340ms var(--ease-mac), top 340ms var(--ease-mac);
 }
 
+.stage-sprite-canvas {
+  display: block;
+  pointer-events: none;
+  transition: none;
+}
+
+.stage-root.mode-mobile-immersive .stage-sprite-canvas {
+  transition: height 340ms var(--ease-mac), top 340ms var(--ease-mac);
+}
+
+.stage-sprite-canvas.is-pending {
+  opacity: 0;
+}
+
 .stage-quiet-caption {
   display: inline-flex;
   align-items: center;

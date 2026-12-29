@@ -5,9 +5,11 @@ import { pillPopVariants } from './design/motion';
 import { PUBLIC_CG_CATALOG, buildCgReplayMoment } from './history/cgCatalog';
 import { CgCurtain } from './presentation/CgCurtain';
 import { SceneTransitionCurtain } from './presentation/SceneTransitionCurtain';
+import { useAppUpdater } from './platform/appUpdater';
 import { useGameSession } from './session/useGameSession';
 import { DesktopShell } from './shell/DesktopShell';
 import { MobileShell } from './shell/MobileShell';
+import { UpdateDialog } from './update/UpdateDialog';
 
 const MOBILE_BREAKPOINT = 900;
 
@@ -33,6 +35,11 @@ function useIsMobileViewport(): boolean {
 export function App() {
   const session = useGameSession();
   const isMobile = useIsMobileViewport();
+  const updater = useAppUpdater({
+    startupReady: session.startup === 'ready',
+    section: session.section,
+    onToast: session.showToast
+  });
 
   useEffect(() => {
     if (session.startup === 'ready' && session.engineKind === 'real_local_engine') {
@@ -113,7 +120,13 @@ export function App() {
       reducedMotion={session.effectiveReducedMotion ? 'always' : 'never'}
       transition={session.effectiveReducedMotion ? { duration: 0.01 } : undefined}
     >
-      {isMobile ? <MobileShell session={session} /> : <DesktopShell session={session} />}
+      {isMobile ? (
+        <MobileShell session={session} updater={updater} />
+      ) : (
+        <DesktopShell session={session} updater={updater} />
+      )}
+
+      <UpdateDialog updater={updater} />
 
       {/* Cinematic dual-theme Scene Shift Curtain (宣纸浅雾 / 松烟墨幕) */}
       <SceneTransitionCurtain
