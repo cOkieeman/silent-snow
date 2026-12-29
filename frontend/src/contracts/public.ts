@@ -537,6 +537,17 @@ export interface BuiltinModelStatus {
   active: boolean;
   active_id: string | null;
   profiles: BuiltinModelProfileSummary[];
+  preserved?: boolean;
+  source?: 'bundled' | 'preserved' | 'dev' | 'none';
+}
+
+export interface ClearPreservedBuiltinResult {
+  status: BuiltinModelStatus;
+  clearedWriterKey: boolean;
+  clearedExtractorKey: boolean;
+  keptCurrentConfig: boolean;
+  unverifiable: boolean;
+  message: string;
 }
 
 export interface SaveArchiveBundle {
@@ -601,4 +612,5 @@ export interface GameRuntimePort {
   listAvailableModels(input: ListModelsInput): Promise<ListModelsResult>;
   getBuiltinModelStatus(): Promise<BuiltinModelStatus>;
   activateBuiltinModel(profileId?: string): Promise<PublicModelConfig>;
+  clearPreservedBuiltinModel?(): Promise<ClearPreservedBuiltinResult>;
 }

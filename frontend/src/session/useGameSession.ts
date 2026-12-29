@@ -1952,6 +1952,32 @@ export function useGameSession() {
     [runtime, showToast]
   );
 
+  const clearPreservedBuiltinModel = useCallback(async (): Promise<{
+    ok: boolean;
+    builtinAvailable: boolean;
+  }> => {
+    try {
+      const result = runtime.clearPreservedBuiltinModel
+        ? await runtime.clearPreservedBuiltinModel()
+        : {
+            status: await runtime.getBuiltinModelStatus(),
+            clearedWriterKey: false,
+            clearedExtractorKey: false,
+            keptCurrentConfig: false,
+            unverifiable: false,
+            message: '已清除本机保留的内测线路。'
+          };
+      const nextConfig = await runtime.getModelConfig();
+      setBuiltinModel(result.status);
+      setModelConfig(nextConfig);
+      showToast(result.message || '已清除本机保留的内测线路。');
+      return { ok: true, builtinAvailable: result.status.available };
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : '清除本机保留的内测线路失败');
+      return { ok: false, builtinAvailable: true };
+    }
+  }, [runtime, showToast]);
+
   const testModelSettings = useCallback(
     async (override?: SaveModelConfigInput) => {
       return runtime.testModelConnection(override);
@@ -2149,6 +2175,7 @@ export function useGameSession() {
     saveReadingPosition,
     saveModelSettings,
     useBuiltinModel,
+    clearPreservedBuiltinModel,
     testModelSettings,
     listAvailableModels,
     triggerExternalConflictDemo,

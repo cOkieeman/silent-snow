@@ -19,6 +19,8 @@ internal sealed partial class Launcher : Form {
     const string Ready = ".xueluo-ready";
     const string Inventory = ".xueluo-files";
     const string GatePrefix = @"Local\Xueluo.Portable.";
+    const string PortableExeVar = "XUELUO_PORTABLE_EXE";
+    const string VerifyPipeVar = "XUELUO_VERIFY_PIPE";
     static readonly Assembly Self = Assembly.GetExecutingAssembly();
     readonly Label caption = new Label();
     readonly Panel fill = new Panel();
@@ -193,12 +195,17 @@ internal sealed partial class Launcher : Form {
 
     void Launch(string[] args) {
         string error = null;
+        string verifyPipe = Environment.GetEnvironmentVariable(VerifyPipeVar);
+        bool verifyMode = !String.IsNullOrEmpty(verifyPipe);
+        bool verifyFailed = false;
         try {
             var dir = Prepare();
             Report("正在打开雪落无声…", 100);
             var start = new ProcessStartInfo(Path.Combine(dir, Game), string.Join(" ", args.Select(Quote))) {
                 UseShellExecute = false, WorkingDirectory = dir
             };
+            StripUpdateEnvironment(start);
+            start.EnvironmentVariables[PortableExeVar] = Path.GetFullPath(Application.ExecutablePath);
             using (var signal = StartupSignal.Create(start))
             using (var app = Process.Start(start)) {
                 for (int n = 0; n < 150 && !app.WaitForExit(100); n++) {
@@ -210,8 +217,18 @@ internal sealed partial class Launcher : Form {
                 // this specific child has loaded its session and rendered the UI.
                 if (signal != null) {
                     try {
-                        if (signal.WaitForReady(app)) CollectOldCaches(dir);
-                    } catch (Exception) { /* Maintenance must never fail the game. */ }
+                        if (signal.WaitForReady(app)) {
+                            if (verifyMode) SignalVerifyPipe(verifyPipe);
+                            CollectOldCaches(dir);
+                        } else if (verifyMode) {
+                            verifyFailed = true;
+                        }
+                    } catch (Exception) {
+                        if (verifyMode) verifyFailed = true;
+                        /* Maintenance must never fail the game. */
+                    }
+                } else if (verifyMode) {
+                    verifyFailed = true;
                 }
             }
         } catch (InvalidDataException) {
@@ -220,9 +237,11 @@ internal sealed partial class Launcher : Form {
             error = "无法启动游戏。请关闭已打开的游戏，检查本地磁盘空间和写入权限后重试。";
         }
         BeginInvoke(new Action(delegate {
-            if (error != null) {
+            if (error != null || verifyFailed) {
                 Environment.ExitCode = 1;
-                MessageBox.Show(this, error + "\n本次启动没有清理你的存档。", Text, MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                if (!verifyMode && error != null) {
+                    MessageBox.Show(this, error + "\n本次启动没有清理你的存档。", Text, MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                }
             }
             Close();
         }));
@@ -233,9 +252,21 @@ internal sealed partial class Launcher : Form {
         Application.EnableVisualStyles();
         Application.SetCompatibleTextRenderingDefault(false);
         using (var form = new Launcher()) {
+            if (IsSelfUpdateInvocation(args)) {
+                using (var updateGate = new Mutex(false, UpdateGateName)) {
+                    try { if (!updateGate.WaitOne(0)) return; } catch (AbandonedMutexException) { }
+                    try {
+                        form.Shown += delegate { ThreadPool.QueueUserWorkItem(_ => form.RunSelfUpdate()); };
+                        Application.Run(form);
+                    } finally { updateGate.ReleaseMutex(); }
+                }
+                return;
+            }
             try { form.ReadManifest(); }
             catch (Exception) {
-                MessageBox.Show("无法读取文件清单，请重新获取完整的程序包。", form.Text, MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                if (String.IsNullOrEmpty(Environment.GetEnvironmentVariable(VerifyPipeVar))) {
+                    MessageBox.Show("无法读取文件清单，请重新获取完整的程序包。", form.Text, MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                }
                 Environment.ExitCode = 1;
                 return;
             }

@@ -11,6 +11,7 @@ import {
   IconTrash
 } from '../design/icons';
 import { backdropVariants, sheetUpVariants, useRestoreFocus } from '../design/motion';
+import type { AppUpdaterController } from '../platform/appUpdater';
 import { triggerHaptic } from '../platform/bridge';
 import { audioEngine } from '../presentation/audioEngine';
 import { resolveFallbackBgId } from '../presentation/CharacterStage';
@@ -22,6 +23,7 @@ import './title.css';
 interface TitleViewProps {
   session: GameSessionController;
   active?: boolean;
+  updater?: AppUpdaterController;
 }
 
 function formatRelativeUpdatedAt(iso?: string): string | null {
@@ -42,7 +44,7 @@ function formatRelativeUpdatedAt(iso?: string): string | null {
 }
 
 /** 普通新局先读正式导语，点「开始正篇」后进入永定门。 */
-export function TitleView({ session, active = true }: TitleViewProps) {
+export function TitleView({ session, active = true, updater }: TitleViewProps) {
   const {
     manifest,
     snapshot,
@@ -206,6 +208,20 @@ export function TitleView({ session, active = true }: TitleViewProps) {
           >
             设置
           </button>
+
+          {updater?.hasPendingBanner && updater.state.available && (
+            <button
+              type="button"
+              className="title-game-link title-update-badge tabular"
+              onClick={() => {
+                triggerHaptic('light');
+                updater.openDialog();
+              }}
+            >
+              <span className="title-update-dot" aria-hidden="true" />
+              <span>新版 v{updater.state.available.version}</span>
+            </button>
+          )}
         </nav>
       </div>
 

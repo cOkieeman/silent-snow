@@ -6,7 +6,8 @@
   "workspaces": ["packages/contracts", "packages/engine"],
   "scripts": {
     "typecheck": "tsc --noEmit",
-    "test": "vitest run",
+    "test": "vitest run --exclude \"scripts/update-*.test.mjs\" && npm run test:updates",
+    "test:updates": "node --test \"scripts/update-*.test.mjs\"",
     "test:contracts": "vitest run tests/contracts",
     "check:fixtures": "node packages/contracts/scripts/generate-public-fixtures.mjs --check"
   },

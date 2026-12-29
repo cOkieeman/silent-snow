@@ -1,5 +1,5 @@
 /**
- * Local client build + Private GitHub Release uploader for 《哀鸿·雪落无声》.
+ * Local client build + clean GitHub Release uploader for 《哀鸿·雪落无声》.
  *
  * Reuses `frontend/scripts/build-win-release.ps1` and `build-android-release.ps1`
  * so all local builds happen on your machine (consuming 0 GitHub Actions minutes)
@@ -8,9 +8,10 @@
  * Safety defaults:
  * - `--clean` (default): sets `XUELUO_SKIP_BUILTIN=1` so no personal API keys from
  *   `frontend/.env.builtin.local` are bundled into uploaded installers.
- * - `--with-builtin`: opt-in only, and refuses to upload unless the GitHub repo is verified private.
+ * - `--with-builtin`: local builds only. Never upload an embedded preset.
  */
 import { execFileSync } from "node:child_process";
+import { prepareUpdates } from "./update-release.mjs";
 import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
@@ -27,10 +28,12 @@ function printHelp() {
 Options:
   --targets <list>     Comma-separated: win, android-release, android-debug (default: win,android-release)
   --clean              Build 0-key package without .env.builtin.local (default)
-  --with-builtin       Include local .env.builtin.local profiles (requires PRIVATE GitHub repo)
+  --with-builtin       Include local profiles (requires --no-upload)
   --tag <name>         Release tag (default: v<appVersion>-<storyVersion>, e.g. v0.8.8-v23.4)
   --title <text>       Release title (default: 《哀鸿·雪落无声》 v<appVersion> (<storyVersion>))
   --latest             Mark as Latest release instead of Pre-release
+  --previous <exe>     Optional previous public Windows EXE for delta generation
+  --updates <file>     Sign stable updates with UTF-8 announcement (requires --latest, clean builds)
   --skip-build         Upload existing artifacts from frontend/release/ without rebuilding
   --no-upload          Build locally only; skip GitHub Release upload
   --dry-run            Print resolved versions, target artifacts, and commands without executing
@@ -69,6 +72,10 @@ function parseArgs(argv) {
       opts.tag = argv[++i].trim();
     } else if (arg === "--title" && argv[i + 1]) {
       opts.title = argv[++i].trim();
+    } else if (arg === "--previous" && argv[i + 1]) {
+      opts.previous = argv[++i];
+    } else if (arg === "--updates" && argv[i + 1]) {
+      opts.updates = argv[++i];
     } else if (arg === "--latest") {
       opts.prerelease = false;
     } else if (arg === "--skip-build") {
@@ -166,8 +173,8 @@ function sha256File(filePath) {
   return hash.digest("hex");
 }
 
-function apkContainsPrivatePreset(apkPath) {
-  const buf = fs.readFileSync(apkPath);
+function containsPrivatePreset(artifactPath) {
+  const buf = fs.readFileSync(artifactPath);
   for (const marker of ["runtime-preset.dat", "runtime-preset.bin", "builtin-model.local.json"]) {
     if (buf.includes(Buffer.from(marker, "utf8"))) return marker;
   }
@@ -194,17 +201,18 @@ function verifyArtifactProvenance(repoRoot, appVersion, artifactPath, expectedMo
   if (String(entry.version || "") !== appVersion) {
     throw new Error(`Provenance version mismatch for ${fileName}: expected ${appVersion}, got ${entry.version}.`);
   }
-  if (expectedMode === "clean" && entry.mode !== "clean") {
+  if (entry.mode !== expectedMode) {
     throw new Error(
-      `Refusing clean upload of ${fileName}: recorded build mode is "${entry.mode}". Rebuild in clean mode without --skip-build.`
+      `Refusing mismatched build of ${fileName}: recorded build mode is "${entry.mode}". Rebuild in clean mode without --skip-build.`
     );
   }
-  if (expectedMode === "clean" && fileName.toLowerCase().endsWith(".apk")) {
-    const leaked = apkContainsPrivatePreset(artifactPath);
+  if (expectedMode === "clean") {
+    const leaked = containsPrivatePreset(artifactPath);
     if (leaked) {
-      throw new Error(`Refusing clean upload of ${fileName}: detected embedded private preset marker "${leaked}".`);
+      throw new Error(`Refusing mismatched build of ${fileName}: detected embedded private preset marker "${leaked}".`);
     }
   }
+  return actualHash;
 }
 
 function uploadRelease(repoRoot, repoSlug, tag, title, prerelease, files, notes) {
@@ -235,14 +243,18 @@ function main() {
   const title = opts.title || `《哀鸿·雪落无声》 v${appVersion}（剧本 ${storyVersion}）`;
   const artifacts = opts.targets.map((t) => ({ target: t, path: resolveArtifactPath(opts.repoRoot, appVersion, t) }));
 
+  if (opts.withBuiltin && !opts.noUpload) {
+    throw Error("内测带 Key 包只允许 --no-upload 本地构建，客户端可接收纯净更新");
+  }
+  if (opts.updates && (opts.prerelease || opts.withBuiltin || opts.targets.includes("android-debug") || opts.repoRoot !== defaultRepoRoot)) {
+    throw Error("更新通道只接受本仓库 --latest 纯净正式包");
+  }
+  const announcement = opts.updates ? fs.readFileSync(opts.updates,"utf8").trim() : "";
   let repoInfo = null;
   if (!opts.noUpload) {
     repoInfo = resolveGithubRepoInfo(opts.repoRoot);
-    if (opts.withBuiltin && !repoInfo.isPrivate) {
-      throw new Error(
-        `Refusing --with-builtin upload: repository ${repoInfo.slug} is ${repoInfo.visibility}, not private!`
-      );
-    }
+    if (opts.updates && repoInfo.slug.toLowerCase() !== "cokieeman/silent-snow") throw Error("更新仓库不匹配");
+
   }
 
   console.log(
@@ -250,7 +262,7 @@ function main() {
       {
         appVersion,
         storyVersion,
-        mode: opts.withBuiltin ? "with-builtin (private-repo only)" : "clean (0 built-in keys)",
+        mode: opts.withBuiltin ? "with-builtin (local only)" : "clean (0 built-in keys)",
         tag,
         title,
         prerelease: opts.prerelease,
@@ -279,13 +291,20 @@ function main() {
     if (!fs.existsSync(item.path) || fs.statSync(item.path).size === 0) {
       throw new Error(`Expected artifact missing or empty: ${item.path}`);
     }
-    verifyArtifactProvenance(opts.repoRoot, appVersion, item.path, expectedMode);
+    item.cleanHash = verifyArtifactProvenance(opts.repoRoot, appVersion, item.path, expectedMode);
   }
 
+  if (opts.updates) {
+    const out = fs.mkdtempSync(path.join(opts.repoRoot,"frontend","release","updates-" + appVersion + "-"));
+    const files = prepareUpdates({artifacts,version:appVersion,tag,notes:announcement,out,previous:opts.previous});
+    console.log("已生成签名更新包",out);
+    if (!opts.noUpload) {
+      runInherited("gh", ["release","create",tag,...files,"--repo",repoInfo.slug,"--latest","--title",title,"--notes",announcement],opts.repoRoot);
+    }
+    return;
+  }
   if (!opts.noUpload && repoInfo) {
-    const modeNote = opts.withBuiltin
-      ? "本地私库测试包（含内置体验线路配置，仅限协作者私库内部测试）"
-      : "本地零密钥纯净包（0 内置密钥，请在客户端「小笺」填入自有 API Key）";
+    const modeNote = "纯净更新包，不含内置 Key。首次安装请在「小笺」填入自己的 API Key。";
     const notes = [
       `- 应用版本：\`${appVersion}\``,
       `- 故事基线：\`${storyVersion}\``,

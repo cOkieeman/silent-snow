@@ -14,6 +14,7 @@ import {
 } from '../design/icons';
 import { getCachedAsset } from '../contracts/assetManifest';
 import { HistoryArchiveView } from '../history/HistoryArchiveView';
+import type { AppUpdaterController } from '../platform/appUpdater';
 import { getDesktopBridge, type DesktopWindowState } from '../platform/desktopWindow';
 import { PlayComposer } from '../play/PlayComposer';
 import { StatusDrawer } from '../play/StatusDrawer';
@@ -34,6 +35,7 @@ import './shell.css';
 
 interface DesktopShellProps {
   session: GameSessionController;
+  updater?: AppUpdaterController;
 }
 
 /**
@@ -41,7 +43,7 @@ interface DesktopShellProps {
  * Frameless single topbar across ALL views (zero SaaS left sidebar rail anywhere),
  * Esc Pause Scroll overlay during Play, and unified top-bar return on Archive / Settings.
  */
-export function DesktopShell({ session }: DesktopShellProps) {
+export function DesktopShell({ session, updater }: DesktopShellProps) {
   const { section, setSection, snapshot, blocks, campaigns, prefs, updatePrefs, manifest, busy } = session;
   const [statusOpen, setStatusOpen] = useState(false);
   const [escMenuOpen, setEscMenuOpen] = useState(false);
@@ -461,7 +463,7 @@ export function DesktopShell({ session }: DesktopShellProps) {
         {/* Workspace Canvas — full-bleed across ALL views (zero SaaS left sidebar rail) */}
         <main className="desktop-workspace">
           <div className={`workspace-pane ${section === 'title' ? '' : 'is-hidden-pane'}`}>
-            <TitleView session={session} active={section === 'title'} />
+            <TitleView session={session} active={section === 'title'} updater={updater} />
           </div>
 
           <div className={`workspace-pane ${section === 'archive' ? '' : 'is-hidden-pane'}`}>
@@ -469,7 +471,7 @@ export function DesktopShell({ session }: DesktopShellProps) {
           </div>
 
           <div className={`workspace-pane ${section === 'settings' ? '' : 'is-hidden-pane'}`}>
-            <SettingsView session={session} active={section === 'settings'} />
+            <SettingsView session={session} active={section === 'settings'} updater={updater} />
           </div>
 
           {snapshot && (

@@ -16,6 +16,7 @@ import {
 } from '../design/icons';
 import { backdropVariants, drawerRightVariants, useRestoreFocus } from '../design/motion';
 import { HistoryArchiveView } from '../history/HistoryArchiveView';
+import type { AppUpdaterController } from '../platform/appUpdater';
 import {
   dismissKeyboard,
   isEditableElementFocused,
@@ -36,6 +37,7 @@ import './shell.css';
 
 interface MobileShellProps {
   session: GameSessionController;
+  updater?: AppUpdaterController;
 }
 
 /**
@@ -46,7 +48,7 @@ interface MobileShellProps {
  *   + sleek single-row MobilePlayBar (`[ + ] [ Input ] [ Send ]`).
  * - Explicit `展卷回看` button opens full-height Xuan-paper / Night-ink history reader on demand.
  */
-export function MobileShell({ session }: MobileShellProps) {
+export function MobileShell({ session, updater }: MobileShellProps) {
   const { section, setSection, snapshot, blocks, prefs, updatePrefs, manifest, busy } = session;
   const [openingStepping, setOpeningStepping] = useState(false);
   const [historyExpanded, setHistoryExpanded] = useState(false);
@@ -385,13 +387,13 @@ export function MobileShell({ session }: MobileShellProps) {
 
       <div className={`mobile-page-host ${isPlay ? 'is-hidden-pane' : ''} ${isTitle ? 'is-cover-host' : ''}`}>
         <div className={`workspace-pane ${section === 'title' ? '' : 'is-hidden-pane'}`}>
-          <TitleView session={session} active={section === 'title'} />
+          <TitleView session={session} active={section === 'title'} updater={updater} />
         </div>
         <div className={`workspace-pane ${section === 'archive' ? '' : 'is-hidden-pane'}`}>
           <HistoryArchiveView session={session} active={section === 'archive'} />
         </div>
         <div className={`workspace-pane ${section === 'settings' ? '' : 'is-hidden-pane'}`}>
-          <SettingsView session={session} active={section === 'settings'} />
+          <SettingsView session={session} active={section === 'settings'} updater={updater} />
         </div>
       </div>
 

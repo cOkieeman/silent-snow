@@ -4,6 +4,55 @@ export interface DesktopWindowState {
   fullScreen?: boolean;
 }
 
+export type AppUpdatePlatform = 'win' | 'mac' | 'android' | 'other';
+export type AppUpdateDisabledReason = 'unsupported_platform' | null;
+export type AppBetaPresetMode = 'none' | 'preserve_on_update' | 'already_preserved' | 'mac_unsupported';
+export type AppUpdateStatus =
+  | 'idle'
+  | 'disabled'
+  | 'checking'
+  | 'up_to_date'
+  | 'available'
+  | 'downloading'
+  | 'patching'
+  | 'verifying'
+  | 'ready_to_apply'
+  | 'applying'
+  | 'permission_required'
+  | 'error';
+
+export interface AppUpdateAvailable {
+  version: string;
+  tag: string;
+  notes: string;
+  mode: 'self_update' | 'open_release';
+  strategy: 'full' | 'delta';
+  downloadSize: number | null;
+  fullSize?: number | null;
+  fileName: string | null;
+}
+
+export interface AppUpdateProgress {
+  bytesReceived: number;
+  totalBytes: number;
+  percent: number;
+}
+
+export interface AppUpdateState {
+  supported: boolean;
+  platform: AppUpdatePlatform;
+  currentVersion: string;
+  canSelfUpdate: boolean;
+  disabledReason: AppUpdateDisabledReason;
+  betaPresetMode?: AppBetaPresetMode;
+  status: AppUpdateStatus;
+  available: AppUpdateAvailable | null;
+  progress: AppUpdateProgress | null;
+  error: string | null;
+  notice?: string | null;
+  checkedAt: string | null;
+}
+
 export interface XueluoDesktopBridge {
   readonly isElectron: true;
   readonly platform: string;
@@ -22,6 +71,8 @@ export interface XueluoDesktopBridge {
     model: string | null;
     active: boolean;
     active_id: string | null;
+    preserved?: boolean;
+    source?: 'bundled' | 'preserved' | 'dev' | 'none';
     profiles: Array<{
       id: string;
       label: string;
@@ -31,6 +82,7 @@ export interface XueluoDesktopBridge {
     }>;
   }>;
   activateBuiltinModel?(profileId?: string): Promise<{ ok: boolean; data?: unknown; error?: unknown }>;
+  clearPreservedBuiltinModel?(): Promise<{ ok: boolean; data?: unknown; error?: unknown }>;
   exportDiagnostics?(campaignId: string): Promise<{ ok: boolean; data?: unknown; error?: string }>;
   subscribeEvents(
     campaignId: string,
@@ -63,6 +115,15 @@ export interface XueluoDesktopBridge {
       filters?: Array<{ name: string; extensions: string[] }>;
     }): Promise<{ canceled: boolean; filePath?: string; content?: string }>;
     openDataFolder(): Promise<{ ok: boolean; path?: string }>;
+  };
+  updater?: {
+    getStatus(): Promise<AppUpdateState>;
+    check(): Promise<AppUpdateState>;
+    download(): Promise<AppUpdateState>;
+    cancel(): Promise<AppUpdateState>;
+    apply(): Promise<{ ok: boolean; error?: string }>;
+    openRelease(): Promise<{ ok: boolean; error?: string }>;
+    onStateChange(cb: (state: AppUpdateState) => void): () => void;
   };
   storyOverride?: {
     getStatus(): Promise<StoryOverrideStatus>;
